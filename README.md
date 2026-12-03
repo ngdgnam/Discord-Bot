@@ -45,6 +45,7 @@ Khi phát triển, dùng `npm run dev` để chạy chế độ theo dõi file. 
 - **Theo dõi voice/Zoom:** quản trị dùng `/setup voice` để chọn kênh và loại thông báo; thành viên dùng `/voice watch|unwatch|list` để nhận DM khi phòng voice được theo dõi.
 - **Boost server:** `/setup boost` chọn kênh thông báo Boost/Unboost; bot tạo ảnh Boost, DM cho thành viên và ghi log ở kênh log đã cấu hình.
 - **Tarot:** `/tarot single` rút một lá; `/tarot three` trải bài quá khứ - hiện tại - tương lai. Có lá thuận/ngược và hình ảnh Rider-Waite-Smith.
+- **Nuôi pet:** `/pet adopt` nhận một trong 12 linh thú hoàng đạo; chăm sóc, cho ăn và chơi để lên cấp; kết nối một trong 7 linh thú Đại Tội rồi mở Fusion. 12 GIF hoàng đạo, 7 GIF Đại Tội, 84 GIF Fusion và ảnh pet cũ được lưu local.
 - **Thống kê chat/voice:** lưu số lượng tin nhắn và thời lượng tham gia voice theo tổng/ngày/tuần; thêm lựa chọn Chat và Voice cho `/leaderboard`. Không lưu nội dung tin nhắn.
 - **Ma Sói:** thêm lobby 5–16 người, chia vai trò qua DM, hành động ban đêm và bỏ phiếu ban ngày.
 - **Giám sát và tự khôi phục:** thêm dashboard trạng thái, báo lỗi qua webhook, backup SQLite và supervisor tự khởi động lại khi tiến trình gặp sự cố.
@@ -134,6 +135,7 @@ File `.env` vẫn dùng được khi chạy trên máy cá nhân, nhưng biến 
 - Coin được lưu trong ví SQLite và mọi thay đổi được ghi vào `coin_ledger`, sổ cái không cho sửa/xóa. Coin là vật phẩm ảo trong server, không phải tiền thật.
 - `/booster` xem trạng thái Booster. Quản trị dùng `/booster-admin` để cấu hình và xử lý quyền lợi Boost.
 - `/setup boost kenh:<kênh>` cấu hình kênh thông báo Boost/Unboost; bot tạo ảnh Boost, cảm ơn bằng DM khi Boost, và thông báo khi lượt Boost kết thúc. Log chi tiết dùng kênh log đã thiết lập.
+- `/pet codex` xem hệ linh thú; `/pet adopt loai:<cung> ten:<tên>` nhận pet. Cho ăn hồi chiêu 4 giờ; chơi tốn 20 coin, hồi chiêu 30 phút. Cấp 3 mở `/pet sin`; cấp 5 mở `/pet fuse`. Pet cũ dùng `/pet evolve cung:<cung>` để đổi hệ mà vẫn giữ cấp, tên và chỉ số. Chạy `npm run generate:pet-assets` để tạo lại GIF local.
 - `/tournament` dành cho người chơi; `/gzw-admin tournament` dành cho ban tổ chức quản lý giải. Coin thưởng được ghi qua ledger; bot không chuyển tiền mặt.
 - Bot không có luồng nạp coin, donate hoặc thanh toán SePay.
 

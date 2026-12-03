@@ -9,6 +9,7 @@
     "start:safe": "node src/supervisor.js",
     "webhook:test": "node src/monitor/webhookNotifier.js",
     "deploy": "node src/deploy-commands.js",
+    "generate:pet-assets": "node scripts/generate-pet-assets.js",
     "dev": "node --watch src/index.js",
     "test": "node --test test/*.test.js",
     "backup:list": "node src/monitor/backup.js",
@@ -18,10 +19,12 @@
     "node": ">=20.0.0"
   },
   "dependencies": {
+    "@napi-rs/canvas": "^0.1.100",
     "better-sqlite3": "^12.11.1",
     "canvas-forge": "^1.2.0",
     "discord.js": "^14.27.0",
-    "dotenv": "^16.4.5"
+    "dotenv": "^16.4.5",
+    "gifenc": "^1.0.3"
   },
   "allowScripts": {
     "better-sqlite3@12.11.1": true

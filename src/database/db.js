@@ -211,6 +211,10 @@ db.exec(`
     happiness INTEGER NOT NULL DEFAULT 100,
     lastTickAt INTEGER NOT NULL,
     createdAt INTEGER NOT NULL,
+    sinSpecies TEXT,
+    fused INTEGER NOT NULL DEFAULT 0,
+    lastFedAt INTEGER NOT NULL DEFAULT 0,
+    lastPlayedAt INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (guildId, userId)
   );
 
@@ -790,6 +794,12 @@ const birthdayCols = db.prepare('PRAGMA table_info(birthdays)').all().map((colum
 if (!birthdayCols.includes('year')) {
   db.exec('ALTER TABLE birthdays ADD COLUMN year INTEGER');
 }
+
+const petCols = db.prepare('PRAGMA table_info(pets)').all().map((column) => column.name);
+if (!petCols.includes('sinSpecies')) db.exec('ALTER TABLE pets ADD COLUMN sinSpecies TEXT');
+if (!petCols.includes('fused')) db.exec('ALTER TABLE pets ADD COLUMN fused INTEGER NOT NULL DEFAULT 0');
+if (!petCols.includes('lastFedAt')) db.exec('ALTER TABLE pets ADD COLUMN lastFedAt INTEGER NOT NULL DEFAULT 0');
+if (!petCols.includes('lastPlayedAt')) db.exec('ALTER TABLE pets ADD COLUMN lastPlayedAt INTEGER NOT NULL DEFAULT 0');
 
 // ===== Migration: boost_events (v10) =====
 const boostCols = db.prepare('PRAGMA table_info(boost_events)').all().map((c) => c.name);
