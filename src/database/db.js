@@ -218,6 +218,47 @@ db.exec(`
     PRIMARY KEY (guildId, userId)
   );
 
+  CREATE TABLE IF NOT EXISTS pet_profiles (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    birthDay INTEGER NOT NULL,
+    birthMonth INTEGER NOT NULL,
+    zodiacSpecies TEXT NOT NULL,
+    createdAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId)
+  );
+
+  CREATE TABLE IF NOT EXISTS pet_collection (
+    petId INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    species TEXT NOT NULL,
+    name TEXT NOT NULL,
+    level INTEGER NOT NULL DEFAULT 1,
+    xp INTEGER NOT NULL DEFAULT 0,
+    hunger INTEGER NOT NULL DEFAULT 100,
+    happiness INTEGER NOT NULL DEFAULT 100,
+    lastTickAt INTEGER NOT NULL,
+    createdAt INTEGER NOT NULL,
+    sinSpecies TEXT,
+    fused INTEGER NOT NULL DEFAULT 0,
+    lastFedAt INTEGER NOT NULL DEFAULT 0,
+    lastPlayedAt INTEGER NOT NULL DEFAULT 0,
+    isActive INTEGER NOT NULL DEFAULT 0 CHECK (isActive IN (0, 1))
+  );
+  CREATE INDEX IF NOT EXISTS idx_pet_collection_owner ON pet_collection (guildId, userId, isActive);
+  CREATE UNIQUE INDEX IF NOT EXISTS uq_pet_collection_active
+    ON pet_collection (guildId, userId) WHERE isActive = 1;
+
+  CREATE TABLE IF NOT EXISTS pet_sin_unlocks (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    sinSpecies TEXT NOT NULL,
+    source TEXT NOT NULL,
+    unlockedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId, sinSpecies)
+  );
+
   CREATE TABLE IF NOT EXISTS gacha_pulls (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     guildId TEXT NOT NULL,
@@ -800,6 +841,24 @@ if (!petCols.includes('sinSpecies')) db.exec('ALTER TABLE pets ADD COLUMN sinSpe
 if (!petCols.includes('fused')) db.exec('ALTER TABLE pets ADD COLUMN fused INTEGER NOT NULL DEFAULT 0');
 if (!petCols.includes('lastFedAt')) db.exec('ALTER TABLE pets ADD COLUMN lastFedAt INTEGER NOT NULL DEFAULT 0');
 if (!petCols.includes('lastPlayedAt')) db.exec('ALTER TABLE pets ADD COLUMN lastPlayedAt INTEGER NOT NULL DEFAULT 0');
+
+db.exec(`CREATE TABLE IF NOT EXISTS pet_schema_migrations (
+  migrationId TEXT PRIMARY KEY,
+  appliedAt INTEGER NOT NULL
+)`);
+const petCollectionMigration = db.transaction(() => {
+  const migrationId = 'pet-collection-v1';
+  if (db.prepare('SELECT 1 FROM pet_schema_migrations WHERE migrationId = ?').get(migrationId)) return;
+  db.prepare(`INSERT INTO pet_collection
+    (guildId, userId, species, name, level, xp, hunger, happiness, lastTickAt, createdAt,
+     sinSpecies, fused, lastFedAt, lastPlayedAt, isActive)
+    SELECT guildId, userId, species, name, level, xp, hunger, happiness, lastTickAt, createdAt,
+      sinSpecies, fused, lastFedAt, lastPlayedAt, 1
+    FROM pets`).run();
+  db.prepare('INSERT INTO pet_schema_migrations (migrationId, appliedAt) VALUES (?, ?)')
+    .run(migrationId, Date.now());
+});
+petCollectionMigration();
 
 // ===== Migration: boost_events (v10) =====
 const boostCols = db.prepare('PRAGMA table_info(boost_events)').all().map((c) => c.name);

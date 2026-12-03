@@ -30,8 +30,35 @@ const legacyPets = [
   { id: 'tiger', name: 'Hổ', creature: 'Hổ', emoji: '🐯', color: '#ff9800', archetype: 'mane', lore: 'Người bạn đồng hành từ những ngày đầu.' }
 ];
 
+const zodiacDateRanges = [
+  { id: 'aries', start: 321, end: 419 },
+  { id: 'taurus', start: 420, end: 520 },
+  { id: 'gemini', start: 521, end: 620 },
+  { id: 'cancer', start: 621, end: 722 },
+  { id: 'leo', start: 723, end: 822 },
+  { id: 'virgo', start: 823, end: 922 },
+  { id: 'libra', start: 923, end: 1022 },
+  { id: 'scorpio', start: 1023, end: 1121 },
+  { id: 'sagittarius', start: 1122, end: 1221 },
+  { id: 'capricorn', start: 1222, end: 119 },
+  { id: 'aquarius', start: 120, end: 218 },
+  { id: 'pisces', start: 219, end: 320 }
+];
+
 const zodiacById = new Map(zodiacPets.map((pet) => [pet.id, pet]));
 const sinById = new Map(sinPets.map((pet) => [pet.id, pet]));
 const petById = new Map([...zodiacPets, ...sinPets, ...legacyPets].map((pet) => [pet.id, pet]));
 
-module.exports = { zodiacPets, sinPets, legacyPets, zodiacById, sinById, petById };
+function getZodiacForBirthday(day, month) {
+  const date = new Date(Date.UTC(2000, month - 1, day));
+  if (date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+  const key = month * 100 + day;
+  const range = zodiacDateRanges.find(({ start, end }) => (
+    start > end ? key >= start || key <= end : key >= start && key <= end
+  ));
+  return range ? zodiacById.get(range.id) : null;
+}
+
+module.exports = {
+  zodiacPets, sinPets, legacyPets, zodiacById, sinById, petById, zodiacDateRanges, getZodiacForBirthday
+};
