@@ -2,7 +2,7 @@
 
 /** Theo dõi thời gian online: phiên hiện tại + tổng cộng mọi lần chạy (lưu trong DB nên được backup). */
 
-const { state } = require('./healthState');
+const { state, gatewayStatus } = require('./healthState');
 
 const TICK_MS = 30_000;
 let timer = null;
@@ -29,7 +29,7 @@ function tick() {
   const now = Date.now();
   const elapsed = Math.min(now - lastTick, 5 * TICK_MS); // chống nhảy đồng hồ
   lastTick = now;
-  if (!clientRef || !clientRef.isReady()) return;
+  if (!gatewayStatus(clientRef).ok) return;
   try {
     const meta = metaStore();
     meta.set('onlineTotalMs', meta.getNum('onlineTotalMs', 0) + elapsed);
@@ -53,7 +53,7 @@ function info(client = clientRef) {
   start(client);
   const meta = metaStore();
   const now = Date.now();
-  const ready = Boolean(client && client.isReady());
+  const ready = gatewayStatus(client).ok;
   const sinceLast = ready && lastTick ? Math.min(now - lastTick, 5 * TICK_MS) : 0; // phần chưa kịp ghi
   return {
     processMs: Math.floor(process.uptime() * 1000),

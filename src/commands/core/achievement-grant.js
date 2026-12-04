@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, PermissionFlagsBits, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, PermissionFlagsBits, EmbedBuilder, MessageFlags } = require('discord.js');
 const { awardAchievement } = require('../../services/coreLogic');
 const perm = require('../../services/perm');
 const gzw = require('../../config/core');
@@ -16,10 +16,10 @@ module.exports = {
 
   async execute(interaction) {
     const denied = perm.require(interaction, 'admin');
-    if (denied) return interaction.reply({ content: denied, ephemeral: true });
+    if (denied) return interaction.reply({ content: denied, flags: MessageFlags.Ephemeral });
     const user = interaction.options.getUser('user');
     const id = interaction.options.getString('thanh-tich');
-    if (user.bot) return interaction.reply({ content: '❌ Không áp dụng cho bot.', ephemeral: true });
+    if (user.bot) return interaction.reply({ content: '❌ Không áp dụng cho bot.', flags: MessageFlags.Ephemeral });
 
     const res = await awardAchievement(interaction.guild, user.id, id, interaction.user.id);
     if (res.granted) safety.audit(interaction.guild.id, interaction.user.id, 'achievement.grant', user.id, id);

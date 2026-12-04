@@ -1,4 +1,4 @@
-const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require('discord.js');
 const db = require('../database/db');
 const mg = require('../config/management');
 
@@ -20,7 +20,7 @@ async function confirmAction(interaction, text) {
     new ButtonBuilder().setCustomId('act_yes').setLabel('Xác nhận').setStyle(ButtonStyle.Danger),
     new ButtonBuilder().setCustomId('act_no').setLabel('Huỷ').setStyle(ButtonStyle.Secondary)
   );
-  await interaction.reply({ content: `⚠️ ${text}`, components: [row], ephemeral: true, allowedMentions: { parse: [] } });
+  await interaction.reply({ content: `⚠️ ${text}`, components: [row], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
   const msg = await interaction.fetchReply();
   try {
     const btn = await msg.awaitMessageComponent({ filter: (i) => i.user.id === interaction.user.id, time: 30000 });

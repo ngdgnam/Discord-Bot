@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require('discord.js');
 const game = require('../../games/noitu/engine');
 
 module.exports = {
@@ -20,6 +20,6 @@ module.exports = {
         { name: 'Chuỗi hiện tại', value: String(stats.currentStreak), inline: true },
         { name: 'Kỷ lục', value: String(stats.bestStreak), inline: true }
       );
-    return interaction.reply({ embeds: [embed], ephemeral: true });
+    return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
   }
 };

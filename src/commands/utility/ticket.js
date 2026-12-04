@@ -1,6 +1,6 @@
 const {
   SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle,
-  ChannelType, PermissionFlagsBits
+  ChannelType, PermissionFlagsBits, MessageFlags
 } = require('discord.js');
 const config = require('../../config/config');
 
@@ -24,6 +24,6 @@ module.exports = {
     );
 
     await interaction.channel.send({ embeds: [embed], components: [row] });
-    await interaction.reply({ content: '✅ Đã gửi bảng ticket.', ephemeral: true });
+    await interaction.reply({ content: '✅ Đã gửi bảng ticket.', flags: MessageFlags.Ephemeral });
   }
 };

@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require('discord.js');
 const mgdb = require('../../database/management');
 const perm = require('../../services/perm');
 const { logToStaff, dmUser } = require('../../services/modTools');
@@ -34,23 +34,23 @@ module.exports = {
 
     if (sub === 'submit') {
       const r = mgdb.createAppeal(gid, interaction.user.id, interaction.options.getInteger('case'), interaction.options.getString('ly-do'));
-      if (!r.ok) return interaction.reply({ content: WHY[r.reason] || '❌ Không gửi được.', ephemeral: true });
+      if (!r.ok) return interaction.reply({ content: WHY[r.reason] || '❌ Không gửi được.', flags: MessageFlags.Ephemeral });
       const e = new EmbedBuilder().setColor(0x8b5cf6).setTitle(`⚖️ Kháng nghị #${r.id}`)
         .setDescription(`${interaction.user} kháng nghị case **#${r.case.id}** (${r.case.type}).\n**Lý do gốc:** ${r.case.reason || '—'}\n**Lời kháng nghị:** ${interaction.options.getString('ly-do')}`)
         .setFooter({ text: 'Duyệt bằng /appeal review' });
       logToStaff(interaction.guild, { embeds: [e] });
-      return interaction.reply({ content: `✅ Đã gửi kháng nghị **#${r.id}**. Nhân sự khác với người ra quyết định sẽ xem xét.`, ephemeral: true });
+      return interaction.reply({ content: `✅ Đã gửi kháng nghị **#${r.id}**. Nhân sự khác với người ra quyết định sẽ xem xét.`, flags: MessageFlags.Ephemeral });
     }
 
     const err = perm.require(interaction, 'mod');
-    if (err) return interaction.reply({ content: err, ephemeral: true });
+    if (err) return interaction.reply({ content: err, flags: MessageFlags.Ephemeral });
 
     if (sub === 'list') {
       const rows = mgdb.pendingAppeals(gid);
       return interaction.reply({
         embeds: [new EmbedBuilder().setColor(0x8b5cf6).setTitle('⚖️ Kháng nghị đang chờ')
           .setDescription(rows.length ? rows.map((a) => `**#${a.id}** · case #${a.caseId} · <@${a.userId}> · ${a.reason.slice(0, 100)}`).join('\n') : 'Không có.')],
-        ephemeral: true, allowedMentions: { parse: [] }
+        flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] }
       });
     }
 
@@ -59,7 +59,7 @@ module.exports = {
     const note = interaction.options.getString('ghi-chu');
     const r = mgdb.reviewAppeal(gid, interaction.options.getInteger('id'), interaction.user.id, accept, note);
     if (!r.ok) {
-      return interaction.reply({ content: r.reason === 'own_case' ? '❌ Bạn là người ra quyết định gốc — hãy nhờ nhân sự khác duyệt.' : '❌ Kháng nghị không tồn tại hoặc đã được xử lý.', ephemeral: true });
+      return interaction.reply({ content: r.reason === 'own_case' ? '❌ Bạn là người ra quyết định gốc — hãy nhờ nhân sự khác duyệt.' : '❌ Kháng nghị không tồn tại hoặc đã được xử lý.', flags: MessageFlags.Ephemeral });
     }
     let extra = '';
     if (accept && r.case) {
@@ -74,6 +74,6 @@ module.exports = {
     const user = await interaction.client.users.fetch(r.appeal.userId).catch(() => null);
     if (user) dmUser(user, `⚖️ Kháng nghị #${r.appeal.id} của bạn tại **${interaction.guild.name}** đã được **${accept ? 'chấp nhận' : 'từ chối'}**.\n${note}`);
     logToStaff(interaction.guild, { content: `⚖️ <@${interaction.user.id}> ${accept ? 'chấp nhận' : 'từ chối'} kháng nghị #${r.appeal.id} (case #${r.appeal.caseId}).${extra}` });
-    return interaction.reply({ content: `✅ Đã ${accept ? 'chấp nhận' : 'từ chối'} kháng nghị #${r.appeal.id}.${extra}`, ephemeral: true });
+    return interaction.reply({ content: `✅ Đã ${accept ? 'chấp nhận' : 'từ chối'} kháng nghị #${r.appeal.id}.${extra}`, flags: MessageFlags.Ephemeral });
   }
 };

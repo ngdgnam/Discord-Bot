@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
+const { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
 const game = require('../../games/noitu/engine');
 
 module.exports = {
@@ -12,10 +12,10 @@ module.exports = {
 
   async execute(interaction) {
     if (!interaction.memberPermissions.has(PermissionFlagsBits.ManageGuild)) {
-      return interaction.reply({ content: 'Bạn cần quyền Quản lý máy chủ để tắt game.', ephemeral: true });
+      return interaction.reply({ content: 'Bạn cần quyền Quản lý máy chủ để tắt game.', flags: MessageFlags.Ephemeral });
     }
     if (!game.removeChannel(interaction.channelId)) {
-      return interaction.reply({ content: 'ℹ️ Kênh này chưa bật Nối Từ.', ephemeral: true });
+      return interaction.reply({ content: 'ℹ️ Kênh này chưa bật Nối Từ.', flags: MessageFlags.Ephemeral });
     }
     return interaction.reply({ content: '✅ Đã tắt Nối Từ trong kênh này.' });
   }

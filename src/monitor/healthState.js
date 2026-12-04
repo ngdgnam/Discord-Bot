@@ -7,6 +7,8 @@ const state = {
   startedAt: Date.now(),
   firstReadyAt: null,
   lastReadyAt: null,
+  lastHeartbeatAckAt: 0,
+  lastGatewayEventAt: 0,
   lastDisconnectAt: null,
   lastDisconnectReason: null,
   recoveries: 0,
@@ -67,4 +69,47 @@ function drainWindow() {
   return out;
 }
 
-module.exports = { state, redact, firstLine, addIncident, drainWindow };
+const HEARTBEAT_STALE_MS = 180_000; // Discord gửi heartbeat mỗi ~41s; quá 3 phút không có ACK nghĩa là kết nối đã treo
+
+/**
+ * Kiểm tra kết nối Gateway thực sự khoẻ mạnh (không chỉ client.isReady() vốn không reset khi shard đứt).
+ * @returns {{ ok: boolean, reason: string | null }}
+ */
+function gatewayStatus(client, { heartbeatStaleMs = HEARTBEAT_STALE_MS } = {}) {
+  if (!client || typeof client.isReady !== 'function' || !client.isReady()) {
+    return { ok: false, reason: 'client không ở trạng thái sẵn sàng' };
+  }
+  const ws = client.ws;
+  if (!ws) return { ok: true, reason: null }; // Cho phép mock tối giản trong unit test ({ isReady: () => true })
+  if (ws.destroyed) return { ok: false, reason: 'WebSocket manager đã bị đóng' };
+
+  const shards = ws.shards ? [...ws.shards.values()] : null;
+  if (!shards || !shards.length) return { ok: false, reason: 'chưa có shard WebSocket hoạt động' };
+
+  const notReady = shards.find((s) => s.status !== 0);
+  if (notReady) {
+    return { ok: false, reason: `shard ${notReady.id} không ở trạng thái Ready (status=${notReady.status})` };
+  }
+
+  const now = Date.now();
+  const readySince = state.lastReadyAt || state.firstReadyAt || 0;
+  if (readySince && now - readySince > heartbeatStaleMs) {
+    for (const s of shards) {
+      const lastBeat = Math.max(
+        Number.isFinite(s.lastPingTimestamp) ? s.lastPingTimestamp : 0,
+        state.lastHeartbeatAckAt || 0,
+        readySince
+      );
+      if (now - lastBeat > heartbeatStaleMs) {
+        return {
+          ok: false,
+          reason: `mất nhịp tim Gateway shard ${s.id} quá ${Math.round((now - lastBeat) / 1000)}s (kết nối treo)`
+        };
+      }
+    }
+  }
+
+  return { ok: true, reason: null };
+}
+
+module.exports = { state, redact, firstLine, addIncident, drainWindow, gatewayStatus, HEARTBEAT_STALE_MS };

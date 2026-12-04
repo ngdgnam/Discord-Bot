@@ -1,9 +1,9 @@
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require('discord.js');
 const T = require('../../database/tournaments');
 const gzw = require('../../config/core');
 const ui = require('../../services/tournamentUi');
 
-const eph = (content) => ({ content, ephemeral: true });
+const eph = (content) => ({ content, flags: MessageFlags.Ephemeral });
 const NO_PING = { parse: [] };
 
 function infoEmbed(t) {
@@ -69,7 +69,7 @@ module.exports = {
       const embed = new EmbedBuilder().setColor(gzw.brandColor).setTitle('🏆 Giải đấu GZW')
         .setDescription(rows.map((t) => `**#${t.id}** · ${t.name} · 🎮 ${t.game}\n${ui.STATUS[t.status]} · ${T.getEntrants(t.id).length}/${t.maxEntrants} · hạn ĐK ${ui.ts(t.registerUntil)}`).join('\n\n'))
         .setFooter({ text: 'Dùng /tournament info id:<số> để xem luật và phần thưởng' });
-      return interaction.reply({ embeds: [embed], ephemeral: true });
+      return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
     }
 
     if (sub === 'info' || sub === 'bracket') {
@@ -109,7 +109,7 @@ module.exports = {
           already: `❌ <@${res.userId}> đã đăng ký trong giải này rồi.`,
           name: '❌ Tên đội đã có người dùng, hãy chọn tên khác.'
         }[res.reason];
-        return interaction.reply({ content: msg, ephemeral: true, allowedMentions: NO_PING });
+        return interaction.reply({ content: msg, flags: MessageFlags.Ephemeral, allowedMentions: NO_PING });
       }
       return interaction.reply({
         content: `✅ **${name}** đã đăng ký giải **${t.name}** (${res.count}/${t.maxEntrants}).${t.teamSize > 1 ? `\nThành viên: ${ui.mentions([uid, ...extra.map((u) => u.id)])}` : ''}`,

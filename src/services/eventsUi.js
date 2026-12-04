@@ -1,4 +1,4 @@
-const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require('discord.js');
 const mgdb = require('../database/management');
 const gzw = require('../config/core');
 
@@ -33,8 +33,8 @@ async function handleButton(interaction) {
   const [, action, idStr] = interaction.customId.split('_');
   const gid = interaction.guild.id, id = Number(idStr), uid = interaction.user.id;
   const r = action === 'join' ? mgdb.joinEvent(gid, id, uid) : mgdb.leaveEvent(gid, id, uid);
-  if (!r.ok) return interaction.reply({ content: WHY[r.reason] || '❌ Không thực hiện được.', ephemeral: true });
-  await interaction.reply({ content: action === 'join' ? '✅ Đã đăng ký tham gia!' : '👋 Đã huỷ đăng ký.', ephemeral: true });
+  if (!r.ok) return interaction.reply({ content: WHY[r.reason] || '❌ Không thực hiện được.', flags: MessageFlags.Ephemeral });
+  await interaction.reply({ content: action === 'join' ? '✅ Đã đăng ký tham gia!' : '👋 Đã huỷ đăng ký.', flags: MessageFlags.Ephemeral });
   refresh(interaction.guild, mgdb.getEvent(gid, id));
 }
 

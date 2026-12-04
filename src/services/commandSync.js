@@ -18,25 +18,36 @@ const HASH_KEY = 'commandsHash';
 
 const sha256 = (text) => crypto.createHash('sha256').update(text).digest('hex');
 
+let syncedInProcess = false;
+
 async function syncCommands(client) {
-  if (!env.AUTO_DEPLOY_COMMANDS) return { status: 'disabled' };
+  if (!env.AUTO_DEPLOY_COMMANDS) {
+    syncedInProcess = true;
+    return { status: 'disabled' };
+  }
 
   const body = [...client.commands.values()].map((c) => c.data.toJSON());
   const guildId = config.guildId;
   const hash = sha256(JSON.stringify({ scope: guildId || 'global', body }));
 
   const { local } = require('../database/meta'); // bảng backup_state: không bị backup/khôi phục nhầm sang máy khác
-  if (local.get(HASH_KEY) === hash) return { status: 'unchanged', count: body.length };
+  if (local.get(HASH_KEY) === hash) {
+    syncedInProcess = true;
+    return { status: 'unchanged', count: body.length };
+  }
 
   if (!client.application) throw new Error('client.application chưa sẵn sàng');
   if (guildId) await client.application.commands.set(body, guildId);
   else await client.application.commands.set(body);
 
   local.set(HASH_KEY, hash);
+  syncedInProcess = true;
   console.log(guildId
     ? `✅ Đã tự đăng ký ${body.length} slash command cho server ${guildId} (hiện ngay).`
     : `✅ Đã tự đăng ký ${body.length} slash command toàn cục (Discord có thể mất tới 1 giờ để hiện).`);
   return { status: 'synced', count: body.length };
 }
 
-module.exports = { syncCommands };
+const isSynced = () => syncedInProcess;
+
+module.exports = { syncCommands, isSynced };

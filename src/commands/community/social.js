@@ -1,8 +1,4 @@
-const crypto = require('crypto');
-const {
-  SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle,
-  ChannelType, MessageFlags, ModalBuilder, TextInputBuilder, TextInputStyle
-} = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, MessageFlags } = require('discord.js');
 const db = require('../../database/db');
 const core = require('../../config/core');
 
@@ -14,32 +10,13 @@ const intents = [
 const intentLabels = Object.fromEntries(intents.map((item) => [item.value, item.name]));
 
 function nextProfile(guildId, userId) {
-  const own = db.prepare('SELECT * FROM dating_profiles WHERE guildId = ? AND userId = ? AND enabled = 1')
-    .get(guildId, userId);
-  const candidates = db.prepare(`SELECT profile.* FROM dating_profiles AS profile
-    WHERE profile.guildId = ? AND profile.enabled = 1 AND profile.age >= 1 AND profile.userId != ?
+  return db.prepare(`SELECT profile.* FROM dating_profiles AS profile
+    WHERE profile.guildId = ? AND profile.enabled = 1 AND profile.age >= 18 AND profile.userId != ?
       AND NOT EXISTS (
         SELECT 1 FROM dating_swipes AS swipe
         WHERE swipe.guildId = profile.guildId AND swipe.fromUserId = ? AND swipe.toUserId = profile.userId
       )
-    ORDER BY RANDOM()`).all(guildId, userId, userId);
-  return candidates.find((candidate) => profilesCompatible(own, candidate)) || null;
-}
-
-function profilesCompatible(userProfile, candidate) {
-  if (!userProfile || !candidate) return true;
-  const userIntent = userProfile.lookingFor;
-  const candidateIntent = candidate.lookingFor;
-  return (userIntent === 'both' || candidateIntent === 'both')
-    || userIntent === candidateIntent;
-}
-
-function confessionCooldownRemaining(guildId, userId) {
-  const cooldownMs = 10000;
-  const row = db.prepare('SELECT lastSentAt FROM confession_cooldowns WHERE guildId = ? AND userId = ?')
-    .get(guildId, userId);
-  if (!row) return 0;
-  return Math.max(0, row.lastSentAt + cooldownMs - Date.now());
+    ORDER BY RANDOM() LIMIT 1`).get(guildId, userId, userId);
 }
 
 function profileEmbed(profile, user) {
@@ -61,7 +38,6 @@ async function browsePayload(interaction, client) {
   if (!user) return { content: 'Không thể tải hồ sơ này. Hãy thử lại sau.', embeds: [], components: [] };
 
   const buttons = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId(`hoso:view:${profile.userId}`).setLabel('Xem thẻ').setEmoji('🪪').setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId(`dating:like:${profile.userId}`).setLabel('Thích').setEmoji('💚').setStyle(ButtonStyle.Success),
     new ButtonBuilder().setCustomId(`dating:pass:${profile.userId}`).setLabel('Bỏ qua').setEmoji('➡️').setStyle(ButtonStyle.Secondary)
   );
@@ -78,13 +54,10 @@ function queueRandomMatch(guildId, userId) {
       return { state: 'cancelled' };
     }
 
-    const ownProfile = db.prepare('SELECT lookingFor FROM dating_profiles WHERE guildId = ? AND userId = ?')
-      .get(guildId, userId);
-    const candidates = db.prepare(`SELECT queue.userId, profile.lookingFor FROM dating_match_queue AS queue
+    const candidate = db.prepare(`SELECT queue.userId FROM dating_match_queue AS queue
       JOIN dating_profiles AS profile ON profile.guildId = queue.guildId AND profile.userId = queue.userId
-      WHERE queue.guildId = ? AND queue.userId != ? AND profile.enabled = 1 AND profile.age >= 1
-      ORDER BY RANDOM()`).all(guildId, userId);
-    const candidate = candidates.find((profile) => profilesCompatible(ownProfile, profile));
+      WHERE queue.guildId = ? AND queue.userId != ? AND profile.enabled = 1 AND profile.age >= 18
+      ORDER BY RANDOM() LIMIT 1`).get(guildId, userId);
     if (!candidate) {
       db.prepare('INSERT INTO dating_match_queue (guildId, userId, queuedAt) VALUES (?, ?, ?)')
         .run(guildId, userId, now);
@@ -168,8 +141,8 @@ module.exports = {
     .setName('social')
     .setDescription('Hồ sơ tự nguyện, confession và feedback trong server')
     .setDMPermission(false)
-    .addSubcommand((subcommand) => subcommand.setName('profile').setDescription('Tạo/cập nhật hồ sơ cá nhân')
-      .addIntegerOption((option) => option.setName('tuoi').setDescription('Tuổi của bạn').setRequired(true).setMinValue(1).setMaxValue(120))
+    .addSubcommand((subcommand) => subcommand.setName('profile').setDescription('Tạo/cập nhật hồ sơ; chỉ dành cho người từ 18 tuổi')
+      .addIntegerOption((option) => option.setName('tuoi').setDescription('Xác nhận tuổi của bạn').setRequired(true).setMinValue(18).setMaxValue(99))
       .addStringOption((option) => option.setName('gioi-thieu').setDescription('Giới thiệu ngắn').setRequired(true).setMinLength(10).setMaxLength(300))
       .addStringOption((option) => option.setName('tim-kiem').setDescription('Bạn đang tìm kiếm điều gì?').setRequired(true).addChoices(...intents)))
     .addSubcommand((subcommand) => subcommand.setName('discover').setDescription('Khám phá hồ sơ trong kênh đã cấu hình'))
@@ -179,7 +152,7 @@ module.exports = {
     .addSubcommand((subcommand) => subcommand.setName('pause').setDescription('Tạm ẩn hồ sơ ghép đôi'))
     .addSubcommand((subcommand) => subcommand.setName('erase').setDescription('Xóa hồ sơ, lượt thích và kết nối của bạn'))
     .addSubcommand((subcommand) => subcommand.setName('confession').setDescription('Gửi confession ẩn danh')
-      .addStringOption((option) => option.setName('noi-dung').setDescription('Viết trực tiếp hoặc để trống để mở form').setMinLength(5).setMaxLength(1500)))
+      .addStringOption((option) => option.setName('noi-dung').setDescription('Nội dung confession').setRequired(true).setMinLength(5).setMaxLength(1500)))
     .addSubcommand((subcommand) => subcommand.setName('feedback').setDescription('Gửi feedback tới đội ngũ server')
       .addStringOption((option) => option.setName('noi-dung').setDescription('Nội dung feedback').setRequired(true).setMinLength(5).setMaxLength(1500))),
 
@@ -203,22 +176,22 @@ module.exports = {
 
     if (subcommand === 'discover') {
       const settings = db.prepare('SELECT tinderChannelId FROM social_settings WHERE guildId = ?').get(guildId);
-      if (!settings) return replyPrivate('Quản trị viên cần cấu hình kênh bằng `/setup tinder` trước.');
+      if (!settings) return replyPrivate('Quản trị viên cần cấu hình kênh bằng `/setup social` trước.');
       if (interaction.channelId !== settings.tinderChannelId) {
         return replyPrivate(`Hãy dùng lệnh này trong <#${settings.tinderChannelId}>.`);
       }
-      const profile = db.prepare('SELECT 1 FROM dating_profiles WHERE guildId = ? AND userId = ? AND enabled = 1').get(guildId, userId);
+      const profile = db.prepare('SELECT 1 FROM dating_profiles WHERE guildId = ? AND userId = ? AND age >= 18 AND enabled = 1').get(guildId, userId);
       if (!profile) return replyPrivate('Tạo hoặc bật hồ sơ bằng `/social profile` trước khi khám phá.');
       return interaction.reply({ ...(await browsePayload(interaction, client)), flags: MessageFlags.Ephemeral });
     }
 
     if (subcommand === 'random') {
       const settings = db.prepare('SELECT tinderChannelId FROM social_settings WHERE guildId = ?').get(guildId);
-      if (!settings) return replyPrivate('Quản trị viên cần cấu hình kênh bằng `/setup tinder` trước.');
+      if (!settings) return replyPrivate('Quản trị viên cần cấu hình kênh bằng `/setup social` trước.');
       if (interaction.channelId !== settings.tinderChannelId) return replyPrivate(`Hãy dùng lệnh này trong <#${settings.tinderChannelId}>.`);
-      const profile = db.prepare('SELECT 1 FROM dating_profiles WHERE guildId = ? AND userId = ? AND enabled = 1')
+      const profile = db.prepare('SELECT 1 FROM dating_profiles WHERE guildId = ? AND userId = ? AND age >= 18 AND enabled = 1')
         .get(guildId, userId);
-      if (!profile) return replyPrivate('Tạo hoặc bật hồ sơ bằng `/social profile` trước khi tìm người.');
+      if (!profile) return replyPrivate('Tạo hoặc bật hồ sơ 18+ bằng `/social profile` trước khi tìm người.');
 
       const result = queueRandomMatch(guildId, userId);
       if (result.state === 'cancelled') return replyPrivate('Đã rời hàng chờ ghép đôi.');
@@ -264,95 +237,23 @@ module.exports = {
 
     const isConfession = subcommand === 'confession';
     const settings = db.prepare('SELECT confessionChannelId, feedbackChannelId FROM social_settings WHERE guildId = ?').get(guildId);
-    if (isConfession && !settings?.confessionChannelId
-      && !interaction.guild.channels.cache.find((item) => item.name === core.community.confessionChannelName && item.isTextBased())) {
-      return replyPrivate('Chưa cấu hình kênh confession. Hãy yêu cầu quản trị viên chạy `/setup confession`.');
-    }
-    if (isConfession && !interaction.options.getString('noi-dung')) {
-      const modal = new ModalBuilder().setCustomId(`confession:submit:${guildId}`).setTitle('Gửi Confession ẩn danh');
-      modal.addComponents(
-        new ActionRowBuilder().addComponents(
-          new TextInputBuilder()
-            .setCustomId('noi-dung')
-            .setLabel('Nội dung confession')
-            .setStyle(TextInputStyle.Paragraph)
-            .setRequired(true)
-            .setMinLength(5)
-            .setMaxLength(1500)
-            .setPlaceholder('Viết điều bạn muốn chia sẻ...')
-        )
-      );
-      return interaction.showModal(modal);
-    }
     const channelId = isConfession ? settings?.confessionChannelId : settings?.feedbackChannelId;
     const fallbackName = isConfession ? core.community.confessionChannelName : core.community.feedbackChannelName;
     const channel = channelId
       ? await interaction.guild.channels.fetch(channelId).catch(() => null)
       : interaction.guild.channels.cache.find((item) => item.name === fallbackName && item.isTextBased());
-    if (!channel?.isTextBased()) {
-      return replyPrivate(`Chưa cấu hình kênh ${isConfession ? 'confession' : 'feedback'}. Hãy yêu cầu quản trị viên chạy /setup confession.`);
-    }
+    if (!channel?.isTextBased()) return replyPrivate(`Chưa cấu hình kênh ${isConfession ? 'confession' : 'feedback'}. Hãy yêu cầu quản trị viên chạy "/setup social".`);
 
     const content = interaction.options.getString('noi-dung').trim();
-    if (isConfession && content.length < 5) return replyPrivate('Confession cần có ít nhất 5 ký tự không tính khoảng trắng.');
-    const cooldownRemaining = isConfession ? confessionCooldownRemaining(guildId, userId) : 0;
-    if (cooldownRemaining > 0) {
-      return replyPrivate(`Vui lòng chờ ${Math.ceil(cooldownRemaining / 1000)} giây trước khi gửi confession tiếp theo.`);
-    }
     const embed = new EmbedBuilder().setColor(core.brandColor)
       .setTitle(isConfession ? '🕊️ Confession' : '📝 Feedback')
       .setDescription(content).setTimestamp();
     if (!isConfession) embed.setFooter({ text: `Gửi bởi ${interaction.user.username}` });
-    try {
-      const sent = await channel.send({ embeds: [embed], allowedMentions: { parse: [] } });
-      if (isConfession) {
-        db.prepare(`INSERT INTO confession_records (guildId, messageId, channelId, authorId, contentHash, createdAt)
-          VALUES (?, ?, ?, ?, ?, ?)`)
-          .run(guildId, sent.id, channel.id, userId, crypto.createHash('sha256').update(content).digest('hex'), Date.now());
-        db.prepare(`INSERT INTO confession_cooldowns (guildId, userId, lastSentAt) VALUES (?, ?, ?)
-          ON CONFLICT(guildId, userId) DO UPDATE SET lastSentAt = excluded.lastSentAt`)
-          .run(guildId, userId, Date.now());
-        const reportRow = new ActionRowBuilder().addComponents(
-          new ButtonBuilder().setCustomId(`confession:report:${sent.id}`).setLabel('Báo cáo').setEmoji('🚩').setStyle(ButtonStyle.Secondary)
-        );
-        await sent.edit({ embeds: [embed], components: [reportRow] }).catch((error) => {
-          console.error('Không thể gắn nút báo cáo confession:', error.message);
-        });
-      }
-    } catch (error) {
-      console.error(`Không thể gửi ${isConfession ? 'confession' : 'feedback'}:`, error.message);
-      return replyPrivate(`Không gửi được vào kênh ${isConfession ? 'confession' : 'feedback'}; bot có thể thiếu quyền gửi tin nhắn.`);
-    }
-    return replyPrivate(isConfession
-      ? '✅ Confession đã được gửi ẩn danh. Một số thông tin được lưu riêng để hỗ trợ moderation.'
-      : '✅ Feedback đã được gửi tới đội ngũ server.');
+    await channel.send({ embeds: [embed], allowedMentions: { parse: [] } });
+    return replyPrivate(isConfession ? '✅ Confession đã được gửi ẩn danh; bot không lưu ID người gửi.' : '✅ Feedback đã được gửi tới đội ngũ server.');
   },
 
   async handleButton(interaction, client) {
-    if (interaction.customId === 'dating:discover') {
-      interaction.commandName = 'social';
-      const settings = db.prepare('SELECT tinderChannelId FROM social_settings WHERE guildId = ?').get(interaction.guildId);
-      if (!settings?.tinderChannelId) return interaction.reply({ content: 'Khu Tinder chưa được thiết lập.', flags: MessageFlags.Ephemeral });
-      if (interaction.channelId !== settings.tinderChannelId) return interaction.reply({ content: `Hãy dùng nút này trong <#${settings.tinderChannelId}>.`, flags: MessageFlags.Ephemeral });
-      const profile = db.prepare('SELECT 1 FROM dating_profiles WHERE guildId = ? AND userId = ? AND enabled = 1').get(interaction.guildId, interaction.user.id);
-      if (!profile) return interaction.reply({ content: 'Tạo hoặc bật hồ sơ bằng `/social profile` trước khi khám phá.', flags: MessageFlags.Ephemeral });
-      return interaction.reply({ ...(await browsePayload(interaction, client)), flags: MessageFlags.Ephemeral });
-    }
-    if (interaction.customId === 'dating:random') {
-      interaction.commandName = 'social';
-      const settings = db.prepare('SELECT tinderChannelId FROM social_settings WHERE guildId = ?').get(interaction.guildId);
-      if (!settings?.tinderChannelId) return interaction.reply({ content: 'Khu Tinder chưa được thiết lập.', flags: MessageFlags.Ephemeral });
-      if (interaction.channelId !== settings.tinderChannelId) return interaction.reply({ content: `Hãy dùng nút này trong <#${settings.tinderChannelId}>.`, flags: MessageFlags.Ephemeral });
-      const profile = db.prepare('SELECT 1 FROM dating_profiles WHERE guildId = ? AND userId = ? AND enabled = 1').get(interaction.guildId, interaction.user.id);
-      if (!profile) return interaction.reply({ content: 'Tạo hoặc bật hồ sơ bằng `/social profile` trước.', flags: MessageFlags.Ephemeral });
-      const result = queueRandomMatch(interaction.guildId, interaction.user.id);
-      if (result.state === 'cancelled') return interaction.reply({ content: 'Đã rời hàng chờ ghép đôi.', flags: MessageFlags.Ephemeral });
-      if (result.state === 'queued') return interaction.reply({ content: 'Bạn đã vào hàng chờ ghép đôi. Bấm nút này lần nữa để hủy.', flags: MessageFlags.Ephemeral });
-      const chat = await createMatchChat(interaction.guildId, interaction.user.id, result.otherUserId, client);
-      return interaction.reply(chat.threadId
-        ? { content: '💚 Đã ghép đôi thành công.', components: [chatLinkRow(interaction.guildId, chat.threadId)], flags: MessageFlags.Ephemeral }
-        : { content: chat.error || 'Không thể mở chat riêng.', flags: MessageFlags.Ephemeral });
-    }
     const parts = interaction.customId.split(':');
     const action = parts[1];
     const targetId = parts[2];
@@ -360,7 +261,7 @@ module.exports = {
       return interaction.reply({ content: 'Lựa chọn này không hợp lệ.', flags: MessageFlags.Ephemeral });
     }
 
-    const target = db.prepare('SELECT 1 FROM dating_profiles WHERE guildId = ? AND userId = ? AND enabled = 1')
+    const target = db.prepare('SELECT 1 FROM dating_profiles WHERE guildId = ? AND userId = ? AND age >= 18 AND enabled = 1')
       .get(interaction.guildId, targetId);
     if (!target) return interaction.update({ content: 'Hồ sơ này không còn khả dụng.', embeds: [], components: [] });
 
@@ -382,102 +283,13 @@ module.exports = {
 
     if (result.matched) {
       const other = await client.users.fetch(targetId).catch(() => null);
-      const chat = await createMatchChat(interaction.guildId, interaction.user.id, targetId, client);
-      if (chat.threadId) {
-        const row = chatLinkRow(interaction.guildId, chat.threadId);
-        await interaction.user.send({ content: '💚 Hai bạn đã cùng thích nhau.', components: [row] }).catch(() => {});
-        await other?.send({ content: '💚 Hai bạn đã cùng thích nhau.', components: [row] }).catch(() => {});
-      } else {
-        await interaction.user.send(`💚 Hai bạn đã cùng thích nhau: <@${targetId}>. ${chat.error || 'Chat riêng chưa mở được.'}`).catch(() => {});
-        await other?.send(`💚 Hai bạn đã cùng thích nhau: <@${interaction.user.id}>. ${chat.error || 'Chat riêng chưa mở được.'}`).catch(() => {});
-      }
+      await interaction.user.send(`💚 Hai bạn đã cùng thích nhau: <@${targetId}>. Chỉ hai người nhận được thông báo này.`).catch(() => {});
+      await other?.send(`💚 Hai bạn đã cùng thích nhau: <@${interaction.user.id}>. Chỉ hai người nhận được thông báo này.`).catch(() => {});
     }
 
     const payload = await browsePayload(interaction, client);
     if (result.matched) payload.content = `💚 Ghép đôi thành công. ${payload.content || ''}`;
     else if (action === 'like') payload.content = `Đã gửi lượt thích. ${payload.content || ''}`;
     return interaction.update(payload);
-  },
-
-  async handleModalSubmit(interaction) {
-    const parts = interaction.customId.split(':');
-    if (parts[0] !== 'confession' || parts[1] !== 'submit') return false;
-    const guildId = parts[2];
-    if (guildId !== interaction.guildId) {
-      return interaction.reply({ content: 'Confession không thuộc server này.', flags: MessageFlags.Ephemeral });
-    }
-    const content = interaction.fields.getTextInputValue('noi-dung').trim();
-    if (content.length < 5) {
-      return interaction.reply({ content: 'Confession cần có ít nhất 5 ký tự không tính khoảng trắng.', flags: MessageFlags.Ephemeral });
-    }
-    const cooldownRemaining = confessionCooldownRemaining(guildId, interaction.user.id);
-    if (cooldownRemaining > 0) {
-      return interaction.reply({ content: `Vui lòng chờ ${Math.ceil(cooldownRemaining / 1000)} giây trước khi gửi confession tiếp theo.`, flags: MessageFlags.Ephemeral });
-    }
-    const settings = db.prepare('SELECT confessionChannelId FROM social_settings WHERE guildId = ?').get(guildId);
-    const channel = settings?.confessionChannelId
-      ? await interaction.guild.channels.fetch(settings.confessionChannelId).catch(() => null)
-      : interaction.guild.channels.cache.find((item) => item.name === core.community.confessionChannelName && item.isTextBased());
-    if (!channel?.isTextBased()) return interaction.reply({ content: 'Kênh confession không khả dụng.', flags: MessageFlags.Ephemeral });
-
-    const embed = new EmbedBuilder().setColor(core.brandColor)
-      .setTitle('🕊️ Confession').setDescription(content).setTimestamp();
-    try {
-      const sent = await channel.send({ embeds: [embed], allowedMentions: { parse: [] } });
-      db.prepare(`INSERT INTO confession_records (guildId, messageId, channelId, authorId, contentHash, createdAt)
-        VALUES (?, ?, ?, ?, ?, ?)`)
-        .run(guildId, sent.id, channel.id, interaction.user.id, crypto.createHash('sha256').update(content).digest('hex'), Date.now());
-      db.prepare(`INSERT INTO confession_cooldowns (guildId, userId, lastSentAt) VALUES (?, ?, ?)
-        ON CONFLICT(guildId, userId) DO UPDATE SET lastSentAt = excluded.lastSentAt`)
-        .run(guildId, interaction.user.id, Date.now());
-      const reportRow = new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId(`confession:report:${sent.id}`).setLabel('Báo cáo').setEmoji('🚩').setStyle(ButtonStyle.Secondary)
-      );
-      await sent.edit({ embeds: [embed], components: [reportRow] }).catch((error) => {
-        console.error('Không thể gắn nút báo cáo confession:', error.message);
-      });
-      return interaction.reply({ content: '✅ Confession đã được gửi ẩn danh. Một số thông tin được lưu riêng để hỗ trợ moderation.', flags: MessageFlags.Ephemeral });
-    } catch (error) {
-      console.error('Không thể gửi confession từ modal:', error.message);
-      return interaction.reply({ content: 'Không gửi được confession; bot có thể thiếu quyền gửi tin nhắn.', flags: MessageFlags.Ephemeral });
-    }
-  },
-
-  async handleReport(interaction) {
-    const messageId = interaction.customId.split(':')[2];
-    if (!/^\d+$/.test(messageId)) {
-      return interaction.reply({ content: 'Không thể xác định confession cần báo cáo.', flags: MessageFlags.Ephemeral });
-    }
-    const record = db.prepare('SELECT * FROM confession_records WHERE guildId = ? AND messageId = ?')
-      .get(interaction.guildId, messageId);
-    if (!record) return interaction.reply({ content: 'Confession này không còn trong hệ thống báo cáo.', flags: MessageFlags.Ephemeral });
-    const result = db.prepare(`INSERT OR IGNORE INTO confession_reports (guildId, messageId, reporterId, createdAt)
-      VALUES (?, ?, ?, ?)`)
-      .run(interaction.guildId, messageId, interaction.user.id, Date.now());
-    if (!result.changes) return interaction.reply({ content: 'Bạn đã báo cáo confession này rồi.', flags: MessageFlags.Ephemeral });
-
-    const settings = db.prepare('SELECT feedbackChannelId FROM social_settings WHERE guildId = ?').get(interaction.guildId);
-    const reportChannel = settings?.feedbackChannelId
-      ? await interaction.guild.channels.fetch(settings.feedbackChannelId).catch(() => null)
-      : null;
-    if (!reportChannel?.isTextBased()) {
-      return interaction.reply({
-        content: 'Báo cáo đã được lưu, nhưng server chưa cấu hình kênh feedback để báo cho đội ngũ.',
-        flags: MessageFlags.Ephemeral
-      });
-    }
-    const link = `https://discord.com/channels/${interaction.guildId}/${record.channelId}/${messageId}`;
-    try {
-      await reportChannel.send({
-        embeds: [new EmbedBuilder().setColor(0xef4444).setTitle('🚩 Confession bị báo cáo')
-          .setDescription(`[Xem confession](${link})\nMã tin nhắn: \`${messageId}\``)
-          .setFooter({ text: `Người báo cáo: ${interaction.user.id}` }).setTimestamp()],
-        allowedMentions: { parse: [] }
-      });
-    } catch (error) {
-      console.error('Không thể chuyển confession report tới kênh feedback:', error.message);
-      return interaction.reply({ content: 'Báo cáo đã được lưu nhưng bot không gửi được tới kênh feedback.', flags: MessageFlags.Ephemeral });
-    }
-    return interaction.reply({ content: '✅ Đã gửi báo cáo tới đội ngũ server.', flags: MessageFlags.Ephemeral });
   }
 };

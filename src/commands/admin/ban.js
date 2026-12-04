@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder, PermissionFlagsBits } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
 const config = require('../../config/config');
 
 module.exports = {
@@ -22,10 +22,10 @@ module.exports = {
 
     const member = await interaction.guild.members.fetch(target.id).catch(() => null);
     if (member && !member.bannable) {
-      return interaction.reply({ content: '❌ Tôi không có quyền ban thành viên này.', ephemeral: true });
+      return interaction.reply({ content: '❌ Tôi không có quyền ban thành viên này.', flags: MessageFlags.Ephemeral });
     }
     if (target.id === interaction.user.id) {
-      return interaction.reply({ content: '❌ Bạn không thể tự ban chính mình.', ephemeral: true });
+      return interaction.reply({ content: '❌ Bạn không thể tự ban chính mình.', flags: MessageFlags.Ephemeral });
     }
 
     await interaction.guild.members.ban(target.id, { deleteMessageSeconds: deleteDays * 86400, reason });

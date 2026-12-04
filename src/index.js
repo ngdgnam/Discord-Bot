@@ -1,15 +1,21 @@
+require('./monitor/safeStdio').installSafeStdio();
 const env = require('./config/env');
 
 /**
  * Chạy dưới supervisor theo mặc định: nếu tiến trình bot sập (lỗi nghiêm trọng, hết RAM, bị kill...),
  * supervisor tự bật lại và báo lên webhook. Tắt bằng AUTO_SUPERVISE=false (khi đã có Docker restart / PM2).
+ * Khi chạy trong Phusion Passenger (Plesk), Passenger tự quản lý tiến trình và socket HTTP nên không fork thêm supervisor.
  * Supervisor sẽ chạy lại chính file này với biến SUPERVISOR_RESTARTS, lúc đó mới vào phần bot thật.
  * Bỏ qua khi dùng `node --watch` (npm run dev) hoặc khi file này được require từ nơi khác.
  */
 const supervised = process.env.SUPERVISOR_RESTARTS !== undefined;
 const watching = process.execArgv.some((arg) => arg.startsWith('--watch'));
+const inPassenger = Boolean(
+  process.env.IN_PASSENGER
+  || Object.keys(process.env).some((k) => k.startsWith('PASSENGER_'))
+);
 
-if (require.main === module && env.AUTO_SUPERVISE && !supervised && !watching) {
+if (require.main === module && env.AUTO_SUPERVISE && !supervised && !watching && !inPassenger) {
   require('./supervisor');
 } else {
   void main();
@@ -26,6 +32,9 @@ async function main() {
     return;
   }
 
+  // Đảm bảo chỉ có 1 tiến trình bot hoạt động trên cùng thư mục dữ liệu (tránh bản cũ chạy song song trên Plesk).
+  try { await require('./monitor/instanceLock').acquireInstanceLock(); } catch { /* bỏ qua */ }
+
   const client = new Client({
     intents: [
       GatewayIntentBits.Guilds,
@@ -35,11 +44,15 @@ async function main() {
       GatewayIntentBits.GuildMessageReactions,
       GatewayIntentBits.GuildVoiceStates
     ],
-    partials: [Partials.Message, Partials.Channel, Partials.Reaction, Partials.GuildMember]
+    partials: [Partials.Message, Partials.Channel, Partials.Reaction, Partials.GuildMember],
+    rest: { timeout: 15_000, retries: 3 }
   });
 
   client.commands = new Collection();
   client.cooldowns = new Collection();
+
+  // Báo "còn sống" cho supervisor ngay từ đầu (kể cả lúc đang nạp lệnh / khôi phục backup).
+  try { require('./monitor/heartbeat').start(client); } catch (err) { console.error('⚠️ Không bật được heartbeat:', err.message); }
 
   loadCommands(client);
   loadEvents(client);

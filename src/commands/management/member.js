@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require('discord.js');
 const mgdb = require('../../database/management');
 const eco = require('../../database/economy');
 const { audit } = require('../../database/safety');
@@ -30,7 +30,7 @@ module.exports = {
 
   async execute(interaction) {
     const err = staffOnly(interaction);
-    if (err) return interaction.reply({ content: err, ephemeral: true });
+    if (err) return interaction.reply({ content: err, flags: MessageFlags.Ephemeral });
     const gid = interaction.guild.id;
     const sub = interaction.options.getSubcommand();
     const e = new EmbedBuilder().setColor(0x8b5cf6);
@@ -38,7 +38,7 @@ module.exports = {
     if (sub === 'search') {
       const found = await interaction.guild.members.search({ query: interaction.options.getString('ten'), limit: 10 }).catch(() => null);
       e.setTitle('🔎 Kết quả tìm kiếm').setDescription(found?.size ? [...found.values()].map((m) => `${m} · \`${m.id}\` · vào <t:${Math.floor(m.joinedTimestamp / 1000)}:d>`).join('\n') : 'Không thấy.');
-      return interaction.reply({ embeds: [e], ephemeral: true, allowedMentions: { parse: [] } });
+      return interaction.reply({ embeds: [e], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
     }
 
     const user = interaction.options.getUser('user');
@@ -60,11 +60,11 @@ module.exports = {
           { name: 'Vai trò nhân sự', value: staff.join(', ') || '—', inline: true },
           { name: 'Timeout', value: member?.communicationDisabledUntilTimestamp > Date.now() ? `đến <t:${Math.floor(member.communicationDisabledUntilTimestamp / 1000)}:f>` : '—', inline: true }
         );
-      return interaction.reply({ embeds: [e], ephemeral: true });
+      return interaction.reply({ embeds: [e], flags: MessageFlags.Ephemeral });
     }
 
     if (sub === 'history') {
-      if (!perm.has(interaction.member, 'mod')) return interaction.reply({ content: '❌ Cần quyền mod để xem lịch sử xử lý.', ephemeral: true });
+      if (!perm.has(interaction.member, 'mod')) return interaction.reply({ content: '❌ Cần quyền mod để xem lịch sử xử lý.', flags: MessageFlags.Ephemeral });
       const cases = mgdb.userCases(gid, user.id, 8);
       const led = eco.getLedger(gid, user.id, 8);
       const quests = eco.getQuestStatus(gid, user.id).filter((q) => q.completed).length;
@@ -75,20 +75,20 @@ module.exports = {
           { name: 'Nhiệm vụ hoàn thành kỳ này', value: String(quests), inline: true },
           { name: 'Thành tích', value: String(eco.listAchievements(gid, user.id).length), inline: true }
         );
-      return interaction.reply({ embeds: [e], ephemeral: true });
+      return interaction.reply({ embeds: [e], flags: MessageFlags.Ephemeral });
     }
 
-    if (!perm.has(interaction.member, 'mod')) return interaction.reply({ content: '❌ Cần quyền mod để dùng ghi chú nội bộ.', ephemeral: true });
+    if (!perm.has(interaction.member, 'mod')) return interaction.reply({ content: '❌ Cần quyền mod để dùng ghi chú nội bộ.', flags: MessageFlags.Ephemeral });
     if (sub === 'note-add') {
       const id = mgdb.addNote(gid, user.id, interaction.user.id, interaction.options.getString('noi-dung'));
       audit(gid, interaction.user.id, 'member.note', user.id, `note #${id}`);
-      return interaction.reply({ content: `📝 Đã lưu ghi chú #${id}. Thành viên không thấy ghi chú này.`, ephemeral: true });
+      return interaction.reply({ content: `📝 Đã lưu ghi chú #${id}. Thành viên không thấy ghi chú này.`, flags: MessageFlags.Ephemeral });
     }
     if (sub === 'note-list') {
       const notes = mgdb.listNotes(gid, user.id);
       e.setTitle(`📝 Ghi chú nội bộ — ${user.username}`).setDescription(notes.length
         ? notes.map((n) => `**#${n.id}** <t:${Math.floor(n.createdAt / 1000)}:d> <@${n.authorId}>: ${n.note}`).join('\n') : 'Chưa có ghi chú.');
-      return interaction.reply({ embeds: [e], ephemeral: true, allowedMentions: { parse: [] } });
+      return interaction.reply({ embeds: [e], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
     }
   }
 };

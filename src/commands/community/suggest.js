@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require('discord.js');
 const db = require('../../database/db');
 const gzw = require('../../config/core');
 
@@ -32,6 +32,6 @@ module.exports = {
     await msg.react('👍').catch(() => {});
     await msg.react('👎').catch(() => {});
     db.prepare('UPDATE suggestions SET channelId = ?, messageId = ? WHERE id = ?').run(channel.id, msg.id, s.id);
-    await interaction.reply({ content: `✅ Đã gửi gợi ý **#${s.id}** tới ${channel}.`, ephemeral: true });
+    await interaction.reply({ content: `✅ Đã gửi gợi ý **#${s.id}** tới ${channel}.`, flags: MessageFlags.Ephemeral });
   }
 };

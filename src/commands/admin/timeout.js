@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder, PermissionFlagsBits } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
 const config = require('../../config/config');
 
 module.exports = {
@@ -19,9 +19,9 @@ module.exports = {
     const reason = interaction.options.getString('reason') || 'Không có lý do';
 
     const member = await interaction.guild.members.fetch(target.id).catch(() => null);
-    if (!member) return interaction.reply({ content: '❌ Không tìm thấy thành viên.', ephemeral: true });
+    if (!member) return interaction.reply({ content: '❌ Không tìm thấy thành viên.', flags: MessageFlags.Ephemeral });
     if (!member.moderatable) {
-      return interaction.reply({ content: '❌ Tôi không có quyền timeout thành viên này.', ephemeral: true });
+      return interaction.reply({ content: '❌ Tôi không có quyền timeout thành viên này.', flags: MessageFlags.Ephemeral });
     }
 
     if (minutes === 0) {

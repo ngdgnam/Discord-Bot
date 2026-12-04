@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder, PermissionFlagsBits } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
 const tr = require('../../database/transfers');
 const eco = require('../../database/economy');
 const { coin } = require('../../services/coreUi');
@@ -17,7 +17,7 @@ module.exports = {
     const isStaff = require('../../services/perm').anyOf(interaction.member, 'audit', 'economy');
     // Chỉ người trong cuộc hoặc quản trị mới xem được (tránh lộ giao dịch riêng)
     if (!t || (!isStaff && t.fromId !== interaction.user.id && t.toId !== interaction.user.id)) {
-      return interaction.reply({ content: '❌ Không tìm thấy giao dịch (hoặc bạn không có quyền xem).', ephemeral: true });
+      return interaction.reply({ content: '❌ Không tìm thấy giao dịch (hoặc bạn không có quyền xem).', flags: MessageFlags.Ephemeral });
     }
     const item = t.itemId && eco.findItem(t.itemId);
     const embed = new EmbedBuilder().setColor(gzw.brandColor).setTitle(`🧾 ${t.txId}`)
@@ -29,6 +29,6 @@ module.exports = {
         { name: 'Thời gian', value: `<t:${Math.floor(t.createdAt / 1000)}:f>`, inline: true }
       );
     if (t.note) embed.addFields({ name: 'Lời nhắn', value: t.note });
-    await interaction.reply({ embeds: [embed], ephemeral: true, allowedMentions: { parse: [] } });
+    await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
   }
 };

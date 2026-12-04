@@ -4,7 +4,8 @@
 const env = require('../config/env');
 const notifier = require('./webhookNotifier');
 const { reportError } = require('./errorReporter');
-const { state, addIncident, firstLine } = require('./healthState');
+const { state, addIncident, firstLine, gatewayStatus } = require('./healthState');
+const { isIgnorable } = require('./safeStdio');
 
 const EXIT_CONFIG = 78; 
 const EXIT_RESTART = 1;
@@ -68,19 +69,26 @@ function attach(client, token) {
     nextAttemptAt: 0,
     exiting: false,
     tickCount: 0,
-    highPing: 0
+    highPing: 0,
+    memHigh: 0,
+    heapHigh: 0
   };
 
   async function shutdown(code, { level = 'error', title, description, ping = false } = {}) {
     if (ctl.exiting) return;
     ctl.exiting = true;
+    // Ngắt kết nối Gateway NGAY LẬP TỨC trước khi backup/flush để khi Plesk/Passenger bật tiến trình mới,
+    // hai tiến trình không nhận trùng interaction gây lỗi 40060 (Interaction already acknowledged).
+    try { await resetWebSocket(); } catch { /* bỏ qua */ }
     if (title) notifier.notify({ level, title, description, ping, dedupeMs: 0 });
     try {
       require('./uptime').flush();
       await require('./backup').finalBackup(8000);
     } catch { /* không để backup chặn việc tắt */ }
     await notifier.flush(5000);
-    try { await Promise.race([Promise.resolve(client.destroy()), sleep(3000)]); } catch { /* bỏ qua */ }
+    try { await Promise.race([Promise.resolve(client.destroy()), sleep(2000)]); } catch { /* bỏ qua */ }
+    // Đóng DB cuối cùng (checkpoint WAL) để file dữ liệu gọn và nhất quán cho lần chạy sau.
+    try { require('../database/db').closeSafely(); } catch { /* bỏ qua */ }
     process.exit(code);
   }
 
@@ -97,7 +105,20 @@ function attach(client, token) {
     if (ctl.exiting) return;
     const now = Date.now();
     state.lastReadyAt = now;
+    state.lastHeartbeatAckAt = now;
     if (!state.firstReadyAt) state.firstReadyAt = now;
+    try {
+      if (client.user && client.commands) {
+        client.user.setPresence({
+          activities: [{ name: `${client.commands.size} lệnh | /help`, type: 3 }],
+          status: 'online'
+        });
+      }
+      const cmdSync = require('../services/commandSync');
+      if (cmdSync.isSynced && !cmdSync.isSynced()) {
+        cmdSync.syncCommands(client).catch(() => {});
+      }
+    } catch { /* bỏ qua */ }
     if (ctl.downSince) {
       const wasNotified = ctl.downNotified;
       const secs = (now - ctl.downSince) / 1000;
@@ -152,12 +173,23 @@ function attach(client, token) {
 
   
   client.once('clientReady', () => {
-    if (!state.firstReadyAt) state.firstReadyAt = Date.now();
+    const now = Date.now();
+    if (!state.firstReadyAt) state.firstReadyAt = now;
+    state.lastReadyAt = now;
+    state.lastHeartbeatAckAt = now;
     sendStartup();
   });
   client.on('shardReady', () => markUp('đăng nhập'));
   client.on('shardResume', () => markUp('resume phiên cũ'));
   client.on('shardReconnecting', () => markDown('đang kết nối lại'));
+  client.on('debug', (msg) => {
+    if (typeof msg === 'string' && /Heartbeat acknowledged/i.test(msg)) {
+      state.lastHeartbeatAckAt = Date.now();
+    }
+  });
+  client.on('raw', () => {
+    state.lastGatewayEventAt = Date.now();
+  });
 
   client.on('shardDisconnect', (closeEvent, shardId) => {
     if (ctl.exiting) return;
@@ -230,6 +262,43 @@ function attach(client, token) {
   }
 
   
+  /**
+   * Đóng riêng WebSocket manager để đăng nhập lại sạch mà KHÔNG làm hỏng Client vĩnh viễn
+   * (trong discord.js v14, client.destroy() đặt ws.destroyed=true và login() không reset lại).
+   */
+  async function resetWebSocket() {
+    try {
+      if (client.ws) {
+        if (client.ws._ws && typeof client.ws._ws.destroy === 'function') {
+          await Promise.race([
+            client.ws._ws.destroy({ code: 1000, reason: 'AutoRecovery reconnect' }),
+            sleep(5000)
+          ]);
+        }
+        client.ws._ws = null;
+        client.ws.destroyed = false;
+        client.ws.status = 3; // Status.Idle
+        if (client.ws.shards) client.ws.shards.clear();
+        if (Array.isArray(client.ws.packetQueue)) client.ws.packetQueue.length = 0;
+      }
+    } catch { /* bỏ qua */ }
+  }
+
+  async function loginWithTimeout(timeoutMs = 35_000) {
+    let timer;
+    try {
+      await Promise.race([
+        client.login(token),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error(`Đăng nhập lại quá thời gian (${Math.round(timeoutMs / 1000)}s)`)), timeoutMs);
+          if (timer.unref) timer.unref();
+        })
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async function hardRecover() {
     if (ctl.recovering || ctl.exiting) return;
     ctl.recovering = true;
@@ -262,9 +331,10 @@ function attach(client, token) {
     });
 
     try {
-      try { await client.destroy(); } catch { /* bỏ qua */ }
+      await resetWebSocket();
       await sleep(2000);
-      await client.login(token);
+      await loginWithTimeout(35_000);
+      state.lastHeartbeatAckAt = Date.now();
     } catch (err) {
       if (isFatalLoginError(err)) {
         ctl.recovering = false;
@@ -312,14 +382,17 @@ function attach(client, token) {
     }
 
     
+    // Cần vượt ngưỡng ở 2 lần kiểm tra liên tiếp (~60 giây) mới khởi động lại, để một đợt RAM tăng vọt
+    // thoáng qua (ví dụ lúc dump database để backup) không gây khởi động lại oan.
     if (env.MAX_MEMORY_MB > 0) {
       const rss = Math.round(process.memoryUsage().rss / 1048576);
-      if (rss > env.MAX_MEMORY_MB) {
+      ctl.memHigh = rss > env.MAX_MEMORY_MB ? ctl.memHigh + 1 : 0;
+      if (ctl.memHigh >= 2) {
         if (env.AUTO_FIX) {
           shutdown(EXIT_RESTART, {
             level: 'warn',
             title: '♻️ Khởi động lại do dùng quá nhiều RAM',
-            description: `RAM hiện tại ${rss} MB, vượt ngưỡng ${env.MAX_MEMORY_MB} MB.`
+            description: `RAM hiện tại ${rss} MB, vượt ngưỡng ${env.MAX_MEMORY_MB} MB trong nhiều lần kiểm tra liên tiếp. Bot tắt gọn (có backup) để không bị hệ điều hành OOM-kill.`
           });
         } else {
           notifier.notify({
@@ -332,16 +405,43 @@ function attach(client, token) {
         }
       }
     }
+
+    // Heap của V8 gần chạm giới hạn: nếu để chạm hẳn, Node chết ngay ("heap out of memory") mà không kịp backup/đóng DB.
+    try {
+      const hs = require('v8').getHeapStatistics();
+      const ratio = hs.used_heap_size / hs.heap_size_limit;
+      ctl.heapHigh = ratio > 0.92 ? ctl.heapHigh + 1 : 0;
+      if (ctl.heapHigh >= 2) {
+        const pct = Math.round(ratio * 100);
+        if (env.AUTO_FIX) {
+          shutdown(EXIT_RESTART, {
+            level: 'warn',
+            title: '♻️ Khởi động lại vì bộ nhớ heap gần đầy',
+            description: `Heap đang dùng ${pct}% giới hạn của Node trong nhiều lần kiểm tra liên tiếp (nghi rò rỉ bộ nhớ). Bot tắt gọn để chạy lại sạch thay vì chết đột ngột.`
+          });
+        } else {
+          notifier.notify({
+            level: 'warn',
+            title: '💾 Heap gần đầy',
+            description: `Heap đang dùng ${pct}% giới hạn của Node (AUTO_FIX=false nên bot không tự khởi động lại).`,
+            key: 'heap',
+            dedupeMs: 30 * 60_000
+          });
+        }
+      }
+    } catch { /* không đọc được thống kê heap thì bỏ qua */ }
   }
 
   function tick() {
     if (ctl.exiting) return;
     const now = Date.now();
     const graceMs = env.RECOVERY_GRACE_SECONDS * 1000;
+    const gw = gatewayStatus(client);
 
-    
-    if (!client.isReady() && !ctl.downSince && (state.firstReadyAt || now - state.startedAt > graceMs)) {
-      markDown('client không ở trạng thái sẵn sàng');
+    if (!gw.ok && !ctl.downSince && (state.firstReadyAt || now - state.startedAt > graceMs)) {
+      markDown(gw.reason || 'client không ở trạng thái sẵn sàng');
+    } else if (gw.ok && ctl.downSince) {
+      markUp('kiểm tra kết nối định kỳ');
     }
 
     if (ctl.downSince) {
@@ -382,6 +482,7 @@ function attach(client, token) {
   
   const crashes = [];
   process.on('uncaughtException', (err) => {
+    if (isIgnorable(err)) return; // Lỗi broken pipe stdout/stderr trên Plesk không phải lỗi của bot
     reportError('Lỗi nghiêm trọng (uncaught exception)', err, { ping: true });
     const now = Date.now();
     crashes.push(now);
@@ -443,7 +544,7 @@ function attach(client, token) {
             dedupeMs: 5 * 60_000
           });
         }
-        try { await client.destroy(); } catch { /* bỏ qua */ }
+        await resetWebSocket();
         await sleep(wait);
       }
     }

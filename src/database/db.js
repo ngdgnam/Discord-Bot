@@ -6,9 +6,80 @@ const DB_FILE = process.env.GZW_DB_PATH || path.join(__dirname, '..', '..', 'dat
 const DB_DIR = path.dirname(DB_FILE);
 if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
 
-const db = new Database(DB_FILE);
+const MAX_CHECK_BYTES = 256 * 1024 * 1024; // DB lớn hơn mức này thì bỏ qua quick_check để không làm chậm khởi động
+const KEEP_QUARANTINED = 3;
+const isCorruption = (err) => /^SQLITE_(CORRUPT|NOTADB)/.test(String((err && err.code) || ''));
 
-db.pragma('journal_mode = WAL');
+/** Mở DB và kiểm tra nhanh tính toàn vẹn. Ném lỗi (đã đóng handle) nếu file hỏng. */
+function openChecked() {
+  const handle = new Database(DB_FILE);
+  try {
+    handle.pragma('journal_mode = WAL');
+    let size = 0;
+    try { size = fs.statSync(DB_FILE).size; } catch { /* file vừa tạo */ }
+    if (size <= MAX_CHECK_BYTES) {
+      const verdict = handle.pragma('quick_check', { simple: true });
+      if (verdict !== 'ok') {
+        const err = new Error(`SQLite quick_check báo lỗi: ${verdict}`);
+        err.code = 'SQLITE_CORRUPT';
+        throw err;
+      }
+    }
+    return handle;
+  } catch (err) {
+    try { handle.close(); } catch { /* bỏ qua */ }
+    throw err;
+  }
+}
+
+/** Chỉ tự cách ly DB hỏng khi đã có backup trên Discord để khôi phục, nếu không thì giữ nguyên file cho người dùng xử lý. */
+function backupAvailable() {
+  try { return Boolean(require('../monitor/backup').enabled()); } catch { return false; }
+}
+
+/** Đổi tên file DB hỏng (kèm -wal/-shm) sang `<file>.corrupt-<thời gian>`, giữ lại vài bản gần nhất để điều tra. */
+function quarantine() {
+  const target = `${DB_FILE}.corrupt-${Date.now()}`;
+  fs.renameSync(DB_FILE, target);
+  for (const ext of ['-wal', '-shm']) {
+    try { fs.renameSync(`${DB_FILE}${ext}`, `${target}${ext}`); } catch { /* không có thì thôi */ }
+  }
+  try {
+    const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = new RegExp(`^${escapeRe(path.basename(DB_FILE))}\\.corrupt-\\d+$`);
+    const olds = fs.readdirSync(DB_DIR).filter((f) => pattern.test(f)).sort();
+    for (const f of olds.slice(0, Math.max(0, olds.length - KEEP_QUARANTINED))) {
+      for (const ext of ['', '-wal', '-shm']) fs.rmSync(path.join(DB_DIR, f + ext), { force: true });
+    }
+  } catch { /* dọn dẹp không quan trọng */ }
+  return target;
+}
+
+let quarantinedFile = null;
+let db;
+try {
+  db = openChecked();
+} catch (err) {
+  if (!isCorruption(err)) throw err;
+  if (!backupAvailable()) {
+    process.stderr.write(`[database] File dữ liệu bị hỏng (${err.message}) và chưa bật backup qua webhook nên bot KHÔNG tự xoá/đổi tên file. Hãy khôi phục ${DB_FILE} từ bản sao, hoặc đặt ERROR_WEBHOOK_URL để bot tự khôi phục từ backup.\n`);
+    throw err;
+  }
+  quarantinedFile = quarantine();
+  process.stderr.write(`[database] File dữ liệu bị hỏng (${err.message}). Đã chuyển sang ${path.basename(quarantinedFile)} và tạo DB mới, bot sẽ nạp lại dữ liệu từ backup trên Discord.\n`);
+  db = openChecked();
+}
+
+db.pragma('synchronous = NORMAL');           // an toàn với WAL, nhanh hơn FULL và ít kẹt I/O hơn
+db.pragma('journal_size_limit = 67108864');  // file WAL không phình quá ~64MB sau khi checkpoint
+db.quarantinedFile = quarantinedFile;
+
+/** Checkpoint WAL rồi đóng DB. Gọi ở bước cuối của quá trình tắt bot; gọi nhiều lần cũng an toàn. */
+db.closeSafely = function closeSafely() {
+  if (!db.open) return;
+  try { db.pragma('wal_checkpoint(TRUNCATE)'); } catch { /* DB đang bận thì bỏ qua, WAL vẫn an toàn */ }
+  try { db.close(); } catch { /* bỏ qua */ }
+};
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS levels (
@@ -56,23 +127,6 @@ db.exec(`
     lastHeartbeatAt INTEGER NOT NULL,
     periodizedAt INTEGER NOT NULL,
     PRIMARY KEY (guildId, userId)
-  );
-  CREATE TABLE IF NOT EXISTS voice_notify_settings (
-    guildId TEXT PRIMARY KEY,
-    channelId TEXT,
-    notifyJoin INTEGER NOT NULL DEFAULT 1,
-    notifyLeave INTEGER NOT NULL DEFAULT 1,
-    notifySwitch INTEGER NOT NULL DEFAULT 1,
-    notifyVideo INTEGER NOT NULL DEFAULT 1,
-    notifyStream INTEGER NOT NULL DEFAULT 1,
-    updatedAt INTEGER NOT NULL
-  );
-  CREATE TABLE IF NOT EXISTS voice_channel_watches (
-    guildId TEXT NOT NULL,
-    userId TEXT NOT NULL,
-    channelId TEXT NOT NULL,
-    createdAt INTEGER NOT NULL,
-    PRIMARY KEY (guildId, userId, channelId)
   );
 
   CREATE TABLE IF NOT EXISTS werewolf_games (
@@ -128,9 +182,7 @@ db.exec(`
     guildId TEXT PRIMARY KEY,
     logChannelId TEXT,
     welcomeChannelId TEXT,
-    autoRoleId TEXT,
-    birthdayChannelId TEXT,
-    boostChannelId TEXT
+    autoRoleId TEXT
   );
 
   CREATE TABLE IF NOT EXISTS noitu_channels (
@@ -211,52 +263,7 @@ db.exec(`
     happiness INTEGER NOT NULL DEFAULT 100,
     lastTickAt INTEGER NOT NULL,
     createdAt INTEGER NOT NULL,
-    sinSpecies TEXT,
-    fused INTEGER NOT NULL DEFAULT 0,
-    lastFedAt INTEGER NOT NULL DEFAULT 0,
-    lastPlayedAt INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (guildId, userId)
-  );
-
-  CREATE TABLE IF NOT EXISTS pet_profiles (
-    guildId TEXT NOT NULL,
-    userId TEXT NOT NULL,
-    birthDay INTEGER NOT NULL,
-    birthMonth INTEGER NOT NULL,
-    zodiacSpecies TEXT NOT NULL,
-    createdAt INTEGER NOT NULL,
-    PRIMARY KEY (guildId, userId)
-  );
-
-  CREATE TABLE IF NOT EXISTS pet_collection (
-    petId INTEGER PRIMARY KEY AUTOINCREMENT,
-    guildId TEXT NOT NULL,
-    userId TEXT NOT NULL,
-    species TEXT NOT NULL,
-    name TEXT NOT NULL,
-    level INTEGER NOT NULL DEFAULT 1,
-    xp INTEGER NOT NULL DEFAULT 0,
-    hunger INTEGER NOT NULL DEFAULT 100,
-    happiness INTEGER NOT NULL DEFAULT 100,
-    lastTickAt INTEGER NOT NULL,
-    createdAt INTEGER NOT NULL,
-    sinSpecies TEXT,
-    fused INTEGER NOT NULL DEFAULT 0,
-    lastFedAt INTEGER NOT NULL DEFAULT 0,
-    lastPlayedAt INTEGER NOT NULL DEFAULT 0,
-    isActive INTEGER NOT NULL DEFAULT 0 CHECK (isActive IN (0, 1))
-  );
-  CREATE INDEX IF NOT EXISTS idx_pet_collection_owner ON pet_collection (guildId, userId, isActive);
-  CREATE UNIQUE INDEX IF NOT EXISTS uq_pet_collection_active
-    ON pet_collection (guildId, userId) WHERE isActive = 1;
-
-  CREATE TABLE IF NOT EXISTS pet_sin_unlocks (
-    guildId TEXT NOT NULL,
-    userId TEXT NOT NULL,
-    sinSpecies TEXT NOT NULL,
-    source TEXT NOT NULL,
-    unlockedAt INTEGER NOT NULL,
-    PRIMARY KEY (guildId, userId, sinSpecies)
   );
 
   CREATE TABLE IF NOT EXISTS gacha_pulls (
@@ -308,7 +315,6 @@ db.exec(`
   );
 `);
 
-
 const noituStatsCols = db.prepare('PRAGMA table_info(noitu_stats)').all().map((column) => column.name);
 if (!noituStatsCols.includes('currentStreak')) {
   db.exec('ALTER TABLE noitu_stats ADD COLUMN currentStreak INTEGER NOT NULL DEFAULT 0');
@@ -321,72 +327,20 @@ if (!guildSettingsCols.includes('welcomeMessage')) {
 if (!guildSettingsCols.includes('welcomeTitle')) {
   db.exec('ALTER TABLE guild_settings ADD COLUMN welcomeTitle TEXT');
 }
-if (!guildSettingsCols.includes('birthdayChannelId')) {
-  db.exec('ALTER TABLE guild_settings ADD COLUMN birthdayChannelId TEXT');
-}
-if (!guildSettingsCols.includes('boostChannelId')) {
-  db.exec('ALTER TABLE guild_settings ADD COLUMN boostChannelId TEXT');
-}
+
 db.exec(`
   CREATE TABLE IF NOT EXISTS social_settings (
     guildId TEXT PRIMARY KEY,
-    confessionChannelId TEXT,
-    tinderChannelId TEXT,
+    confessionChannelId TEXT NOT NULL,
+    tinderChannelId TEXT NOT NULL,
     feedbackChannelId TEXT,
     updatedAt INTEGER NOT NULL
-  );
-
-  CREATE TABLE IF NOT EXISTS confession_records (
-    guildId TEXT NOT NULL,
-    messageId TEXT PRIMARY KEY,
-    channelId TEXT NOT NULL,
-    authorId TEXT NOT NULL,
-    contentHash TEXT NOT NULL,
-    createdAt INTEGER NOT NULL
-  );
-  CREATE INDEX IF NOT EXISTS idx_confession_records_author ON confession_records (guildId, authorId, createdAt);
-  CREATE TABLE IF NOT EXISTS confession_reports (
-    guildId TEXT NOT NULL,
-    messageId TEXT NOT NULL,
-    reporterId TEXT NOT NULL,
-    reason TEXT,
-    createdAt INTEGER NOT NULL,
-    PRIMARY KEY (guildId, messageId, reporterId)
-  );
-  CREATE TABLE IF NOT EXISTS pet_settings (
-    guildId TEXT PRIMARY KEY,
-    channelId TEXT NOT NULL,
-    panelMessageId TEXT,
-    updatedAt INTEGER NOT NULL
-  );
-
-  CREATE TABLE IF NOT EXISTS sticky_panels (
-    guildId TEXT NOT NULL,
-    channelId TEXT NOT NULL,
-    kind TEXT NOT NULL,
-    panelMessageId TEXT,
-    updatedAt INTEGER NOT NULL,
-    PRIMARY KEY (guildId, channelId, kind)
-  );
-
-  CREATE TABLE IF NOT EXISTS tarot_settings (
-    guildId TEXT PRIMARY KEY,
-    channelId TEXT NOT NULL,
-    panelMessageId TEXT,
-    updatedAt INTEGER NOT NULL
-  );
-
-  CREATE TABLE IF NOT EXISTS confession_cooldowns (
-    guildId TEXT NOT NULL,
-    userId TEXT NOT NULL,
-    lastSentAt INTEGER NOT NULL,
-    PRIMARY KEY (guildId, userId)
   );
 
   CREATE TABLE IF NOT EXISTS dating_profiles (
     guildId TEXT NOT NULL,
     userId TEXT NOT NULL,
-    age INTEGER NOT NULL CHECK (age >= 1 AND age <= 120),
+    age INTEGER NOT NULL CHECK (age >= 18),
     bio TEXT NOT NULL,
     lookingFor TEXT NOT NULL CHECK (lookingFor IN ('friendship', 'dating', 'both')),
     enabled INTEGER NOT NULL DEFAULT 1,
@@ -434,56 +388,6 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_dating_swipes_target ON dating_swipes (guildId, toUserId, action);
 
 `);
-
-const datingProfilesSchema = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'dating_profiles'").get()?.sql || '';
-if (/age\s+(?:INTEGER\s+)?NOT\s+NULL\s+CHECK\s*\(\s*age\s*>=\s*18/i.test(datingProfilesSchema)) {
-  db.exec(`
-    ALTER TABLE dating_profiles RENAME TO dating_profiles_legacy;
-    CREATE TABLE dating_profiles (
-      guildId TEXT NOT NULL,
-      userId TEXT NOT NULL,
-      age INTEGER NOT NULL CHECK (age >= 1 AND age <= 120),
-      bio TEXT NOT NULL,
-      lookingFor TEXT NOT NULL CHECK (lookingFor IN ('friendship', 'dating', 'both')),
-      enabled INTEGER NOT NULL DEFAULT 1,
-      consentedAt INTEGER NOT NULL,
-      updatedAt INTEGER NOT NULL,
-      PRIMARY KEY (guildId, userId)
-    );
-    INSERT INTO dating_profiles (guildId, userId, age, bio, lookingFor, enabled, consentedAt, updatedAt)
-      SELECT guildId, userId, CASE WHEN age < 1 THEN 1 WHEN age > 120 THEN 120 ELSE age END,
-        bio, lookingFor, enabled, consentedAt, updatedAt
-      FROM dating_profiles_legacy;
-    DROP TABLE dating_profiles_legacy;
-  `);
-}
-
-const socialSettingsCols = db.prepare('PRAGMA table_info(social_settings)').all();
-const confessionColumn = socialSettingsCols.find((column) => column.name === 'confessionChannelId');
-const tinderColumn = socialSettingsCols.find((column) => column.name === 'tinderChannelId');
-if (confessionColumn?.notnull === 1 || tinderColumn?.notnull === 1) {
-  db.exec(`
-    ALTER TABLE social_settings RENAME TO social_settings_legacy;
-    CREATE TABLE social_settings (
-      guildId TEXT PRIMARY KEY,
-      confessionChannelId TEXT,
-      tinderChannelId TEXT,
-      feedbackChannelId TEXT,
-      updatedAt INTEGER NOT NULL
-    );
-    INSERT INTO social_settings (guildId, confessionChannelId, tinderChannelId, feedbackChannelId, updatedAt)
-      SELECT guildId, confessionChannelId, tinderChannelId, feedbackChannelId, updatedAt
-      FROM social_settings_legacy;
-    DROP TABLE social_settings_legacy;
-  `);
-}
-const migratedSocialSettingsCols = db.prepare('PRAGMA table_info(social_settings)').all();
-if (!migratedSocialSettingsCols.some((column) => column.name === 'tinderPanelMessageId')) {
-  db.exec('ALTER TABLE social_settings ADD COLUMN tinderPanelMessageId TEXT');
-}
-if (!db.prepare('PRAGMA table_info(social_settings)').all().some((column) => column.name === 'confessionPanelMessageId')) {
-  db.exec('ALTER TABLE social_settings ADD COLUMN confessionPanelMessageId TEXT');
-}
 
 for (const table of ['donation_transactions', 'donation_orders', 'donation_settings', 'payment_events', 'payment_orders']) {
   db.exec(`DROP TABLE IF EXISTS ${table}`);
@@ -899,40 +803,68 @@ db.exec(`
     userId TEXT NOT NULL,
     day INTEGER NOT NULL,
     month INTEGER NOT NULL,
-    year INTEGER,
     lastAnnouncedYear INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (guildId, userId)
   );
+
+  CREATE TABLE IF NOT EXISTS store_receipts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    orderId TEXT NOT NULL,
+    dateKey TEXT NOT NULL,
+    seq INTEGER NOT NULL DEFAULT 0,
+    storeName TEXT NOT NULL DEFAULT 'NOVA STORE',
+    customerId TEXT NOT NULL,
+    customerTag TEXT NOT NULL,
+    sellerId TEXT NOT NULL,
+    sellerTag TEXT NOT NULL,
+    channelId TEXT NOT NULL,
+    messageId TEXT,
+    itemsJson TEXT NOT NULL,
+    subtotal INTEGER NOT NULL,
+    voucher INTEGER NOT NULL DEFAULT 0,
+    total INTEGER NOT NULL,
+    paymentStatus TEXT NOT NULL DEFAULT 'PAID',
+    orderStatus TEXT NOT NULL DEFAULT 'COMPLETED',
+    note TEXT,
+    feedbackRating INTEGER,
+    feedbackComment TEXT,
+    feedbackAt INTEGER,
+    updatedAt INTEGER,
+    updatedBy TEXT,
+    updatedByTag TEXT,
+    createdAt INTEGER NOT NULL,
+    UNIQUE (guildId, orderId)
+  );
+  CREATE INDEX IF NOT EXISTS idx_store_receipts_date ON store_receipts (guildId, dateKey, seq);
+
+  CREATE TABLE IF NOT EXISTS store_order_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    receiptId INTEGER NOT NULL,
+    orderId TEXT NOT NULL,
+    action TEXT NOT NULL,
+    actorId TEXT NOT NULL,
+    actorTag TEXT NOT NULL,
+    detail TEXT,
+    createdAt INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_store_order_logs_order ON store_order_logs (guildId, orderId, createdAt);
+
+  CREATE TABLE IF NOT EXISTS store_settings (
+    guildId TEXT PRIMARY KEY,
+    storeName TEXT NOT NULL DEFAULT 'NOVA STORE',
+    receiptChannelId TEXT,
+    feedbackChannelId TEXT,
+    updatedAt INTEGER NOT NULL
+  );
 `);
 
-const birthdayCols = db.prepare('PRAGMA table_info(birthdays)').all().map((column) => column.name);
-if (!birthdayCols.includes('year')) {
-  db.exec('ALTER TABLE birthdays ADD COLUMN year INTEGER');
-}
-
-const petCols = db.prepare('PRAGMA table_info(pets)').all().map((column) => column.name);
-if (!petCols.includes('sinSpecies')) db.exec('ALTER TABLE pets ADD COLUMN sinSpecies TEXT');
-if (!petCols.includes('fused')) db.exec('ALTER TABLE pets ADD COLUMN fused INTEGER NOT NULL DEFAULT 0');
-if (!petCols.includes('lastFedAt')) db.exec('ALTER TABLE pets ADD COLUMN lastFedAt INTEGER NOT NULL DEFAULT 0');
-if (!petCols.includes('lastPlayedAt')) db.exec('ALTER TABLE pets ADD COLUMN lastPlayedAt INTEGER NOT NULL DEFAULT 0');
-
-db.exec(`CREATE TABLE IF NOT EXISTS pet_schema_migrations (
-  migrationId TEXT PRIMARY KEY,
-  appliedAt INTEGER NOT NULL
-)`);
-const petCollectionMigration = db.transaction(() => {
-  const migrationId = 'pet-collection-v1';
-  if (db.prepare('SELECT 1 FROM pet_schema_migrations WHERE migrationId = ?').get(migrationId)) return;
-  db.prepare(`INSERT INTO pet_collection
-    (guildId, userId, species, name, level, xp, hunger, happiness, lastTickAt, createdAt,
-     sinSpecies, fused, lastFedAt, lastPlayedAt, isActive)
-    SELECT guildId, userId, species, name, level, xp, hunger, happiness, lastTickAt, createdAt,
-      sinSpecies, fused, lastFedAt, lastPlayedAt, 1
-    FROM pets`).run();
-  db.prepare('INSERT INTO pet_schema_migrations (migrationId, appliedAt) VALUES (?, ?)')
-    .run(migrationId, Date.now());
-});
-petCollectionMigration();
+// ===== Migration: store_receipts =====
+const receiptCols = db.prepare('PRAGMA table_info(store_receipts)').all().map((c) => c.name);
+if (!receiptCols.includes('updatedAt')) db.exec('ALTER TABLE store_receipts ADD COLUMN updatedAt INTEGER');
+if (!receiptCols.includes('updatedBy')) db.exec('ALTER TABLE store_receipts ADD COLUMN updatedBy TEXT');
+if (!receiptCols.includes('updatedByTag')) db.exec('ALTER TABLE store_receipts ADD COLUMN updatedByTag TEXT');
 
 // ===== Migration: boost_events (v10) =====
 const boostCols = db.prepare('PRAGMA table_info(boost_events)').all().map((c) => c.name);

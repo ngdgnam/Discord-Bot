@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require('discord.js');
 const eco = require('../../database/economy');
 const { questLines, colorFor } = require('../../services/coreUi');
 
@@ -18,6 +18,6 @@ module.exports = {
         { name: 'Hằng tuần (làm mới Thứ Hai)', value: questLines(quests.filter((q) => q.period === 'weekly')).join('\n') }
       )
       .setFooter({ text: 'Thưởng được trả tự động ngay khi hoàn thành' });
-    await interaction.reply({ embeds: [embed], ephemeral: true });
+    await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
   }
 };

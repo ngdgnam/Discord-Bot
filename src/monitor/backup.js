@@ -32,7 +32,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const log = (msg) => process.stderr.write(`[backup] ${msg}\n`);
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
-const svc = { transport: null, running: false, restoring: false, timer: null, pendingTimer: null, lastPrune: 0 };
+const svc = { transport: null, running: false, restoring: false, timer: null, pendingTimer: null, soonTimer: null, lastPrune: 0 };
 
 function deps() {
   const db = require('../database/db');
@@ -513,16 +513,29 @@ function startScheduler() {
   setTimeout(() => { runBackup({ reason: 'sau khi khởi động' }); }, 20_000).unref();
 }
 
+/** Lên lịch backup sớm (debounce 3s) sau khi ghi dữ liệu quan trọng như đơn hàng store. */
+function triggerBackupSoon(reason = 'cập nhật dữ liệu') {
+  if (!enabled()) return false;
+  clearTimeout(svc.soonTimer);
+  svc.soonTimer = setTimeout(() => {
+    svc.soonTimer = null;
+    runBackup({ reason }).catch(() => {});
+  }, 3000);
+  svc.soonTimer.unref();
+  return true;
+}
+
 /** Backup lần cuối trước khi thoát (có giới hạn thời gian để không làm chậm việc tắt). */
 async function finalBackup(timeoutMs = 8000) {
   if (!enabled()) return null;
+  clearTimeout(svc.soonTimer);
   try {
     return await Promise.race([runBackup({ reason: 'trước khi tắt', force: true }), sleep(timeoutMs).then(() => ({ skipped: 'timeout' }))]);
   } catch { return null; }
 }
 
 module.exports = {
-  enabled, runBackup, restoreIfNeeded, restoreOnBoot, onReconnect, startScheduler, finalBackup,
+  enabled, runBackup, restoreIfNeeded, restoreOnBoot, onReconnect, startScheduler, triggerBackupSoon, finalBackup,
   // nội bộ, để test
   dumpDatabase, restoreDump, fingerprint, isFresh, decide, listBackups, loadNewest, splitBuffer, setTransport, createTransport, HEADER_RE, MAGIC
 };

@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require('discord.js');
 const boosters = require('../../database/boosters');
 const boosterPerks = require('../../services/boosterPerks');
 const { fmt, coin } = require('../../services/coreUi');
@@ -23,10 +23,10 @@ module.exports = {
 
   async execute(interaction) {
     const denied = perm.require(interaction, 'economy');
-    if (denied) return interaction.reply({ content: denied, ephemeral: true });
+    if (denied) return interaction.reply({ content: denied, flags: MessageFlags.Ephemeral });
     const gid = interaction.guild.id;
     const sub = interaction.options.getSubcommand();
-    const eph = (content) => ({ content, ephemeral: true, allowedMentions: { parse: [] } });
+    const eph = (content) => ({ content, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
 
     if (sub === 'policy') {
       const coins = interaction.options.getInteger('coin');
@@ -41,7 +41,7 @@ module.exports = {
         embeds: [new EmbedBuilder().setColor(gzw.brandColor).setTitle('⚙️ Chính sách thưởng Boost')
           .setDescription(`Trạng thái: **${p.enabled ? 'bật' : 'tắt'}**\nThưởng: **${coin(p.coins)}** cho mỗi lượt Boost đã xác minh\nNguồn: ${p.configured ? 'admin đã đặt' : 'mặc định trong config (chưa đặt)'}`)
           .setFooter({ text: 'Mỗi sự kiện Boost chỉ được thưởng một lần. Coin đã trao không bị thu hồi khi ngừng Boost.' })],
-        ephemeral: true
+        flags: MessageFlags.Ephemeral
       });
     }
 
@@ -50,7 +50,7 @@ module.exports = {
       if (!rows.length) return interaction.reply(eph('Không có lượt Boost nào đang chờ trao thưởng.'));
       const embed = new EmbedBuilder().setColor(gzw.brandColor).setTitle('🔎 Boost chờ trao thưởng')
         .setDescription(rows.map((r) => `**#${r.id}** · <@${r.userId}> · <t:${Math.floor(r.createdAt / 1000)}:d>`).join('\n'));
-      return interaction.reply({ embeds: [embed], ephemeral: true, allowedMentions: { parse: [] } });
+      return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
     }
 
     if (sub === 'grant') {
@@ -62,7 +62,7 @@ module.exports = {
     }
 
     // sync: chỉ dựa trên dữ liệu Discord (premiumSince), không tạo thưởng coin
-    await interaction.deferReply({ ephemeral: true });
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const members = await interaction.guild.members.fetch().catch(() => null);
     if (!members) return interaction.editReply('❌ Không tải được danh sách thành viên (cần bật SERVER MEMBERS INTENT).');
     let n = 0;

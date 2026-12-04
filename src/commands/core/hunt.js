@@ -1,5 +1,5 @@
 const {
-  SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ComponentType
+  SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ComponentType, MessageFlags
 } = require('discord.js');
 const eco = require('../../database/economy');
 const { coin, colorFor, fmt } = require('../../services/coreUi');
@@ -21,14 +21,14 @@ module.exports = {
   async execute(interaction) {
     const gid = interaction.guild.id, uid = interaction.user.id;
     const blocked = safety.gate(gid, uid, 'play', true);
-    if (blocked) return interaction.reply({ content: blocked, ephemeral: true });
+    if (blocked) return interaction.reply({ content: blocked, flags: MessageFlags.Ephemeral });
     const status = eco.playStatus(gid, uid);
 
     if (!status.ok) {
       const msg = status.reason === 'cooldown'
         ? `⏳ Đàn sói đang nghỉ. Thử lại sau **${status.waitSeconds}s**.`
         : `🌙 Hôm nay bạn đã đạt trần coin từ mini-game. Quay lại vào ngày mai nhé.`;
-      return interaction.reply({ content: msg, ephemeral: true });
+      return interaction.reply({ content: msg, flags: MessageFlags.Ephemeral });
     }
 
     const row = new ActionRowBuilder().addComponents(

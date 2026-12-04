@@ -6,6 +6,7 @@
  */
 
 const { monitorEventLoopDelay } = require('perf_hooks');
+const { gatewayStatus } = require('./healthState');
 
 const PROBES = [
   { id: 'discord', label: 'Discord API', url: 'https://discord.com/api/v10/gateway' },
@@ -40,7 +41,7 @@ function recordCommand(name, ms, ok = true) {
 }
 
 function samplePing(client) {
-  if (!client || !client.isReady()) return;
+  if (!gatewayStatus(client).ok) return;
   const ping = client.ws.ping;
   if (typeof ping === 'number' && ping >= 0) {
     win.pings.push(ping);

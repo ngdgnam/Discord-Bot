@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
+const { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
 const db = require('../../database/db');
 const gzw = require('../../config/core');
 const gw = require('../../services/giveaways');
@@ -33,7 +33,7 @@ module.exports = {
   async execute(interaction, client) {
     const gid = interaction.guild.id;
     const sub = interaction.options.getSubcommand();
-    const eph = (content) => interaction.reply({ content, ephemeral: true, allowedMentions: { parse: [] } });
+    const eph = (content) => interaction.reply({ content, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
 
     if (sub === 'start') {
       const ms = parseDuration(interaction.options.getString('thoi-gian'));
@@ -61,7 +61,7 @@ module.exports = {
     if (!g) return eph('❌ Không tìm thấy giveaway.');
 
     if (sub === 'end') {
-      await interaction.deferReply({ ephemeral: true });
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       const r = await gw.endGiveaway(client, id);
       safety.audit(gid, interaction.user.id, 'giveaway.end', String(id), null);
       return interaction.editReply(r ? '✅ Đã kết thúc giveaway.' : '❌ Giveaway này không còn chạy.');

@@ -7,8 +7,11 @@
  */
 
 const util = require('util');
+const { installSafeStdio } = require('./safeStdio');
 const notifier = require('./webhookNotifier');
 const { addIncident, firstLine, redact } = require('./healthState');
+
+installSafeStdio();
 
 const DEDUPE_MS = 5 * 60_000;
 const CONSOLE_MAX_PER_MINUTE = 15;
@@ -69,7 +72,7 @@ function installConsoleTap() {
   let busy = false;
 
   console.error = (...args) => {
-    original(...args);
+    try { original(...args); } catch { /* bỏ qua lỗi ghi stream như EPIPE trên Plesk */ }
     if (busy) return;
     busy = true;
     try {

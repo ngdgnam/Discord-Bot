@@ -1,5 +1,5 @@
 const {
-  SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ComponentType
+  SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ComponentType, MessageFlags
 } = require('discord.js');
 const eco = require('../../database/economy');
 const { colorFor } = require('../../services/coreUi');
@@ -40,7 +40,7 @@ module.exports = {
 
   async execute(interaction) {
     const gid = interaction.guild.id, uid = interaction.user.id;
-    await interaction.reply({ ...buildView(gid, uid), ephemeral: true });
+    await interaction.reply({ ...buildView(gid, uid), flags: MessageFlags.Ephemeral });
     const message = await interaction.fetchReply();
     const collector = message.createMessageComponentCollector({ filter: (i) => i.user.id === uid, time: 90000 });
 

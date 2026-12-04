@@ -1,4 +1,5 @@
-const { handleBoost, handleUnboost } = require('../services/boosterFlow');
+const boosterPerks = require('../services/boosterPerks');
+const { handleBoost } = require('../services/boosterFlow');
 
 /**
  * Theo dõi thay đổi trạng thái Boost của thành viên (premiumSince), do Discord báo:
@@ -13,9 +14,9 @@ module.exports = {
     if (was === now) return;
     try {
       if (!was && now) {
-        await handleBoost(newMember.guild, newMember.id, `start:${newMember.id}:${newMember.premiumSinceTimestamp}`, 'start', null, newMember);
+        await handleBoost(newMember.guild, newMember.id, `start:${newMember.id}:${newMember.premiumSinceTimestamp}`, 'start');
       } else {
-        await handleUnboost(oldMember, newMember);
+        await boosterPerks.revokePerks(newMember.guild, newMember.id);
       }
     } catch (err) {
       console.error('⚠️  Lỗi boosterStatus:', err);

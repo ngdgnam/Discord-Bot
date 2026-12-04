@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require('discord.js');
 const eco = require('../../database/economy');
 const { getUser, xpForNextLevel, getRank } = require('../../database/levels');
 const { coin, colorFor } = require('../../services/coreUi');
@@ -13,7 +13,7 @@ module.exports = {
 
   async execute(interaction) {
     const target = interaction.options.getUser('user') || interaction.user;
-    if (target.bot) return interaction.reply({ content: 'Bot không có hồ sơ GZW.', ephemeral: true });
+    if (target.bot) return interaction.reply({ content: 'Bot không có hồ sơ GZW.', flags: MessageFlags.Ephemeral });
     const gid = interaction.guild.id;
 
     const wallet = eco.getWallet(gid, target.id);

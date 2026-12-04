@@ -7,7 +7,7 @@ const env = require('../config/env');
 const notifier = require('./webhookNotifier');
 const metrics = require('./metrics');
 const uptime = require('./uptime');
-const { state, drainWindow } = require('./healthState');
+const { state, drainWindow, gatewayStatus } = require('./healthState');
 
 const log = (msg) => process.stderr.write(`[report] ${msg}\n`);
 let timer = null;
@@ -38,13 +38,14 @@ function build(client) {
   const disconnects = events.filter((e) => e.type === 'connection' && /Mất kết nối/.test(e.message)).length;
   const recovered = events.filter((e) => e.level === 'recovered').length;
   const netFail = Object.values(m.probes).reduce((n, p) => n + p.fail, 0);
-  const ready = client.isReady();
+  const gw = gatewayStatus(client);
+  const ready = gw.ok;
   const up = uptime.info(client);
   const mem = process.memoryUsage();
 
   let level = 'success';
   let verdict = '✅ Không có lỗi nào phát sinh';
-  if (!ready || errors) { level = 'error'; verdict = errors ? `🔴 Có ${errors} lỗi phát sinh` : '🔴 Bot đang mất kết nối Discord'; }
+  if (!ready || errors) { level = 'error'; verdict = errors ? `🔴 Có ${errors} lỗi phát sinh` : `🔴 Bot đang mất kết nối Discord${gw.reason ? ` (${gw.reason})` : ''}`; }
   else if (warns || netFail || !state.dbOk) { level = 'warn'; verdict = `🟡 Có ${warns + netFail} cảnh báo`; }
 
   const windowMin = Math.max(1, Math.round(m.windowMs / 60_000));

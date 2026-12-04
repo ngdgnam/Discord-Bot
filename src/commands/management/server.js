@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, StringSelectMenuBuilder, ChannelType, PermissionFlagsBits } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, StringSelectMenuBuilder, ChannelType, PermissionFlagsBits, MessageFlags } = require('discord.js');
 const perm = require('../../services/perm');
 const { audit } = require('../../database/safety');
 const { runChecks, format } = require('../../services/serverCheck');
@@ -21,14 +21,14 @@ module.exports = {
 
   async execute(interaction) {
     const err = perm.require(interaction, 'admin');
-    if (err) return interaction.reply({ content: err, ephemeral: true });
+    if (err) return interaction.reply({ content: err, flags: MessageFlags.Ephemeral });
     const guild = interaction.guild;
     const sub = interaction.options.getSubcommand();
 
     if (sub === 'check') {
       const list = runChecks(guild);
       const worst = list.some((x) => x.level === 'error') ? 0xed4245 : list.some((x) => x.level === 'warn') ? 0xfee75c : 0x57f287;
-      return interaction.reply({ embeds: [new EmbedBuilder().setColor(worst).setTitle('🛡️ Kiểm tra cấu hình').setDescription(format(list))], ephemeral: true });
+      return interaction.reply({ embeds: [new EmbedBuilder().setColor(worst).setTitle('🛡️ Kiểm tra cấu hình').setDescription(format(list))], flags: MessageFlags.Ephemeral });
     }
 
     if (sub === 'overview') {
@@ -45,7 +45,7 @@ module.exports = {
       const e = new EmbedBuilder().setColor(gzw.brandColor).setTitle(`🗺️ ${guild.name}`)
         .setDescription(lines.join('\n\n').slice(0, 3800) || '—')
         .addFields({ name: `Vai trò (${roles.length})`, value: roles.join(' · ').slice(0, 1000) || '—' });
-      return interaction.reply({ embeds: [e], ephemeral: true });
+      return interaction.reply({ embeds: [e], flags: MessageFlags.Ephemeral });
     }
 
     if (sub === 'rolemenu') {
@@ -62,7 +62,7 @@ module.exports = {
         else if (mg.dangerousPerms.some((p) => r.permissions.has(PermissionFlagsBits[p]))) bad.push(`${r.name} (có quyền quản trị/kiểm duyệt)`);
         else if (mg.staffRoles[r.name] || r.name === gzw.booster.perkRoleName || gzw.achievements.some((a) => a.role === r.name)) bad.push(`${r.name} (role nhân sự/booster/thành tích)`);
       }
-      if (bad.length) return interaction.reply({ content: `❌ Không đưa vào role menu được:\n${bad.map((b) => `• ${b}`).join('\n')}`, ephemeral: true });
+      if (bad.length) return interaction.reply({ content: `❌ Không đưa vào role menu được:\n${bad.map((b) => `• ${b}`).join('\n')}`, flags: MessageFlags.Ephemeral });
 
       const menu = new StringSelectMenuBuilder().setCustomId('rolemenu').setPlaceholder('Chọn role để bật/tắt')
         .setMinValues(1).setMaxValues(unique.length).addOptions(unique.map((r) => ({ label: r.name.slice(0, 100), value: r.id })));
@@ -70,7 +70,7 @@ module.exports = {
         .setDescription(`Chọn role để **bật/tắt**:\n${unique.map((r) => `• ${r.name}`).join('\n')}`);
       await interaction.channel.send({ embeds: [e], components: [new ActionRowBuilder().addComponents(menu)] });
       audit(guild.id, interaction.user.id, 'rolemenu.create', interaction.channel.id, unique.map((r) => r.name).join(', '));
-      return interaction.reply({ content: '✅ Đã gửi role menu.', ephemeral: true });
+      return interaction.reply({ content: '✅ Đã gửi role menu.', flags: MessageFlags.Ephemeral });
     }
   }
 };

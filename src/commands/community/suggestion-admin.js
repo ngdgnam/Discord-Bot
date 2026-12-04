@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
+const { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
 const db = require('../../database/db');
 const safety = require('../../database/safety');
 const { suggestionEmbed } = require('./suggest');
@@ -19,7 +19,7 @@ module.exports = {
   async execute(interaction, client) {
     const gid = interaction.guild.id;
     const s = db.prepare('SELECT * FROM suggestions WHERE id = ? AND guildId = ?').get(interaction.options.getInteger('id'), gid);
-    if (!s) return interaction.reply({ content: '❌ Không tìm thấy gợi ý.', ephemeral: true });
+    if (!s) return interaction.reply({ content: '❌ Không tìm thấy gợi ý.', flags: MessageFlags.Ephemeral });
     const status = interaction.options.getString('quyet-dinh');
     const note = interaction.options.getString('ghi-chu');
     db.prepare('UPDATE suggestions SET status = ?, decidedBy = ?, note = ? WHERE id = ?').run(status, interaction.user.id, note, s.id);
@@ -29,6 +29,6 @@ module.exports = {
     const msg = ch && await ch.messages.fetch(s.messageId).catch(() => null);
     const author = await client.users.fetch(s.userId).then((u) => u.username).catch(() => s.userId);
     await msg?.edit({ embeds: [suggestionEmbed({ ...s, status, note }, author)] }).catch(() => {});
-    await interaction.reply({ content: `✅ Đã cập nhật gợi ý #${s.id}: ${status === 'APPROVED' ? 'chấp nhận' : 'từ chối'}.`, ephemeral: true });
+    await interaction.reply({ content: `✅ Đã cập nhật gợi ý #${s.id}: ${status === 'APPROVED' ? 'chấp nhận' : 'từ chối'}.`, flags: MessageFlags.Ephemeral });
   }
 };

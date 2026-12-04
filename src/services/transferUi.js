@@ -1,4 +1,4 @@
-const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require('discord.js');
 const tr = require('../database/transfers');
 const eco = require('../database/economy');
 const safety = require('../database/safety');
@@ -15,17 +15,17 @@ async function confirmTransfer(interaction, { toUser, itemId, mode, note, announ
   const gid = interaction.guild.id, uid = interaction.user.id;
 
   const blocked = safety.gate(gid, uid, 'transfer', true);
-  if (blocked) return interaction.reply({ content: blocked, ephemeral: true });
-  if (toUser.bot) return interaction.reply({ content: '❌ Không thể tặng cho bot.', ephemeral: true });
+  if (blocked) return interaction.reply({ content: blocked, flags: MessageFlags.Ephemeral });
+  if (toUser.bot) return interaction.reply({ content: '❌ Không thể tặng cho bot.', flags: MessageFlags.Ephemeral });
   if (safety.selfPauseUntil(gid, toUser.id)) {
-    return interaction.reply({ content: '🌙 Người nhận đang tạm dừng tham gia, hãy thử lại sau.', ephemeral: true });
+    return interaction.reply({ content: '🌙 Người nhận đang tạm dừng tham gia, hãy thử lại sau.', flags: MessageFlags.Ephemeral });
   }
 
   const item = eco.findItem(itemId);
-  if (!item) return interaction.reply({ content: '❌ Không tìm thấy vật phẩm.', ephemeral: true });
+  if (!item) return interaction.reply({ content: '❌ Không tìm thấy vật phẩm.', flags: MessageFlags.Ephemeral });
   // Kiểm tra sơ bộ để báo lỗi sớm (kiểm tra thật nằm trong transaction khi bấm xác nhận)
   const pre = tr.checkLimits(gid, uid, toUser.id);
-  if (!pre.ok) return interaction.reply({ content: tr.reasonText(pre), ephemeral: true });
+  if (!pre.ok) return interaction.reply({ content: tr.reasonText(pre), flags: MessageFlags.Ephemeral });
 
   const what = `${item.emoji} **${item.name}**${mode === 'shop' ? ` (mua từ shop, giá ${coin(item.price)})` : ' (từ kho của bạn)'}`;
   const embed = new EmbedBuilder().setColor(gzw.brandColor).setTitle('🎁 Xác nhận giao dịch')
@@ -34,7 +34,7 @@ async function confirmTransfer(interaction, { toUser, itemId, mode, note, announ
     new ButtonBuilder().setCustomId('tx_confirm').setLabel('Xác nhận').setStyle(ButtonStyle.Success),
     new ButtonBuilder().setCustomId('tx_cancel').setLabel('Huỷ').setStyle(ButtonStyle.Secondary)
   );
-  await interaction.reply({ embeds: [embed], components: [row], ephemeral: true, allowedMentions: { parse: [] } });
+  await interaction.reply({ embeds: [embed], components: [row], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
   const message = await interaction.fetchReply();
 
   const collector = message.createMessageComponentCollector({ filter: (i) => i.user.id === uid, time: 45000, max: 1 });

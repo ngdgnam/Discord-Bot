@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder, PermissionFlagsBits } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
 const config = require('../../config/config');
 
 module.exports = {
@@ -18,7 +18,7 @@ module.exports = {
       await interaction.guild.members.unban(userId);
       require('../../database/management').addCase(interaction.guild.id, userId, interaction.user.id, 'unban', 'unban qua lệnh cũ');
     } catch (err) {
-      return interaction.reply({ content: '❌ Không thể unban (ID sai hoặc user chưa bị ban).', ephemeral: true });
+      return interaction.reply({ content: '❌ Không thể unban (ID sai hoặc user chưa bị ban).', flags: MessageFlags.Ephemeral });
     }
 
     const embed = new EmbedBuilder()

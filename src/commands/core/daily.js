@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require('discord.js');
 const eco = require('../../database/economy');
 const { coin, colorFor, fmt } = require('../../services/coreUi');
 const { checkAutoAchievements } = require('../../services/coreLogic');
@@ -17,7 +17,7 @@ module.exports = {
       const w = eco.getWallet(gid, uid);
       return interaction.reply({
         content: `⏳ Bạn đã nhận thưởng hôm nay rồi (chuỗi hiện tại: **${w.streak} ngày**). Quay lại vào ngày mai nhé.`,
-        ephemeral: true
+        flags: MessageFlags.Ephemeral
       });
     }
 

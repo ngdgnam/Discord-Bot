@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
+const { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
 const game = require('../../games/noitu/engine');
 
 module.exports = {
@@ -16,11 +16,11 @@ module.exports = {
 
   async execute(interaction) {
     if (!interaction.memberPermissions.has(PermissionFlagsBits.ManageGuild)) {
-      return interaction.reply({ content: 'Bạn cần quyền Quản lý máy chủ để đổi chế độ.', ephemeral: true });
+      return interaction.reply({ content: 'Bạn cần quyền Quản lý máy chủ để đổi chế độ.', flags: MessageFlags.Ephemeral });
     }
     const mode = interaction.options.getString('mode');
     if (!game.setMode(interaction.channelId, mode)) {
-      return interaction.reply({ content: 'Kênh này chưa bật Nối Từ. Dùng `/noitu-add` trước nhé.', ephemeral: true });
+      return interaction.reply({ content: 'Kênh này chưa bật Nối Từ. Dùng `/noitu-add` trước nhé.', flags: MessageFlags.Ephemeral });
     }
     return interaction.reply({ content: `✅ Đã chuyển sang chế độ **${mode === 'bot' ? 'chơi với bot' : 'PvP'}**. Ván cũ đã kết thúc; dùng "/noitu-new" để chơi tiếp.` });
   }

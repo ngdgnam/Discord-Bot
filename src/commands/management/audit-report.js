@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder, AttachmentBuilder } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, AttachmentBuilder, MessageFlags } = require('discord.js');
 const mgdb = require('../../database/management');
 const { audit, economyStats } = require('../../database/safety');
 const perm = require('../../services/perm');
@@ -21,7 +21,7 @@ module.exports = {
 
   async execute(interaction) {
     const err = perm.require(interaction, 'audit');
-    if (err) return interaction.reply({ content: err, ephemeral: true });
+    if (err) return interaction.reply({ content: err, flags: MessageFlags.Ephemeral });
     const gid = interaction.guild.id;
     const sub = interaction.options.getSubcommand();
     const e = new EmbedBuilder().setColor(gzw.brandColor);
@@ -37,7 +37,7 @@ module.exports = {
         { name: 'Booster', value: `${mgdb.boostsSince(gid, 7)} boost mới`, inline: true },
         { name: 'Sự kiện đang mở', value: String(mgdb.listEvents(gid, 100).length), inline: true }
       ).setFooter({ text: 'Số liệu thành viên vào/rời chỉ tính từ khi bot bắt đầu ghi nhận.' });
-      return interaction.reply({ embeds: [e], ephemeral: true });
+      return interaction.reply({ embeds: [e], flags: MessageFlags.Ephemeral });
     }
     if (sub === 'moderation') {
       const m = mgdb.moderationStats(gid, 30);
@@ -45,16 +45,16 @@ module.exports = {
       e.setTitle('🛡️ Moderation (30 ngày)').addFields(
         { name: 'Case', value: f(m.byType, 'type') }, { name: 'Báo cáo', value: f(m.reports, 'status') },
         { name: 'Kháng nghị', value: f(m.appeals, 'status') }, { name: 'Ticket theo loại', value: f(m.tickets, 'category') });
-      return interaction.reply({ embeds: [e], ephemeral: true });
+      return interaction.reply({ embeds: [e], flags: MessageFlags.Ephemeral });
     }
     // export
     const type = interaction.options.getString('loai');
     const days = interaction.options.getInteger('so-ngay') ?? 30;
-    if ((type === 'ledger') && !perm.has(interaction.member, 'economy') && !perm.has(interaction.member, 'audit')) return interaction.reply({ content: '❌ Không đủ quyền xuất sổ cái.', ephemeral: true });
+    if ((type === 'ledger') && !perm.has(interaction.member, 'economy') && !perm.has(interaction.member, 'audit')) return interaction.reply({ content: '❌ Không đủ quyền xuất sổ cái.', flags: MessageFlags.Ephemeral });
     const csv = mgdb.exportData(gid, type, days);
-    if (!csv) return interaction.reply({ content: '❌ Loại dữ liệu không hợp lệ.', ephemeral: true });
+    if (!csv) return interaction.reply({ content: '❌ Loại dữ liệu không hợp lệ.', flags: MessageFlags.Ephemeral });
     audit(gid, interaction.user.id, 'report.export', type, `${days} ngày`);
     const file = new AttachmentBuilder(Buffer.from(csv, 'utf8'), { name: `gzw-${type}-${days}d.csv` });
-    return interaction.reply({ content: `📎 Xuất **${type}** (${days} ngày). File chỉ gửi riêng cho bạn — hãy bảo quản cẩn thận.`, files: [file], ephemeral: true });
+    return interaction.reply({ content: `📎 Xuất **${type}** (${days} ngày). File chỉ gửi riêng cho bạn — hãy bảo quản cẩn thận.`, files: [file], flags: MessageFlags.Ephemeral });
   }
 };

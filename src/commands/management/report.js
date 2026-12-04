@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require('discord.js');
 const mgdb = require('../../database/management');
 const { modLogChannel } = require('../../services/modTools');
 
@@ -31,13 +31,13 @@ module.exports = {
 
   async execute(interaction) {
     const target = interaction.options.getUser('user');
-    if (target.bot || target.id === interaction.user.id) return interaction.reply({ content: '❌ Không thể báo cáo đối tượng này.', ephemeral: true });
+    if (target.bot || target.id === interaction.user.id) return interaction.reply({ content: '❌ Không thể báo cáo đối tượng này.', flags: MessageFlags.Ephemeral });
     const link = interaction.options.getString('lien-ket');
     if (link && !/^https:\/\/(discord|discordapp)\.com\/channels\/\d+\/\d+\/\d+$/.test(link.trim())) {
-      return interaction.reply({ content: '❌ Liên kết phải là link tin nhắn Discord hợp lệ.', ephemeral: true });
+      return interaction.reply({ content: '❌ Liên kết phải là link tin nhắn Discord hợp lệ.', flags: MessageFlags.Ephemeral });
     }
     const res = mgdb.createReport(interaction.guild.id, interaction.user.id, target.id, interaction.options.getString('ly-do'), link?.trim());
-    if (!res.ok) return interaction.reply({ content: res.reason === 'duplicate' ? 'ℹ️ Bạn đã có báo cáo đang xử lý về người này.' : '❌ Bạn đang có quá nhiều báo cáo chưa xử lý (tối đa 5).', ephemeral: true });
+    if (!res.ok) return interaction.reply({ content: res.reason === 'duplicate' ? 'ℹ️ Bạn đã có báo cáo đang xử lý về người này.' : '❌ Bạn đang có quá nhiều báo cáo chưa xử lý (tối đa 5).', flags: MessageFlags.Ephemeral });
 
     const r = mgdb.getReport(interaction.guild.id, res.id);
     const ch = modLogChannel(interaction.guild, require('../../config/management').channels.reports);
@@ -45,6 +45,6 @@ module.exports = {
       const m = await ch.send({ embeds: [reportEmbed(r)], components: [reportButtons(r.id)], allowedMentions: { parse: [] } }).catch(() => null);
       if (m) mgdb.setReportMessage(r.id, m.channelId, m.id);
     }
-    await interaction.reply({ content: `✅ Đã gửi báo cáo **#${r.id}** tới đội ngũ kiểm duyệt. Danh tính người báo cáo chỉ hiển thị cho nhân sự.${ch ? '' : ' (Server chưa có kênh nhận báo cáo — nhân sự xem bằng `/staff reports`.)'}`, ephemeral: true });
+    await interaction.reply({ content: `✅ Đã gửi báo cáo **#${r.id}** tới đội ngũ kiểm duyệt. Danh tính người báo cáo chỉ hiển thị cho nhân sự.${ch ? '' : ' (Server chưa có kênh nhận báo cáo — nhân sự xem bằng `/staff reports`.)'}`, flags: MessageFlags.Ephemeral });
   }
 };

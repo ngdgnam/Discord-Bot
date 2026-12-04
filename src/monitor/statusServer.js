@@ -7,7 +7,7 @@ const path = require('path');
 const crypto = require('crypto');
 const env = require('../config/env');
 const notifier = require('./webhookNotifier');
-const { state } = require('./healthState');
+const { state, gatewayStatus } = require('./healthState');
 const metrics = require('./metrics');
 const uptime = require('./uptime');
 const periodicReport = require('./periodicReport');
@@ -88,7 +88,7 @@ function authorized(req) {
 
 function computeStatus(client) {
   const now = Date.now();
-  if (client.isReady()) {
+  if (gatewayStatus(client).ok) {
     const ping = client.ws.ping;
     return !state.dbOk || ping > env.HIGH_PING_MS ? 'degraded' : 'online';
   }
@@ -99,7 +99,7 @@ function computeStatus(client) {
 
 function snapshot(client, full) {
   const mem = process.memoryUsage();
-  const ready = client.isReady();
+  const ready = gatewayStatus(client).ok;
   const ping = ready && client.ws.ping >= 0 ? client.ws.ping : null;
   let members = 0;
   for (const guild of client.guilds.cache.values()) members += guild.memberCount || 0;

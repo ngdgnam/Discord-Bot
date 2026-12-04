@@ -48,6 +48,27 @@ async function start(client, token) {
     warn(`Không bật được đếm giờ online: ${err.message}`);
   }
 
+  // 2b) File DB bị hỏng lúc mở: database/db.js đã cách ly file cũ và tạo DB mới (chỉ khi có backup). Báo lên webhook;
+  //     bước 3 ngay dưới sẽ thấy DB trống và nạp lại dữ liệu từ backup.
+  try {
+    const quarantined = require('../database/db').quarantinedFile;
+    if (quarantined) {
+      const name = require('path').basename(quarantined);
+      addIncident({ level: 'error', type: 'database', isPublic: false, message: `File DB bị hỏng, đã cách ly thành ${name}` });
+      if (notifier) {
+        notifier.notify({
+          level: 'error',
+          title: '🗄️ File database bị hỏng, đang khôi phục từ backup',
+          description: `Bot đã đổi tên file hỏng thành \`${name}\` (giữ trong thư mục data/ để điều tra) và tạo database mới. Dữ liệu sẽ được nạp lại từ bản backup mới nhất trên Discord.`,
+          dedupeMs: 0,
+          ping: true
+        });
+      }
+    }
+  } catch (err) {
+    warn(`Không kiểm tra được trạng thái database: ${err.message}`);
+  }
+
   // 3) Lấy lại dữ liệu từ backup trong kênh webhook TRƯỚC khi bot nhận sự kiện, nhưng không chờ vô hạn.
   const backup = load('./backup');
   if (backup) {

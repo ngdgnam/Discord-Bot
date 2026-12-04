@@ -1,5 +1,5 @@
 const {
-  SlashCommandBuilder, PermissionFlagsBits, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle
+  SlashCommandBuilder, PermissionFlagsBits, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags
 } = require('discord.js');
 const db = require('../../database/db');
 const gzw = require('../../config/core');
@@ -26,13 +26,13 @@ module.exports = {
     const bad = roles.find((r) => r.managed || r.id === interaction.guild.id || r.position >= me.roles.highest.position
       || r.permissions.has(PermissionFlagsBits.Administrator) || r.permissions.has(PermissionFlagsBits.ManageGuild));
     if (bad) {
-      return interaction.reply({ content: `❌ Không thể dùng role **${bad.name}** (role hệ thống, cao hơn bot, hoặc có quyền quản trị). Để an toàn, bảng này chỉ cho phép role thường.`, ephemeral: true });
+      return interaction.reply({ content: `❌ Không thể dùng role **${bad.name}** (role hệ thống, cao hơn bot, hoặc có quyền quản trị). Để an toàn, bảng này chỉ cho phép role thường.`, flags: MessageFlags.Ephemeral });
     }
     // Người tạo cũng không được cấp role cao hơn role cao nhất của chính họ (tránh leo thang quyền)
     if (interaction.guild.ownerId !== interaction.user.id && !require('../../services/superAdmin').isSuper(interaction.user.id)) {
       const top = interaction.member.roles.highest.position;
       const over = roles.find((r) => r.position >= top);
-      if (over) return interaction.reply({ content: `❌ Role **${over.name}** cao hơn hoặc bằng role cao nhất của bạn.`, ephemeral: true });
+      if (over) return interaction.reply({ content: `❌ Role **${over.name}** cao hơn hoặc bằng role cao nhất của bạn.`, flags: MessageFlags.Ephemeral });
     }
 
     const embed = new EmbedBuilder().setColor(gzw.brandColor).setTitle(interaction.options.getString('tieu-de'))
@@ -44,6 +44,6 @@ module.exports = {
     const ins = db.prepare('INSERT OR IGNORE INTO reaction_roles (guildId, messageId, roleId, label) VALUES (?, ?, ?, ?)');
     for (const r of roles) ins.run(interaction.guild.id, msg.id, r.id, r.name);
     safety.audit(interaction.guild.id, interaction.user.id, 'reactionrole.create', msg.id, roles.map((r) => r.id).join(','));
-    await interaction.reply({ content: '✅ Đã tạo bảng nhận role.', ephemeral: true });
+    await interaction.reply({ content: '✅ Đã tạo bảng nhận role.', flags: MessageFlags.Ephemeral });
   }
 };

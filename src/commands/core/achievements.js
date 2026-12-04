@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require('discord.js');
 const eco = require('../../database/economy');
 const { colorFor } = require('../../services/coreUi');
 const gzw = require('../../config/core');
@@ -20,6 +20,6 @@ module.exports = {
       .setTitle(`🏅 Thành tích (${earned.size}/${gzw.achievements.length})`)
       .setDescription(lines.join('\n'))
       .setFooter({ text: 'Thành tích được lưu vĩnh viễn và không thể mua trong shop' });
-    await interaction.reply({ embeds: [embed], ephemeral: true });
+    await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
   }
 };

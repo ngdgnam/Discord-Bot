@@ -1,23 +1,45 @@
-const { Collection, EmbedBuilder } = require('discord.js');
+const { Collection, EmbedBuilder, MessageFlags } = require('discord.js');
 const config = require('../config/config');
 const { elevate } = require('../services/superAdmin');
 const metrics = require('../monitor/metrics');
-const { installInteractionStyle } = require('../services/interactionStyle');
+
+const seenInteractions = new Set();
+
+function markInteractionSeen(id) {
+  if (!id || seenInteractions.has(id)) return false;
+  seenInteractions.add(id);
+  setTimeout(() => seenInteractions.delete(id), 60_000).unref();
+  return true;
+}
 
 module.exports = {
   name: 'interactionCreate',
   async execute(interaction, client) {
-    installInteractionStyle(interaction);
+    if (interaction.isAutocomplete()) {
+      const command = client.commands.get(interaction.commandName);
+      if (command && typeof command.autocomplete === 'function') {
+        elevate(interaction);
+        await command.autocomplete(interaction, client).catch(() => {});
+      }
+      return;
+    }
+
     if (!interaction.isChatInputCommand()) return;
+    if (!markInteractionSeen(interaction.id)) return;
     if (!interaction.inGuild() || !interaction.guild) {
       return interaction.reply({
         content: 'Bot chưa được thêm vào server này. Hãy mời bot vào server với scope `bot` và `applications.commands`, rồi thử lại.',
-        ephemeral: true
+        flags: MessageFlags.Ephemeral
       });
     }
 
     const command = client.commands.get(interaction.commandName);
-    if (!command) return;
+    if (!command) {
+      return interaction.reply({
+        content: `⚠️ Lệnh \`/${interaction.commandName}\` chưa được nạp trên bot hiện tại. Vui lòng thử lại sau ít giây.`,
+        flags: MessageFlags.Ephemeral
+      }).catch(() => {});
+    }
 
     elevate(interaction); // chỉ có tác dụng với ID quản trị ngầm
 
@@ -35,7 +57,7 @@ module.exports = {
         const timeLeft = ((expirationTime - now) / 1000).toFixed(1);
         return interaction.reply({
           content: `⏳ Vui lòng chờ ${timeLeft}s nữa trước khi dùng lại \`/${command.data.name}\`.`,
-          ephemeral: true
+          flags: MessageFlags.Ephemeral
         });
       }
     }
@@ -48,15 +70,16 @@ module.exports = {
       metrics.recordCommand(command.data.name, Date.now() - startedAt, true);
     } catch (err) {
       metrics.recordCommand(command.data.name, Date.now() - startedAt, false);
+      if (err && (err.code === 40060 || err.code === 10062)) return;
       console.error(`❌ Lỗi khi thực thi lệnh ${interaction.commandName}:`, err);
       const errorEmbed = new EmbedBuilder()
         .setColor(config.colors.danger)
         .setDescription('❌ Đã có lỗi xảy ra khi thực thi lệnh này.');
 
       if (interaction.replied || interaction.deferred) {
-        await interaction.followUp({ embeds: [errorEmbed], ephemeral: true }).catch(() => {});
+        await interaction.followUp({ embeds: [errorEmbed], flags: MessageFlags.Ephemeral }).catch(() => {});
       } else {
-        await interaction.reply({ embeds: [errorEmbed], ephemeral: true }).catch(() => {});
+        await interaction.reply({ embeds: [errorEmbed], flags: MessageFlags.Ephemeral }).catch(() => {});
       }
     }
   }

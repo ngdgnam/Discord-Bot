@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder, PermissionFlagsBits } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
 const eco = require('../../database/economy');
 const { coin } = require('../../services/coreUi');
 const gzw = require('../../config/core');
@@ -19,18 +19,18 @@ module.exports = {
 
   async execute(interaction) {
     const denied = perm.require(interaction, 'economy');
-    if (denied) return interaction.reply({ content: denied, ephemeral: true });
+    if (denied) return interaction.reply({ content: denied, flags: MessageFlags.Ephemeral });
     const action = interaction.options.getString('hanh-dong');
     const user = interaction.options.getUser('user');
     const amount = interaction.options.getInteger('so-luong');
     const reason = `${interaction.options.getString('ly-do')} (bởi ${interaction.user.id})`;
-    if (user.bot) return interaction.reply({ content: '❌ Không áp dụng cho bot.', ephemeral: true });
+    if (user.bot) return interaction.reply({ content: '❌ Không áp dụng cho bot.', flags: MessageFlags.Ephemeral });
 
     const res = action === 'give'
       ? eco.addCoins(interaction.guild.id, user.id, amount, 'admin', reason)
       : eco.spendCoins(interaction.guild.id, user.id, amount, 'admin', reason);
 
-    if (!res.ok) return interaction.reply({ content: `❌ ${user.username} chỉ có ${coin(res.balance)}, không đủ để trừ.`, ephemeral: true });
+    if (!res.ok) return interaction.reply({ content: `❌ ${user.username} chỉ có ${coin(res.balance)}, không đủ để trừ.`, flags: MessageFlags.Ephemeral });
 
     safety.audit(interaction.guild.id, interaction.user.id, `coin.${action}`, user.id, `${amount} · ${interaction.options.getString('ly-do')}`);
     const embed = new EmbedBuilder()

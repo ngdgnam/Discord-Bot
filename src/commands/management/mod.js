@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require('discord.js');
 const mgdb = require('../../database/management');
 const { audit } = require('../../database/safety');
 const perm = require('../../services/perm');
@@ -52,7 +52,7 @@ module.exports = {
 
   async execute(interaction) {
     const err = perm.require(interaction, 'mod');
-    if (err) return interaction.reply({ content: err, ephemeral: true });
+    if (err) return interaction.reply({ content: err, flags: MessageFlags.Ephemeral });
     const guild = interaction.guild, gid = guild.id, actor = interaction.member;
     const sub = interaction.options.getSubcommand();
 
@@ -62,51 +62,51 @@ module.exports = {
       const e = new EmbedBuilder().setColor(0x8b5cf6).setTitle(`📚 Case của ${user.username}`)
         .setDescription(cases.length ? cases.map((c) => `${ICON[c.type] ?? '📌'} **#${c.id}** ${c.type}${c.revoked ? ' ~~' : ' '}— ${c.reason || '—'}${c.revoked ? '~~' : ''} · <t:${Math.floor(c.createdAt / 1000)}:d> · <@${c.modId}>`).join('\n') : 'Chưa có case nào.')
         .setFooter({ text: `Cảnh cáo còn hiệu lực: ${mgdb.activeWarnCount(gid, user.id)}` });
-      return interaction.reply({ embeds: [e], ephemeral: true, allowedMentions: { parse: [] } });
+      return interaction.reply({ embeds: [e], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
     }
     if (sub === 'case') {
       const c = mgdb.getCase(gid, interaction.options.getInteger('id'));
-      return c ? interaction.reply({ embeds: [caseEmbed(c)], ephemeral: true, allowedMentions: { parse: [] } })
-        : interaction.reply({ content: '❌ Không có case này.', ephemeral: true });
+      return c ? interaction.reply({ embeds: [caseEmbed(c)], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } })
+        : interaction.reply({ content: '❌ Không có case này.', flags: MessageFlags.Ephemeral });
     }
     if (sub === 'revoke') {
       const id = interaction.options.getInteger('id');
       const c = mgdb.getCase(gid, id);
-      if (!c) return interaction.reply({ content: '❌ Không có case này.', ephemeral: true });
-      if (c.type !== 'warn') return interaction.reply({ content: '❌ Chỉ thu hồi được case cảnh cáo. Timeout/ban dùng gỡ timeout hoặc `/mod unban`.', ephemeral: true });
-      if (c.modId === interaction.user.id && !perm.has(actor, 'admin')) return interaction.reply({ content: '❌ Bạn không thể tự thu hồi case của chính mình (nhờ nhân sự khác).', ephemeral: true });
+      if (!c) return interaction.reply({ content: '❌ Không có case này.', flags: MessageFlags.Ephemeral });
+      if (c.type !== 'warn') return interaction.reply({ content: '❌ Chỉ thu hồi được case cảnh cáo. Timeout/ban dùng gỡ timeout hoặc `/mod unban`.', flags: MessageFlags.Ephemeral });
+      if (c.modId === interaction.user.id && !perm.has(actor, 'admin')) return interaction.reply({ content: '❌ Bạn không thể tự thu hồi case của chính mình (nhờ nhân sự khác).', flags: MessageFlags.Ephemeral });
       mgdb.revokeCase(gid, id);
       audit(gid, interaction.user.id, 'mod.revoke', c.userId, `case #${id} — ${interaction.options.getString('ly-do')}`);
-      return interaction.reply({ content: `✅ Đã thu hồi case #${id}.`, ephemeral: true });
+      return interaction.reply({ content: `✅ Đã thu hồi case #${id}.`, flags: MessageFlags.Ephemeral });
     }
 
     const reason = interaction.options.getString('ly-do');
 
     if (sub === 'unban') {
       const userId = interaction.options.getString('user-id').trim();
-      if (!/^\d{15,25}$/.test(userId)) return interaction.reply({ content: '❌ ID không hợp lệ.', ephemeral: true });
+      if (!/^\d{15,25}$/.test(userId)) return interaction.reply({ content: '❌ ID không hợp lệ.', flags: MessageFlags.Ephemeral });
       const ok = await guild.members.unban(userId, `${reason} (bởi ${interaction.user.tag})`).then(() => true).catch(() => false);
-      if (!ok) return interaction.reply({ content: '❌ Không unban được (ID sai hoặc chưa bị ban).', ephemeral: true });
+      if (!ok) return interaction.reply({ content: '❌ Không unban được (ID sai hoặc chưa bị ban).', flags: MessageFlags.Ephemeral });
       const id = mgdb.addCase(gid, userId, interaction.user.id, 'unban', reason);
       const e = caseEmbed(mgdb.getCase(gid, id));
       logToStaff(guild, { embeds: [e] });
-      return interaction.reply({ embeds: [e], ephemeral: true, allowedMentions: { parse: [] } });
+      return interaction.reply({ embeds: [e], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
     }
 
     const target = interaction.options.getUser('user');
     const member = await guild.members.fetch(target.id).catch(() => null);
-    if (!member && sub !== 'ban') return interaction.reply({ content: '❌ Không tìm thấy thành viên trong server.', ephemeral: true });
+    if (!member && sub !== 'ban') return interaction.reply({ content: '❌ Không tìm thấy thành viên trong server.', flags: MessageFlags.Ephemeral });
     const can = perm.canActOn(actor, member ?? { id: target.id, user: target, guild, roles: { cache: new Map(), highest: { position: -1 } }, permissions: null });
-    if (!can.ok) return interaction.reply({ content: can.msg, ephemeral: true });
+    if (!can.ok) return interaction.reply({ content: can.msg, flags: MessageFlags.Ephemeral });
 
     let reply = (payload) => interaction.reply(payload);
     let minutes = null;
     if (sub === 'timeout') {
       minutes = interaction.options.getInteger('phut');
-      if (!member.moderatable) return interaction.reply({ content: '❌ Bot không đủ quyền timeout người này.', ephemeral: true });
+      if (!member.moderatable) return interaction.reply({ content: '❌ Bot không đủ quyền timeout người này.', flags: MessageFlags.Ephemeral });
     }
-    if (sub === 'kick' && !member.kickable) return interaction.reply({ content: '❌ Bot không đủ quyền kick người này.', ephemeral: true });
-    if (sub === 'ban' && member && !member.bannable) return interaction.reply({ content: '❌ Bot không đủ quyền ban người này.', ephemeral: true });
+    if (sub === 'kick' && !member.kickable) return interaction.reply({ content: '❌ Bot không đủ quyền kick người này.', flags: MessageFlags.Ephemeral });
+    if (sub === 'ban' && member && !member.bannable) return interaction.reply({ content: '❌ Bot không đủ quyền ban người này.', flags: MessageFlags.Ephemeral });
 
     const needConfirm = sub === 'kick' || sub === 'ban' || (sub === 'timeout' && minutes > mg.modLimits.confirmAboveMinutes);
     if (needConfirm) {
@@ -121,7 +121,7 @@ module.exports = {
       if (sub === 'kick') await member.kick(rtext);
       if (sub === 'ban') await guild.members.ban(target.id, { reason: rtext, deleteMessageSeconds: 0 });
     } catch (e) {
-      return reply({ content: `❌ Thao tác thất bại: ${e.message}`, ephemeral: true });
+      return reply({ content: `❌ Thao tác thất bại: ${e.message}`, flags: MessageFlags.Ephemeral });
     }
     const id = mgdb.addCase(gid, target.id, interaction.user.id, sub, reason, minutes ? minutes * 60000 : null);
     const c = mgdb.getCase(gid, id);
@@ -130,6 +130,6 @@ module.exports = {
     if (sub === 'warn') e.addFields({ name: 'Cảnh cáo còn hiệu lực', value: String(mgdb.activeWarnCount(gid, target.id)), inline: true });
     e.addFields({ name: 'Thông báo DM', value: dm ? 'Đã gửi' : 'Không gửi được', inline: true });
     logToStaff(guild, { embeds: [e] });
-    return reply({ embeds: [e], ephemeral: true, allowedMentions: { parse: [] } });
+    return reply({ embeds: [e], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
   }
 };

@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require('discord.js');
 const boosters = require('../../database/boosters');
 const { coin } = require('../../services/coreUi');
 const gzw = require('../../config/core');
@@ -11,7 +11,7 @@ module.exports = {
     const gid = interaction.guild.id, uid = interaction.user.id;
     const rows = boosters.listUser(gid, uid);
     const st = boosters.getStatus(gid, uid);
-    if (!rows.length && !st) return interaction.reply({ content: 'Chưa ghi nhận lượt boost nào của bạn.', ephemeral: true });
+    if (!rows.length && !st) return interaction.reply({ content: 'Chưa ghi nhận lượt boost nào của bạn.', flags: MessageFlags.Ephemeral });
 
     const lines = rows.map((r) => `<t:${Math.floor(r.createdAt / 1000)}:d> — ${r.status === 'REWARDED' ? `✅ +${coin(r.coins)}` : '🔎 chờ quản trị viên'}`);
     const perks = [
@@ -22,6 +22,6 @@ module.exports = {
       .setDescription(lines.length ? lines.join('\n') : 'Chưa có lượt thưởng nào.')
       .addFields({ name: 'Quyền lợi theo trạng thái Boost', value: `${st?.active ? '✅ Đang có' : '⏸️ Tạm gỡ (Boost lại để nhận lại)'}: ${perks}` })
       .setFooter({ text: 'Coin đã nhận và huy hiệu Booster Supporter được giữ lại kể cả khi ngừng Boost.' });
-    await interaction.reply({ embeds: [embed], ephemeral: true });
+    await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
   }
 };

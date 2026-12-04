@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder, PermissionFlagsBits } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
 const T = require('../../database/tournaments');
 const db = require('../../database/db');
 const gzw = require('../../config/core');
@@ -11,7 +11,7 @@ const moduleChoices = gzw.modules.map((m) => ({ name: m, value: m }));
 
 const cfg = gzw.tournament;
 const approvers = (process.env.CASH_PRIZE_APPROVER_IDS || '').split(',').map((s) => s.trim()).filter(Boolean);
-const eph = (content) => ({ content, ephemeral: true, allowedMentions: { parse: [] } });
+const eph = (content) => ({ content, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
 const idOpt = (o, name = 'id', desc = 'ID giải') => o.setName(name).setDescription(desc).setRequired(true).setMinValue(1);
 
 const ERR = {
@@ -142,7 +142,7 @@ module.exports = {
           ? p.map((x) => `🛑 **${x.module}** — ${x.reason || 'không có lý do'} (bởi <@${x.pausedBy}>)`).join('\n')
           : '✅ Tất cả module đang hoạt động.');
       }
-      return interaction.reply({ embeds: [embed], ephemeral: true, allowedMentions: { parse: [] } });
+      return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
     }
 
     const sub = interaction.options.getSubcommand();
@@ -194,7 +194,7 @@ module.exports = {
         const a = T.getEntrant(m.entrantA), b = T.getEntrant(m.entrantB);
         return `${ui.MATCH_ICON[m.status]} **Trận #${m.id}** (${m.tname}) ${a.name} ${m.scoreA}–${m.scoreB} ${b.name}\n[bằng chứng](${m.evidence})${m.note ? ` · ${m.note}` : ''}`;
       });
-      return interaction.reply({ embeds: [new EmbedBuilder().setColor(gzw.brandColor).setTitle('🔎 Chờ duyệt').setDescription(lines.join('\n\n'))], ephemeral: true });
+      return interaction.reply({ embeds: [new EmbedBuilder().setColor(gzw.brandColor).setTitle('🔎 Chờ duyệt').setDescription(lines.join('\n\n'))], flags: MessageFlags.Ephemeral });
     }
 
     if (sub === 'approve' || sub === 'set-result') {
@@ -231,7 +231,7 @@ module.exports = {
           { name: 'Thưởng coin', value: ui.prizeText({ ...t, id: -1 }).slice(0, 1000) },
           { name: 'Tiền mặt', value: cash.length ? cash.map((c) => `\`${c.id}\` ${ui.PLACE[c.placement]} ${fmt(c.amountVnd)}đ — ${ui.CASH_STATUS[c.status]}`).join('\n') : 'Không có.' }
         );
-      return interaction.reply({ embeds: [embed], ephemeral: true, allowedMentions: { parse: [] } });
+      return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
     }
 
     if (sub === 'audit') {
@@ -241,7 +241,7 @@ module.exports = {
       const payouts = T.getPayouts(t.id);
       const text = rows.map((a) => `<t:${Math.floor(a.createdAt / 1000)}:t> \`${a.action}\` <@${a.actorId}> ${a.detail || ''}`).join('\n') || 'Trống.';
       const pay = payouts.map((p) => `<@${p.userId}> hạng ${p.placement} +${coin(p.coins)} (duyệt bởi <@${p.approvedBy}>, <t:${Math.floor(p.createdAt / 1000)}:f>)`).join('\n') || 'Chưa trao coin.';
-      return interaction.reply({ embeds: [new EmbedBuilder().setColor(gzw.brandColor).setTitle(`🧾 Nhật ký giải #${t.id}`).addFields({ name: 'Thao tác', value: text.slice(0, 1000) }, { name: 'Coin đã trao', value: pay.slice(0, 1000) })], ephemeral: true, allowedMentions: { parse: [] } });
+      return interaction.reply({ embeds: [new EmbedBuilder().setColor(gzw.brandColor).setTitle(`🧾 Nhật ký giải #${t.id}`).addFields({ name: 'Thao tác', value: text.slice(0, 1000) }, { name: 'Coin đã trao', value: pay.slice(0, 1000) })], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
     }
 
     if (sub === 'cash-add') {

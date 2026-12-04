@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require('discord.js');
 const config = require('../../config/config');
 
 const NUMBER_EMOJIS = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'];
@@ -29,7 +29,7 @@ module.exports = {
 
     const options = optionsRaw.split('|').map(s => s.trim()).filter(Boolean).slice(0, 10);
     if (options.length < 2) {
-      return interaction.reply({ content: '❌ Cần ít nhất 2 lựa chọn, cách nhau bởi dấu `|`.', ephemeral: true });
+      return interaction.reply({ content: '❌ Cần ít nhất 2 lựa chọn, cách nhau bởi dấu `|`.', flags: MessageFlags.Ephemeral });
     }
 
     embed.setDescription(options.map((opt, i) => `${NUMBER_EMOJIS[i]} ${opt}`).join('\n'));

@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder, PermissionFlagsBits } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
 const db = require('../../database/db');
 const config = require('../../config/config');
 
@@ -18,7 +18,7 @@ module.exports = {
       .all(interaction.guild.id, target.id);
 
     if (rows.length === 0) {
-      return interaction.reply({ content: `✅ ${target.tag} chưa có lần cảnh cáo nào.`, ephemeral: true });
+      return interaction.reply({ content: `✅ ${target.tag} chưa có lần cảnh cáo nào.`, flags: MessageFlags.Ephemeral });
     }
 
     const embed = new EmbedBuilder()
@@ -28,6 +28,6 @@ module.exports = {
         rows.map((r, i) => `**${i + 1}.** ${r.reason}\n└ <t:${Math.floor(r.createdAt / 1000)}:R> bởi <@${r.moderatorId}>`).join('\n\n')
       );
 
-    await interaction.reply({ embeds: [embed], ephemeral: true });
+    await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
   }
 };

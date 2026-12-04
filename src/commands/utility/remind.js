@@ -1,4 +1,4 @@
-const { SlashCommandBuilder } = require('discord.js');
+const { SlashCommandBuilder, MessageFlags } = require('discord.js');
 
 const UNIT_MS = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 };
 
@@ -23,7 +23,7 @@ module.exports = {
     const ms = parseDuration(timeStr);
 
     if (!ms || ms > 7 * 86_400_000) {
-      return interaction.reply({ content: '❌ Thời gian không hợp lệ. Dùng định dạng như `10s`, `5m`, `2h`, `1d` (tối đa 7d).', ephemeral: true });
+      return interaction.reply({ content: '❌ Thời gian không hợp lệ. Dùng định dạng như `10s`, `5m`, `2h`, `1d` (tối đa 7d).', flags: MessageFlags.Ephemeral });
     }
 
     await interaction.reply(`⏰ Đã đặt nhắc nhở sau **${timeStr}**: "${message}"`);

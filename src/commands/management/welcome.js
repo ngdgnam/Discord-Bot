@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder, ChannelType, PermissionFlagsBits } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, ChannelType, PermissionFlagsBits, MessageFlags } = require('discord.js');
 const db = require('../../database/db');
 const gzw = require('../../config/core');
 const mg = require('../../config/management');
@@ -37,11 +37,11 @@ module.exports = {
 
   async execute(interaction) {
     const denied = perm.require(interaction, 'admin');
-    if (denied) return interaction.reply({ content: denied, ephemeral: true });
+    if (denied) return interaction.reply({ content: denied, flags: MessageFlags.Ephemeral });
 
     const guildId = interaction.guild.id;
     const subcommand = interaction.options.getSubcommand();
-    const response = (content) => interaction.reply({ content, ephemeral: true });
+    const response = (content) => interaction.reply({ content, flags: MessageFlags.Ephemeral });
 
     if (subcommand === 'channel') {
       const channel = interaction.options.getChannel('channel');
@@ -60,7 +60,7 @@ module.exports = {
     }
 
     if (subcommand === 'preview') {
-      return interaction.reply({ ...createWelcomePayload(interaction.member, getSettings(guildId)), ephemeral: true });
+      return interaction.reply({ ...createWelcomePayload(interaction.member, getSettings(guildId)), flags: MessageFlags.Ephemeral });
     }
 
     if (subcommand === 'autorole') {
@@ -89,6 +89,6 @@ module.exports = {
         { name: 'Tiêu đề', value: settings.welcomeTitle || DEFAULT_TITLE },
         { name: 'Lời chào', value: settings.welcomeMessage || 'Lời chào mặc định' }
       );
-    return interaction.reply({ embeds: [embed], ephemeral: true });
+    return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
   }
 };

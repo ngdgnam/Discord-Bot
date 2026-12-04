@@ -1,9 +1,7 @@
-const { installInteractionStyle } = require('../services/interactionStyle');
-
+const { MessageFlags } = require('discord.js');
 module.exports = {
   name: 'interactionCreate',
   async execute(interaction, client) {
-    installInteractionStyle(interaction);
     const isComponent = interaction.isButton() || interaction.isStringSelectMenu();
     if (!isComponent || !interaction.customId.startsWith('werewolf:')) return;
 
@@ -11,7 +9,7 @@ module.exports = {
       await require('../services/werewolf').handleInteraction(interaction, client);
     } catch (error) {
       console.error('Lỗi khi xử lý thành phần Ma Sói:', error);
-      const reply = { content: 'Không thể xử lý hành động Ma Sói. Hãy thử lại.', ephemeral: Boolean(interaction.guild) };
+      const reply = { content: 'Không thể xử lý hành động Ma Sói. Hãy thử lại.', flags: interaction.guild ? MessageFlags.Ephemeral : undefined };
       if (interaction.replied || interaction.deferred) await interaction.followUp(reply).catch(() => {});
       else await interaction.reply(reply).catch(() => {});
     }

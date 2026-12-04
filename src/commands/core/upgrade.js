@@ -1,5 +1,5 @@
 const {
-  SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder
+  SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, MessageFlags
 } = require('discord.js');
 const eco = require('../../database/economy');
 const safety = require('../../database/safety');
@@ -43,7 +43,7 @@ module.exports = {
 
   async execute(interaction) {
     const gid = interaction.guild.id, uid = interaction.user.id;
-    await interaction.reply({ ...view(gid, uid), ephemeral: true });
+    await interaction.reply({ ...view(gid, uid), flags: MessageFlags.Ephemeral });
     const message = await interaction.fetchReply();
     const collector = message.createMessageComponentCollector({ filter: (i) => i.user.id === uid, time: 90000 });
     let selected = null;

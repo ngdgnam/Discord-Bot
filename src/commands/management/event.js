@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require('discord.js');
 const mgdb = require('../../database/management');
 const { audit } = require('../../database/safety');
 const perm = require('../../services/perm');
@@ -48,12 +48,12 @@ module.exports = {
     const staffSubs = ['create', 'roster', 'checkin', 'teams', 'reward', 'finish', 'cancel'];
     if (staffSubs.includes(sub)) {
       const err = needEvents(interaction);
-      if (err) return interaction.reply({ content: err, ephemeral: true });
+      if (err) return interaction.reply({ content: err, flags: MessageFlags.Ephemeral });
     }
 
     if (sub === 'create') {
       const startsAt = parseTime(interaction.options.getString('bat-dau'));
-      if (!startsAt || startsAt < Date.now() - 60000) return interaction.reply({ content: '❌ Giờ không hợp lệ hoặc đã qua. Dạng đúng: `2026-11-05 20:00`.', ephemeral: true });
+      if (!startsAt || startsAt < Date.now() - 60000) return interaction.reply({ content: '❌ Giờ không hợp lệ hoặc đã qua. Dạng đúng: `2026-11-05 20:00`.', flags: MessageFlags.Ephemeral });
       const id = mgdb.createEvent(gid, interaction.user.id, {
         title: interaction.options.getString('ten'), description: interaction.options.getString('mo-ta'), startsAt,
         capacity: interaction.options.getInteger('suc-chua') ?? 0, rewardBudget: interaction.options.getInteger('ngan-sach') ?? 0, channelId: interaction.channel.id
@@ -62,42 +62,42 @@ module.exports = {
       const e = mgdb.getEvent(gid, id);
       const msg = await interaction.channel.send({ embeds: [ui.eventEmbed(e)], components: [ui.eventButtons(e)] });
       mgdb.setEventMessage(id, msg.id);
-      return interaction.reply({ content: `✅ Đã tạo sự kiện #${id}.`, ephemeral: true });
+      return interaction.reply({ content: `✅ Đã tạo sự kiện #${id}.`, flags: MessageFlags.Ephemeral });
     }
 
     if (sub === 'list') {
       const list = mgdb.listEvents(gid);
       return interaction.reply({ embeds: [new EmbedBuilder().setColor(gzw.brandColor).setTitle('🎉 Sự kiện đang mở')
-        .setDescription(list.length ? list.map((e) => `**#${e.id}** ${e.title} · <t:${Math.floor(e.startsAt / 1000)}:R> · ${mgdb.signupCount(e.id)}${e.capacity ? `/${e.capacity}` : ''} người`).join('\n') : 'Chưa có sự kiện.')], ephemeral: true });
+        .setDescription(list.length ? list.map((e) => `**#${e.id}** ${e.title} · <t:${Math.floor(e.startsAt / 1000)}:R> · ${mgdb.signupCount(e.id)}${e.capacity ? `/${e.capacity}` : ''} người`).join('\n') : 'Chưa có sự kiện.')], flags: MessageFlags.Ephemeral });
     }
 
     const id = interaction.options.getInteger('id');
     const e = mgdb.getEvent(gid, id);
-    if (!e) return interaction.reply({ content: '❌ Không có sự kiện này.', ephemeral: true });
+    if (!e) return interaction.reply({ content: '❌ Không có sự kiện này.', flags: MessageFlags.Ephemeral });
 
-    if (sub === 'info') return interaction.reply({ embeds: [ui.eventEmbed(e)], components: [ui.eventButtons(e)], ephemeral: true });
+    if (sub === 'info') return interaction.reply({ embeds: [ui.eventEmbed(e)], components: [ui.eventButtons(e)], flags: MessageFlags.Ephemeral });
 
     if (sub === 'roster') {
       const r = mgdb.roster(id);
       return interaction.reply({ embeds: [new EmbedBuilder().setColor(gzw.brandColor).setTitle(`📋 Danh sách #${id} — ${e.title}`)
-        .setDescription(r.length ? r.map((x) => `<@${x.userId}> ${x.checkedIn ? '✅' : '▫️'}${x.team ? ` · Đội ${x.team}` : ''}${x.placement ? ` · Hạng ${x.placement}` : ''}`).join('\n').slice(0, 3900) : 'Chưa có ai đăng ký.')], ephemeral: true, allowedMentions: { parse: [] } });
+        .setDescription(r.length ? r.map((x) => `<@${x.userId}> ${x.checkedIn ? '✅' : '▫️'}${x.team ? ` · Đội ${x.team}` : ''}${x.placement ? ` · Hạng ${x.placement}` : ''}`).join('\n').slice(0, 3900) : 'Chưa có ai đăng ký.')], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
     }
     if (sub === 'checkin') {
       const u = interaction.options.getUser('user');
       const r = mgdb.checkIn(gid, id, u.id);
       if (r.ok) ui.refresh(guild, mgdb.getEvent(gid, id));
-      return interaction.reply({ content: r.ok ? `✅ Đã check-in ${u}.` : r.reason === 'notjoined' ? '❌ Người này chưa đăng ký sự kiện.' : '❌ Sự kiện đã đóng.', ephemeral: true, allowedMentions: { parse: [] } });
+      return interaction.reply({ content: r.ok ? `✅ Đã check-in ${u}.` : r.reason === 'notjoined' ? '❌ Người này chưa đăng ký sự kiện.' : '❌ Sự kiện đã đóng.', flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
     }
     if (sub === 'teams') {
       const r = mgdb.makeTeams(gid, id, interaction.options.getInteger('so-doi'));
-      if (!r.ok) return interaction.reply({ content: r.reason === 'few' ? `❌ Chỉ có ${r.count} người đã check-in, không đủ để chia.` : '❌ Sự kiện đã đóng.', ephemeral: true });
+      if (!r.ok) return interaction.reply({ content: r.reason === 'few' ? `❌ Chỉ có ${r.count} người đã check-in, không đủ để chia.` : '❌ Sự kiện đã đóng.', flags: MessageFlags.Ephemeral });
       return interaction.reply({ embeds: [new EmbedBuilder().setColor(gzw.brandColor).setTitle(`🧩 Chia đội — ${e.title}`)
         .setDescription(r.teams.map((t, i) => `**Đội ${i + 1}:** ${t.map((u) => `<@${u}>`).join(' ')}`).join('\n'))], allowedMentions: { parse: [] } });
     }
     if (sub === 'reward') {
       const u = interaction.options.getUser('user');
       const coins = interaction.options.getInteger('coins');
-      if (u.id === interaction.user.id && !perm.has(interaction.member, 'admin')) return interaction.reply({ content: '❌ Bạn không thể tự trao thưởng cho chính mình.', ephemeral: true });
+      if (u.id === interaction.user.id && !perm.has(interaction.member, 'admin')) return interaction.reply({ content: '❌ Bạn không thể tự trao thưởng cho chính mình.', flags: MessageFlags.Ephemeral });
       const r = mgdb.rewardEvent(gid, id, interaction.user.id, [{ userId: u.id, placement: interaction.options.getInteger('hang'), coins }]);
       const msg = r.ok ? `🎁 Đã trao **${coins}** ${gzw.currency.emoji} cho ${u}. Ngân sách còn **${r.remaining}**.`
         : r.reason === 'budget' ? `❌ Vượt ngân sách (còn ${r.remaining}, cần ${r.need}).`
@@ -106,10 +106,10 @@ module.exports = {
       return interaction.reply({ content: msg, allowedMentions: { parse: [] } });
     }
     if (sub === 'finish' || sub === 'cancel') {
-      if (sub === 'cancel' && e.createdBy !== interaction.user.id && !perm.has(interaction.member, 'admin')) return interaction.reply({ content: '❌ Chỉ người tạo hoặc admin được huỷ.', ephemeral: true });
+      if (sub === 'cancel' && e.createdBy !== interaction.user.id && !perm.has(interaction.member, 'admin')) return interaction.reply({ content: '❌ Chỉ người tạo hoặc admin được huỷ.', flags: MessageFlags.Ephemeral });
       const ok = mgdb.finishEvent(gid, id, sub === 'finish' ? 'finished' : 'cancelled');
       if (ok) { audit(gid, interaction.user.id, `event.${sub}`, String(id), e.title); ui.refresh(guild, mgdb.getEvent(gid, id)); }
-      return interaction.reply({ content: ok ? `✅ Đã ${sub === 'finish' ? 'kết thúc' : 'huỷ'} sự kiện #${id}.` : 'ℹ️ Sự kiện đã đóng trước đó.', ephemeral: true });
+      return interaction.reply({ content: ok ? `✅ Đã ${sub === 'finish' ? 'kết thúc' : 'huỷ'} sự kiện #${id}.` : 'ℹ️ Sự kiện đã đóng trước đó.', flags: MessageFlags.Ephemeral });
     }
   }
 };

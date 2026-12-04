@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require('discord.js');
 const safety = require('../../database/safety');
 const tr = require('../../database/transfers');
 const { fmt } = require('../../services/coreUi');
@@ -26,16 +26,16 @@ module.exports = {
           `Lượt tặng đã dùng: **${t.n}/${gzw.transfer.dailyTxCap}**`,
           `Yêu cầu cấp chat tối thiểu: ${gzw.transfer.minSenderLevel}`
         ].join('\n'));
-      return interaction.reply({ embeds: [e], ephemeral: true });
+      return interaction.reply({ embeds: [e], flags: MessageFlags.Ephemeral });
     }
 
     if (sub === 'pause') {
       const hours = interaction.options.getInteger('thoi-gian');
-      if (!gzw.selfPauseChoices.some((c) => c.hours === hours)) return interaction.reply({ content: '❌ Lựa chọn không hợp lệ.', ephemeral: true });
+      if (!gzw.selfPauseChoices.some((c) => c.hours === hours)) return interaction.reply({ content: '❌ Lựa chọn không hợp lệ.', flags: MessageFlags.Ephemeral });
       const until = safety.setSelfPause(gid, uid, hours);
       return interaction.reply({
         content: `🌙 Bạn đã tạm dừng game, /hunt và tặng vật phẩm đến <t:${Math.floor(until / 1000)}:f>. Không thể huỷ sớm — nhờ quản trị nếu có việc gấp.`,
-        ephemeral: true
+        flags: MessageFlags.Ephemeral
       });
     }
   }

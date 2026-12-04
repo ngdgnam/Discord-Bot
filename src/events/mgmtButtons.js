@@ -1,29 +1,27 @@
 const mgdb = require('../database/management');
 const perm = require('../services/perm');
 const { reportButtons, reportEmbed } = require('../commands/management/report');
-const { PermissionFlagsBits, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { PermissionFlagsBits, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require('discord.js');
 const mg = require('../config/management');
 const eventsUi = require('../services/eventsUi');
-const { installInteractionStyle } = require('../services/interactionStyle');
 
 module.exports = {
   name: 'interactionCreate',
   async execute(interaction) {
-    installInteractionStyle(interaction);
     try {
       /* ---- Nút báo cáo (nhân sự) ---- */
       if (interaction.isButton() && interaction.customId.startsWith('rpt_')) {
-        if (!perm.has(interaction.member, 'mod')) return interaction.reply({ content: '❌ Chỉ nhân sự kiểm duyệt dùng được nút này.', ephemeral: true });
+        if (!perm.has(interaction.member, 'mod')) return interaction.reply({ content: '❌ Chỉ nhân sự kiểm duyệt dùng được nút này.', flags: MessageFlags.Ephemeral });
         const [, action, idStr] = interaction.customId.split('_');
         const gid = interaction.guild.id, id = Number(idStr);
         const r0 = mgdb.getReport(gid, id);
-        if (!r0) return interaction.reply({ content: '❌ Báo cáo không tồn tại.', ephemeral: true });
+        if (!r0) return interaction.reply({ content: '❌ Báo cáo không tồn tại.', flags: MessageFlags.Ephemeral });
         if (r0.targetId === interaction.user.id || r0.reporterId === interaction.user.id) {
-          return interaction.reply({ content: '❌ Bạn liên quan trực tiếp tới báo cáo này, hãy để nhân sự khác xử lý.', ephemeral: true });
+          return interaction.reply({ content: '❌ Bạn liên quan trực tiếp tới báo cáo này, hãy để nhân sự khác xử lý.', flags: MessageFlags.Ephemeral });
         }
         const status = action === 'claim' ? 'claimed' : action === 'resolve' ? 'resolved' : 'dismissed';
         const ok = mgdb.updateReport(gid, id, status, interaction.user.id);
-        if (!ok) return interaction.reply({ content: 'ℹ️ Báo cáo này đã đóng.', ephemeral: true });
+        if (!ok) return interaction.reply({ content: 'ℹ️ Báo cáo này đã đóng.', flags: MessageFlags.Ephemeral });
         const r = mgdb.getReport(gid, id);
         return interaction.update({ embeds: [reportEmbed(r)], components: [reportButtons(id, status)], allowedMentions: { parse: [] } });
       }
@@ -50,11 +48,11 @@ module.exports = {
         if (added.length) parts.push(`➕ ${added.join(', ')}`);
         if (removed.length) parts.push(`➖ ${removed.join(', ')}`);
         if (skipped.length) parts.push(`⚠️ Bỏ qua: ${skipped.join(', ')}`);
-        return interaction.reply({ content: parts.join('\n') || 'Không có thay đổi.', ephemeral: true });
+        return interaction.reply({ content: parts.join('\n') || 'Không có thay đổi.', flags: MessageFlags.Ephemeral });
       }
     } catch (err) {
       console.error('⚠️  Lỗi mgmtButtons:', err);
-      if (!interaction.replied && !interaction.deferred) interaction.reply({ content: '❌ Có lỗi xảy ra.', ephemeral: true }).catch(() => {});
+      if (!interaction.replied && !interaction.deferred) interaction.reply({ content: '❌ Có lỗi xảy ra.', flags: MessageFlags.Ephemeral }).catch(() => {});
     }
   }
 };

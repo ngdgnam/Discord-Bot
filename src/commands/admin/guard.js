@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder, PermissionFlagsBits, ChannelType } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, PermissionFlagsBits, ChannelType, MessageFlags } = require('discord.js');
 const db = require('../../database/db');
 const config = require('../../config/config');
 const guard = require('../../services/guard');
@@ -18,15 +18,15 @@ module.exports = {
 
   async execute(interaction) {
     const denied = perm.require(interaction, 'admin');
-    if (denied) return interaction.reply({ content: denied, ephemeral: true });
+    if (denied) return interaction.reply({ content: denied, flags: MessageFlags.Ephemeral });
     const gid = interaction.guild.id;
     if (interaction.options.getSubcommand() === 'log-channel') {
       const ch = interaction.options.getChannel('kenh');
       const me = interaction.guild.members.me;
-      if (!ch.permissionsFor(me)?.has(['ViewChannel', 'SendMessages', 'EmbedLinks'])) return interaction.reply({ content: `❌ Bot chưa có quyền xem/gửi tin/nhúng link trong ${ch}.`, ephemeral: true });
+      if (!ch.permissionsFor(me)?.has(['ViewChannel', 'SendMessages', 'EmbedLinks'])) return interaction.reply({ content: `❌ Bot chưa có quyền xem/gửi tin/nhúng link trong ${ch}.`, flags: MessageFlags.Ephemeral });
       db.prepare('INSERT INTO guild_settings (guildId, logChannelId) VALUES (?, ?) ON CONFLICT(guildId) DO UPDATE SET logChannelId = excluded.logChannelId').run(gid, ch.id);
       safety.audit(gid, interaction.user.id, 'guard.log_channel', ch.id, null);
-      return interaction.reply({ content: `✅ Nhật ký sẽ gửi vào ${ch}. Hãy để kênh này **chỉ staff xem được** vì có nội dung tin nhắn bị xoá/sửa.`, ephemeral: true });
+      return interaction.reply({ content: `✅ Nhật ký sẽ gửi vào ${ch}. Hãy để kênh này **chỉ staff xem được** vì có nội dung tin nhắn bị xoá/sửa.`, flags: MessageFlags.Ephemeral });
     }
     const a = config.automod, r = config.raid, ch = guard.logChannel(interaction.guild);
     const embed = new EmbedBuilder().setColor(config.colors.info ?? 0x8b5cf6).setTitle('🛡️ GZW Guard').setDescription([
@@ -35,6 +35,6 @@ module.exports = {
       `Timeout sau ${a.strikesBeforeTimeout} vi phạm/${a.strikeWindowMs / 60000} phút (${a.timeoutMinutes} phút)`,
       `Cảnh báo raid: ${r.joins} người vào trong ${r.windowMs / 1000} giây`
     ].join('\n'));
-    await interaction.reply({ embeds: [embed], ephemeral: true });
+    await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
   }
 };

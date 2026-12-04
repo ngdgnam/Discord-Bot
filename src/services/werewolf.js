@@ -1,5 +1,5 @@
 const {
-  ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, StringSelectMenuBuilder, PermissionFlagsBits
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, StringSelectMenuBuilder, PermissionFlagsBits, MessageFlags
 } = require('discord.js');
 const db = require('../database/db');
 const core = require('../config/core');
@@ -83,13 +83,7 @@ function winners(players) {
 }
 
 function targetMenu(game, actor, action, players) {
-  const candidates = players.filter((player) => {
-    if (!player.alive) return false;
-    if (action === 'kill' && (player.role === 'wolf' || player.userId === actor.userId)) return false;
-    if (action === 'protect') return true;
-    if (action === 'inspect') return player.userId !== actor.userId;
-    return action === 'vote';
-  });
+  const candidates = players.filter((player) => player.alive && (action === 'protect' || player.userId !== actor.userId));
   const options = candidates.slice(0, 25).map((player) => ({
     label: `${player.displayName || player.username || player.userId.slice(-6)}`.slice(0, 100),
     description: 'Người chơi còn sống',
@@ -199,12 +193,7 @@ async function publishResolution(client, result) {
 }
 
 function nightMenu(game, actor, action, players) {
-  const targets = players.filter((player) => {
-    if (!player.alive) return false;
-    if (action === 'kill') return player.role !== 'wolf' && player.userId !== actor.userId;
-    if (action === 'protect') return true;
-    return player.userId !== actor.userId;
-  });
+  const targets = players.filter((player) => player.alive && (action === 'protect' || player.userId !== actor.userId));
   const options = targets.map((player) => ({ label: player.userId.slice(-6), description: 'Người chơi còn sống', value: player.userId }));
   return new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
     .setCustomId(`werewolf:action:${game.id}:${game.round}:night:${action}`)
@@ -213,17 +202,17 @@ function nightMenu(game, actor, action, players) {
 }
 
 async function startLobby(interaction, client, game) {
-  if (game.hostId !== interaction.user.id) return interaction.reply({ content: 'Chỉ host tạo lobby mới bắt đầu được.', ephemeral: true });
+  if (game.hostId !== interaction.user.id) return interaction.reply({ content: 'Chỉ host tạo lobby mới bắt đầu được.', flags: MessageFlags.Ephemeral });
   const claimed = db.prepare(`UPDATE werewolf_games SET startedAt = ?, updatedAt = ?
     WHERE id = ? AND status = 'lobby' AND startedAt IS NULL`).run(Date.now(), Date.now(), game.id).changes;
-  if (!claimed) return interaction.reply({ content: 'Lobby đang bắt đầu hoặc đã đóng.', ephemeral: true });
+  if (!claimed) return interaction.reply({ content: 'Lobby đang bắt đầu hoặc đã đóng.', flags: MessageFlags.Ephemeral });
   const players = getPlayers(game.id);
   if (players.length < MIN_PLAYERS) {
     db.prepare('UPDATE werewolf_games SET startedAt = NULL WHERE id = ?').run(game.id);
-    return interaction.reply({ content: `Cần ít nhất ${MIN_PLAYERS} người (hiện có ${players.length}).`, ephemeral: true });
+    return interaction.reply({ content: `Cần ít nhất ${MIN_PLAYERS} người (hiện có ${players.length}).`, flags: MessageFlags.Ephemeral });
   }
 
-  await interaction.deferReply({ ephemeral: true });
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const users = [];
   for (const player of players) {
     const user = await client.users.fetch(player.userId).catch(() => null);
@@ -276,14 +265,14 @@ async function startLobby(interaction, client, game) {
 
 async function handleCreate(interaction) {
   const settings = getSettings(interaction.guild.id);
-  if (!settings) return interaction.reply({ content: 'Quản trị viên cần chạy `/setup werewolf` trước.', ephemeral: true });
-  if (interaction.channelId !== settings.channelId) return interaction.reply({ content: `Hãy tạo lobby trong <#${settings.channelId}>.`, ephemeral: true });
+  if (!settings) return interaction.reply({ content: 'Quản trị viên cần chạy `/setup werewolf` trước.', flags: MessageFlags.Ephemeral });
+  if (interaction.channelId !== settings.channelId) return interaction.reply({ content: `Hãy tạo lobby trong <#${settings.channelId}>.`, flags: MessageFlags.Ephemeral });
   let gameId;
   try {
     gameId = db.prepare(`INSERT INTO werewolf_games (guildId, channelId, hostId, createdAt, updatedAt)
       VALUES (?, ?, ?, ?, ?)`).run(interaction.guild.id, interaction.channelId, interaction.user.id, Date.now(), Date.now()).lastInsertRowid;
   } catch {
-    return interaction.reply({ content: 'Kênh đã có một game/lobby đang hoạt động.', ephemeral: true });
+    return interaction.reply({ content: 'Kênh đã có một game/lobby đang hoạt động.', flags: MessageFlags.Ephemeral });
   }
   db.prepare('INSERT INTO werewolf_players (gameId, userId, role, joinedAt) VALUES (?, ?, ?, ?)').run(gameId, interaction.user.id, 'pending', Date.now());
   const game = db.prepare('SELECT * FROM werewolf_games WHERE id = ?').get(gameId);
@@ -294,47 +283,47 @@ async function handleCreate(interaction) {
     db.prepare("UPDATE werewolf_games SET status = 'cancelled', phase = 'finished', updatedAt = ? WHERE id = ? AND status = 'lobby'")
       .run(Date.now(), gameId);
     console.error('Không thể đăng lobby Ma Sói:', error.message);
-    return interaction.reply({ content: 'Không thể đăng lobby trong kênh này. Hãy kiểm tra quyền gửi tin và embed của bot.', ephemeral: true });
+    return interaction.reply({ content: 'Không thể đăng lobby trong kênh này. Hãy kiểm tra quyền gửi tin và embed của bot.', flags: MessageFlags.Ephemeral });
   }
   db.prepare('UPDATE werewolf_games SET lobbyMessageId = ? WHERE id = ?').run(message.id, gameId);
-  return interaction.reply({ content: `✅ Lobby #${gameId} đã tạo. Bấm nút **Tham gia** bên dưới để vào game.`, ephemeral: true });
+  return interaction.reply({ content: `✅ Lobby #${gameId} đã tạo. Bấm nút **Tham gia** bên dưới để vào game.`, flags: MessageFlags.Ephemeral });
 }
 
 async function handleLobbyButton(interaction, client, action, gameId) {
   const game = db.prepare('SELECT * FROM werewolf_games WHERE id = ?').get(gameId);
   if (!game || game.status !== 'lobby' || game.guildId !== interaction.guildId || game.channelId !== interaction.channelId) {
-    return interaction.reply({ content: 'Lobby này đã đóng hoặc không thuộc kênh hiện tại.', ephemeral: true });
+    return interaction.reply({ content: 'Lobby này đã đóng hoặc không thuộc kênh hiện tại.', flags: MessageFlags.Ephemeral });
   }
   const player = db.prepare('SELECT 1 FROM werewolf_players WHERE gameId = ? AND userId = ?').get(gameId, interaction.user.id);
   if (action === 'join') {
-    if (player) return interaction.reply({ content: 'Bạn đã ở trong lobby rồi.', ephemeral: true });
+    if (player) return interaction.reply({ content: 'Bạn đã ở trong lobby rồi.', flags: MessageFlags.Ephemeral });
     const count = db.prepare('SELECT COUNT(*) AS count FROM werewolf_players WHERE gameId = ?').get(gameId).count;
-    if (count >= MAX_PLAYERS) return interaction.reply({ content: `Lobby đủ ${MAX_PLAYERS} người rồi.`, ephemeral: true });
+    if (count >= MAX_PLAYERS) return interaction.reply({ content: `Lobby đủ ${MAX_PLAYERS} người rồi.`, flags: MessageFlags.Ephemeral });
     db.prepare('INSERT INTO werewolf_players (gameId, userId, role, joinedAt) VALUES (?, ?, ?, ?)').run(gameId, interaction.user.id, 'pending', Date.now());
     await updateLobby(client, gameId);
-    return interaction.reply({ content: `✅ Đã vào lobby #${gameId}.`, ephemeral: true });
+    return interaction.reply({ content: `✅ Đã vào lobby #${gameId}.`, flags: MessageFlags.Ephemeral });
   }
   if (action === 'leave') {
-    if (!player) return interaction.reply({ content: 'Bạn chưa ở trong lobby này.', ephemeral: true });
+    if (!player) return interaction.reply({ content: 'Bạn chưa ở trong lobby này.', flags: MessageFlags.Ephemeral });
     if (game.hostId === interaction.user.id) {
       db.prepare("UPDATE werewolf_games SET status = 'cancelled', phase = 'finished', updatedAt = ? WHERE id = ?").run(Date.now(), gameId);
       await updateLobby(client, gameId, true);
-      return interaction.reply({ content: 'Lobby đã huỷ vì host rời game.', ephemeral: true });
+      return interaction.reply({ content: 'Lobby đã huỷ vì host rời game.', flags: MessageFlags.Ephemeral });
     }
     db.prepare('DELETE FROM werewolf_players WHERE gameId = ? AND userId = ?').run(gameId, interaction.user.id);
     await updateLobby(client, gameId);
-    return interaction.reply({ content: '✅ Đã rời lobby.', ephemeral: true });
+    return interaction.reply({ content: '✅ Đã rời lobby.', flags: MessageFlags.Ephemeral });
   }
   if (action === 'cancel') {
     if (game.hostId !== interaction.user.id && !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
-      return interaction.reply({ content: 'Chỉ host mới được huỷ lobby.', ephemeral: true });
+      return interaction.reply({ content: 'Chỉ host mới được huỷ lobby.', flags: MessageFlags.Ephemeral });
     }
     db.prepare("UPDATE werewolf_games SET status = 'cancelled', phase = 'finished', updatedAt = ? WHERE id = ?").run(Date.now(), gameId);
     await updateLobby(client, gameId, true);
-    return interaction.reply({ content: '✅ Lobby đã được huỷ.', ephemeral: true });
+    return interaction.reply({ content: '✅ Lobby đã được huỷ.', flags: MessageFlags.Ephemeral });
   }
   if (action === 'start') return startLobby(interaction, client, game);
-  return interaction.reply({ content: 'Thao tác lobby không hợp lệ.', ephemeral: true });
+  return interaction.reply({ content: 'Thao tác lobby không hợp lệ.', flags: MessageFlags.Ephemeral });
 }
 
 async function handleAction(interaction, client, parts) {
@@ -343,34 +332,31 @@ async function handleAction(interaction, client, parts) {
   const round = Number(roundText);
   const game = db.prepare('SELECT * FROM werewolf_games WHERE id = ?').get(gameId);
   if (!Number.isInteger(gameId) || !Number.isInteger(round) || !game || game.status !== 'active' || game.phase !== phase || game.round !== round) {
-    return interaction.reply({ content: 'Hành động này đã hết hạn.', ephemeral: Boolean(interaction.guild) });
+    return interaction.reply({ content: 'Hành động này đã hết hạn.', flags: interaction.guild ? MessageFlags.Ephemeral : undefined });
   }
   const player = db.prepare('SELECT * FROM werewolf_players WHERE gameId = ? AND userId = ? AND alive = 1').get(gameId, interaction.user.id);
-  if (!player) return interaction.reply({ content: 'Bạn không phải người chơi còn sống trong game này.', ephemeral: Boolean(interaction.guild) });
+  if (!player) return interaction.reply({ content: 'Bạn không phải người chơi còn sống trong game này.', flags: interaction.guild ? MessageFlags.Ephemeral : undefined });
   const allowed = action === 'vote' ? phase === 'day'
     : phase === 'night' && (action === 'kill' ? player.role === 'wolf' : action === 'inspect' ? player.role === 'seer' : action === 'protect' && player.role === 'guard');
-  if (!allowed) return interaction.reply({ content: 'Vai trò của bạn không có hành động này.', ephemeral: Boolean(interaction.guild) });
+  if (!allowed) return interaction.reply({ content: 'Vai trò của bạn không có hành động này.', flags: interaction.guild ? MessageFlags.Ephemeral : undefined });
   const targetId = interaction.values?.[0];
   const target = db.prepare('SELECT * FROM werewolf_players WHERE gameId = ? AND userId = ? AND alive = 1').get(gameId, targetId);
   if (!target || (targetId === interaction.user.id && action !== 'protect')) {
-    return interaction.reply({ content: 'Mục tiêu không hợp lệ.', ephemeral: Boolean(interaction.guild) });
-  }
-  if (action === 'kill' && target.role === 'wolf') {
-    return interaction.reply({ content: 'Ma Sói không thể tấn công thành viên cùng phe.', ephemeral: Boolean(interaction.guild) });
+    return interaction.reply({ content: 'Mục tiêu không hợp lệ.', flags: interaction.guild ? MessageFlags.Ephemeral : undefined });
   }
   if (action === 'protect' && round > 1) {
     const prior = db.prepare(`SELECT targetId FROM werewolf_actions WHERE gameId = ? AND round = ? AND phase = 'night' AND userId = ? AND action = 'protect'`)
       .get(gameId, round - 1, interaction.user.id);
-    if (prior?.targetId === targetId) return interaction.reply({ content: 'Không thể bảo vệ cùng một người hai đêm liên tiếp.', ephemeral: Boolean(interaction.guild) });
+    if (prior?.targetId === targetId) return interaction.reply({ content: 'Không thể bảo vệ cùng một người hai đêm liên tiếp.', flags: interaction.guild ? MessageFlags.Ephemeral : undefined });
   }
   db.prepare(`INSERT INTO werewolf_actions (gameId, round, phase, userId, action, targetId, createdAt)
     VALUES (?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (gameId, round, phase, userId) DO UPDATE SET action = excluded.action, targetId = excluded.targetId, createdAt = excluded.createdAt`)
     .run(gameId, round, phase, interaction.user.id, action, targetId, Date.now());
   if (action === 'inspect') {
-    await interaction.reply({ content: `<@${targetId}> thuộc phe **${target.role === 'wolf' ? 'Ma Sói' : 'Dân Làng'}**.`, ephemeral: Boolean(interaction.guild), allowedMentions: { parse: [] } });
+    await interaction.reply({ content: `<@${targetId}> thuộc phe **${target.role === 'wolf' ? 'Ma Sói' : 'Dân Làng'}**.`, flags: interaction.guild ? MessageFlags.Ephemeral : undefined, allowedMentions: { parse: [] } });
   } else {
-    await interaction.reply({ content: '✅ Hành động đã ghi nhận riêng tư.', ephemeral: Boolean(interaction.guild) });
+    await interaction.reply({ content: '✅ Hành động đã ghi nhận riêng tư.', flags: interaction.guild ? MessageFlags.Ephemeral : undefined });
   }
   const result = tryResolve(gameId);
   if (result) await publishResolution(client, result);

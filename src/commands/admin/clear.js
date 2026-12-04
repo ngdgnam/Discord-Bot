@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
+const { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
 
 module.exports = {
   group: 'Quản trị',
@@ -15,7 +15,7 @@ module.exports = {
     const amount = interaction.options.getInteger('amount');
     const user = interaction.options.getUser('user');
 
-    await interaction.deferReply({ ephemeral: true });
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
     const messages = await interaction.channel.messages.fetch({ limit: amount });
     const filtered = user ? messages.filter(m => m.author.id === user.id) : messages;

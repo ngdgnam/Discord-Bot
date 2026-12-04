@@ -1,5 +1,5 @@
 const {
-  SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ComponentType
+  SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ComponentType, MessageFlags
 } = require('discord.js');
 const gm = require('../../database/games');
 const safety = require('../../database/safety');
@@ -29,10 +29,10 @@ const matchLink = (m) => (m.messageId ? `https://discord.com/channels/${m.guildI
 async function soloQuiz(interaction) {
   const gid = interaction.guild.id, uid = interaction.user.id;
   const blocked = safety.gate(gid, uid, 'games', true);
-  if (blocked) return interaction.reply({ content: blocked, ephemeral: true });
+  if (blocked) return interaction.reply({ content: blocked, flags: MessageFlags.Ephemeral });
   const wait = (quizCooldown.get(uid) ?? 0) + G.soloCooldownSeconds * 1000 - Date.now();
-  if (wait > 0) return interaction.reply({ content: `⏳ Chờ **${Math.ceil(wait / 1000)}s** nữa để chơi tiếp.`, ephemeral: true });
-  if (!gm.quizStatus(gid, uid).ok) return interaction.reply({ content: '🌙 Hôm nay bạn đã đạt trần coin từ quiz. Quay lại ngày mai nhé.', ephemeral: true });
+  if (wait > 0) return interaction.reply({ content: `⏳ Chờ **${Math.ceil(wait / 1000)}s** nữa để chơi tiếp.`, flags: MessageFlags.Ephemeral });
+  if (!gm.quizStatus(gid, uid).ok) return interaction.reply({ content: '🌙 Hôm nay bạn đã đạt trần coin từ quiz. Quay lại ngày mai nhé.', flags: MessageFlags.Ephemeral });
 
   quizCooldown.set(uid, Date.now());
   const [q] = pickQuestions(1);
@@ -105,33 +105,33 @@ async function runDuel(interaction, message, m) {
       const isPlayer = uid === m.p1 || uid === m.p2;
 
       if (id.startsWith('d_ans_')) {
-        if (!isPlayer) return btn.reply({ content: '👀 Bạn đang xem trận — hãy dùng nút Dự đoán / Cổ vũ nhé.', ephemeral: true });
-        if (!state.open) return btn.reply({ content: '⏳ Vòng này đã kết thúc.', ephemeral: true });
-        if (state.locked.has(uid)) return btn.reply({ content: '🔒 Bạn đã trả lời sai vòng này.', ephemeral: true });
+        if (!isPlayer) return btn.reply({ content: '👀 Bạn đang xem trận — hãy dùng nút Dự đoán / Cổ vũ nhé.', flags: MessageFlags.Ephemeral });
+        if (!state.open) return btn.reply({ content: '⏳ Vòng này đã kết thúc.', flags: MessageFlags.Ephemeral });
+        if (state.locked.has(uid)) return btn.reply({ content: '🔒 Bạn đã trả lời sai vòng này.', flags: MessageFlags.Ephemeral });
         const pick = Number(id.split('_')[2]);
         if (pick === state.question.answer) {
           await btn.deferUpdate();
           return state.roundResolve?.({ winner: uid === m.p1 ? 0 : 1 });
         }
         state.locked.add(uid);
-        await btn.reply({ content: '❌ Sai rồi, bạn bị khoá trong vòng này.', ephemeral: true });
+        await btn.reply({ content: '❌ Sai rồi, bạn bị khoá trong vòng này.', flags: MessageFlags.Ephemeral });
         if (state.locked.has(m.p1) && state.locked.has(m.p2)) state.roundResolve?.({ winner: null });
         return;
       }
 
       if (id === 'd_pred_1' || id === 'd_pred_2') {
         const pickId = id === 'd_pred_1' ? m.p1 : m.p2;
-        if (state.roundsDone > 0) return btn.reply({ content: '🔒 Dự đoán đã đóng (câu 1 đã kết thúc).', ephemeral: true });
+        if (state.roundsDone > 0) return btn.reply({ content: '🔒 Dự đoán đã đóng (câu 1 đã kết thúc).', flags: MessageFlags.Ephemeral });
         const r = gm.addPrediction(m.id, gid, uid, pickId);
         const msg = r.ok ? `🔮 Đã ghi dự đoán: <@${pickId}> thắng. (Miễn phí, không đặt coin.)`
           : r.reason === 'player' ? '❌ Người chơi không thể dự đoán trận của mình.'
           : r.reason === 'duplicate' ? 'ℹ️ Bạn đã dự đoán trận này rồi.' : '❌ Dự đoán đã đóng.';
-        return btn.reply({ content: msg, ephemeral: true, allowedMentions: { parse: [] } });
+        return btn.reply({ content: msg, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
       }
 
       if (id === 'd_cheer_fire' || id === 'd_cheer_clap') {
         const r = gm.addCheer(m.id, gid, uid, id === 'd_cheer_fire' ? '🔥' : '👏');
-        return btn.reply({ content: r.ok ? '📣 Đã cổ vũ!' : '⏳ Chờ vài giây rồi cổ vũ tiếp nhé.', ephemeral: true });
+        return btn.reply({ content: r.ok ? '📣 Đã cổ vũ!' : '⏳ Chờ vài giây rồi cổ vũ tiếp nhé.', flags: MessageFlags.Ephemeral });
       }
 
     } catch (err) {
@@ -201,12 +201,12 @@ async function runDuel(interaction, message, m) {
 async function duel(interaction) {
   const gid = interaction.guild.id, challenger = interaction.user, target = interaction.options.getUser('doi-thu');
   const blocked = safety.gate(gid, challenger.id, 'games', true);
-  if (blocked) return interaction.reply({ content: blocked, ephemeral: true });
-  if (target.bot || target.id === challenger.id) return interaction.reply({ content: '❌ Hãy thách đấu một thành viên khác (không phải bot hay chính bạn).', ephemeral: true });
-  if (safety.gate(gid, target.id, 'games', true)) return interaction.reply({ content: '🌙 Đối thủ đang tạm dừng tham gia game.', ephemeral: true });
-  if (gm.isInActiveMatch(gid, challenger.id) || gm.isInActiveMatch(gid, target.id)) return interaction.reply({ content: '❌ Một trong hai người đang trong trận khác.', ephemeral: true });
+  if (blocked) return interaction.reply({ content: blocked, flags: MessageFlags.Ephemeral });
+  if (target.bot || target.id === challenger.id) return interaction.reply({ content: '❌ Hãy thách đấu một thành viên khác (không phải bot hay chính bạn).', flags: MessageFlags.Ephemeral });
+  if (safety.gate(gid, target.id, 'games', true)) return interaction.reply({ content: '🌙 Đối thủ đang tạm dừng tham gia game.', flags: MessageFlags.Ephemeral });
+  if (gm.isInActiveMatch(gid, challenger.id) || gm.isInActiveMatch(gid, target.id)) return interaction.reply({ content: '❌ Một trong hai người đang trong trận khác.', flags: MessageFlags.Ephemeral });
   const wait = (duelCooldown.get(challenger.id) ?? 0) + G.duel.cooldownSeconds * 1000 - Date.now();
-  if (wait > 0) return interaction.reply({ content: `⏳ Chờ **${Math.ceil(wait / 1000)}s** nữa để thách đấu tiếp.`, ephemeral: true });
+  if (wait > 0) return interaction.reply({ content: `⏳ Chờ **${Math.ceil(wait / 1000)}s** nữa để thách đấu tiếp.`, flags: MessageFlags.Ephemeral });
   duelCooldown.set(challenger.id, Date.now());
 
   const invite = new EmbedBuilder().setColor(gzw.brandColor).setTitle('⚔️ Thách đấu Quiz')
@@ -255,7 +255,7 @@ async function watch(interaction) {
   if (!list.length) e.setDescription('Hiện không có trận nào. Dùng `/games duel` để tạo trận!');
   else e.setDescription(list.map((m) => `**#${m.id}** · <@${m.p1}> vs <@${m.p2}> · [Xem trận](${matchLink(m)})`).join('\n'))
     .setFooter({ text: 'Trong trận: dự đoán miễn phí, cổ vũ, hoặc tặng coin cho người chơi' });
-  await interaction.reply({ embeds: [e], ephemeral: true, allowedMentions: { parse: [] } });
+  await interaction.reply({ embeds: [e], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
 }
 
 async function rules(interaction) {
@@ -267,7 +267,7 @@ async function rules(interaction) {
     '• Quà tặng không ảnh hưởng kết quả trận.',
     '• Muốn nghỉ: `/coin pause`. Admin có thể tạm dừng game khi phát hiện gian lận.'
   ].join('\n'));
-  await interaction.reply({ embeds: [e], ephemeral: true });
+  await interaction.reply({ embeds: [e], flags: MessageFlags.Ephemeral });
 }
 
 async function history(interaction) {
@@ -278,7 +278,7 @@ async function history(interaction) {
     const res = !m.winnerId ? '🤝 Hoà' : m.winnerId === interaction.user.id ? '🏆 Thắng' : '❌ Thua';
     return `#${m.id} · ${res} · <@${m.p1}> ${m.score1}–${m.score2} <@${m.p2}> · <t:${Math.floor(m.endedAt / 1000)}:R>`;
   }).join('\n') : 'Bạn chưa có trận nào.');
-  await interaction.reply({ embeds: [e], ephemeral: true, allowedMentions: { parse: [] } });
+  await interaction.reply({ embeds: [e], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
 }
 
 module.exports = {

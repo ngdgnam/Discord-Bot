@@ -38,6 +38,19 @@ const bool = (name, def) => {
   return def;
 };
 const list = (name) => raw(name).split(',').map((s) => s.trim()).filter(Boolean);
+
+/**
+ * Ngưỡng RAM mặc định: 85% giới hạn bộ nhớ của container/cgroup (nếu có), để bot tự khởi động lại GỌN
+ * (có backup lần cuối) trước khi hệ điều hành OOM-kill. Không phát hiện được giới hạn thì trả về 0 (tắt).
+ */
+function autoMemoryLimitMb() {
+  try {
+    const limit = typeof process.constrainedMemory === 'function' ? Number(process.constrainedMemory()) : 0;
+    // Một số bản Node trả về số khổng lồ khi không bị giới hạn: coi >= 1 TiB là "không giới hạn".
+    if (Number.isFinite(limit) && limit > 0 && limit < 2 ** 40) return Math.floor((limit / 1048576) * 0.85);
+  } catch { /* không đọc được thì tắt */ }
+  return 0;
+}
 // URL webhook hay bị dán thừa dấu nháy, dấu "/" cuối hoặc "?wait=true": gọt bớt để không bị coi là sai định dạng.
 const webhookUrl = (name) => raw(name).replace(/^["'`\s]+|["'`\s]+$/g, '').split(/[?#]/)[0].replace(/\/+$/, '');
 
@@ -73,8 +86,10 @@ module.exports = Object.freeze({
   AUTO_DEPLOY_COMMANDS: bool('AUTO_DEPLOY_COMMANDS', true), // tự đăng ký slash command lên Discord khi danh sách lệnh thay đổi
   RECOVERY_GRACE_SECONDS: int('RECOVERY_GRACE_SECONDS', 120, { min: 20, max: 3600 }), // mất kết nối bao lâu thì chủ động làm mới
   RECOVERY_MAX_ATTEMPTS: int('RECOVERY_MAX_ATTEMPTS', 5, { min: 1, max: 50 }),         // quá số lần này -> thoát để supervisor khởi động lại
-  MAX_MEMORY_MB: int('MAX_MEMORY_MB', 0, { min: 0 }),                                  // 0 = tắt; vượt ngưỡng RAM thì tự khởi động lại
+  MAX_MEMORY_MB: int('MAX_MEMORY_MB', autoMemoryLimitMb(), { min: 0 }),                // không đặt = tự tính (85% giới hạn RAM của container); 0 = tắt
   HIGH_PING_MS: int('HIGH_PING_MS', 1500, { min: 100 }),
+  HANG_TIMEOUT_SECONDS: int('HANG_TIMEOUT_SECONDS', 120, { min: 5, max: 3600 }),        // supervisor: bot không "báo còn sống" quá lâu (treo vòng lặp sự kiện) thì kill và chạy lại
+  SHUTDOWN_GRACE_SECONDS: int('SHUTDOWN_GRACE_SECONDS', 20, { min: 5, max: 300 }),      // supervisor: chờ bot tắt gọn (backup lần cuối) tối đa bao lâu trước khi SIGKILL
 
   // --- Giữ tiến trình sống trên hosting tắt tiến trình khi rảnh (Passenger/Plesk) ---
   KEEPALIVE_URL: str('KEEPALIVE_URL'),

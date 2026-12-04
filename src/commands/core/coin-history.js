@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require('discord.js');
 const eco = require('../../database/economy');
 const { coin, colorFor, fmt } = require('../../services/coreUi');
 
@@ -22,7 +22,7 @@ module.exports = {
   async execute(interaction) {
     const gid = interaction.guild.id, uid = interaction.user.id;
     const rows = eco.getLedger(gid, uid, 10);
-    if (!rows.length) return interaction.reply({ content: 'Bạn chưa có giao dịch coin nào.', ephemeral: true });
+    if (!rows.length) return interaction.reply({ content: 'Bạn chưa có giao dịch coin nào.', flags: MessageFlags.Ephemeral });
 
     const lines = rows.map((r) => {
       const sign = r.amount > 0 ? '＋' : '－';
@@ -35,6 +35,6 @@ module.exports = {
       .setTitle('🧾 Lịch sử coin')
       .setDescription(lines.join('\n'))
       .setFooter({ text: `Số dư hiện tại: ${eco.getWallet(gid, uid).balance} coin` });
-    await interaction.reply({ embeds: [embed], ephemeral: true });
+    await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
   }
 };

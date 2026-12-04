@@ -1,0 +1,40 @@
+# Chạy bot bằng Docker Compose:  docker compose up -d --build
+# Đặt DISCORD_TOKEN (và các biến khác nếu cần) trong file .env cạnh file này; Compose tự đọc file đó.
+services:
+  bot:
+    build: .
+    container_name: discord-bot
+
+    # Tự bật lại khi tiến trình/container chết và khi máy chủ khởi động lại (reboot, mất điện...).
+    restart: unless-stopped
+    # Tiến trình init nhỏ: nhận tín hiệu đúng và dọn tiến trình con bị bỏ lại.
+    init: true
+    # Cho bot đủ thời gian backup lần cuối + đóng database trước khi Docker SIGKILL (mặc định chỉ 10 giây).
+    stop_grace_period: 30s
+
+    environment:
+      DISCORD_TOKEN: ${DISCORD_TOKEN:?Hãy đặt DISCORD_TOKEN trong file .env}
+      CLIENT_ID: ${CLIENT_ID:-}
+      GUILD_ID: ${GUILD_ID:-}
+      ERROR_WEBHOOK_URL: ${ERROR_WEBHOOK_URL:-}
+      ALERT_MENTION_USER_ID: ${ALERT_MENTION_USER_ID:-}
+      DASHBOARD_TOKEN: ${DASHBOARD_TOKEN:-}
+      PORT: "3000"
+
+    ports:
+      - "3000:3000"
+
+    # Giữ dữ liệu SQLite khi tạo lại container.
+    volumes:
+      - ./data:/usr/src/app/data
+
+    # Giới hạn log của Docker: log không giới hạn là nguyên nhân hay gặp khiến đầy ổ đĩa và sập cả server.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+    # Giới hạn RAM (bỏ comment để dùng). Bot tự phát hiện giới hạn này và khởi động lại gọn ở 85%
+    # thay vì bị OOM-kill đột ngột (xem MAX_MEMORY_MB trong README).
+    # mem_limit: 512m
