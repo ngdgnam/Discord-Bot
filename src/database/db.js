@@ -2,10 +2,12 @@ const path = require('path');
 const fs = require('fs');
 const Database = require('better-sqlite3');
 
-const DB_DIR = path.join(__dirname, '..', '..', 'data');
+const DB_FILE = process.env.GZW_DB_PATH || path.join(__dirname, '..', '..', 'data', 'bot.sqlite');
+const DB_DIR = path.dirname(DB_FILE);
 if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
 
-const db = new Database(path.join(DB_DIR, 'bot.sqlite'));
+const db = new Database(DB_FILE);
+
 db.pragma('journal_mode = WAL');
 
 db.exec(`
@@ -54,6 +56,23 @@ db.exec(`
     lastHeartbeatAt INTEGER NOT NULL,
     periodizedAt INTEGER NOT NULL,
     PRIMARY KEY (guildId, userId)
+  );
+  CREATE TABLE IF NOT EXISTS voice_notify_settings (
+    guildId TEXT PRIMARY KEY,
+    channelId TEXT,
+    notifyJoin INTEGER NOT NULL DEFAULT 1,
+    notifyLeave INTEGER NOT NULL DEFAULT 1,
+    notifySwitch INTEGER NOT NULL DEFAULT 1,
+    notifyVideo INTEGER NOT NULL DEFAULT 1,
+    notifyStream INTEGER NOT NULL DEFAULT 1,
+    updatedAt INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS voice_channel_watches (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    channelId TEXT NOT NULL,
+    createdAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId, channelId)
   );
 
   CREATE TABLE IF NOT EXISTS werewolf_games (
@@ -109,7 +128,9 @@ db.exec(`
     guildId TEXT PRIMARY KEY,
     logChannelId TEXT,
     welcomeChannelId TEXT,
-    autoRoleId TEXT
+    autoRoleId TEXT,
+    birthdayChannelId TEXT,
+    boostChannelId TEXT
   );
 
   CREATE TABLE IF NOT EXISTS noitu_channels (
@@ -165,6 +186,108 @@ db.exec(`
     PRIMARY KEY (guildId, userId, itemId)
   );
 
+  CREATE TABLE IF NOT EXISTS daily_plans (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    dayKey INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    timeSlot TEXT,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'done', 'missed')),
+    remindedAt INTEGER,
+    completedAt INTEGER,
+    createdAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId, dayKey, title)
+  );
+  CREATE INDEX IF NOT EXISTS idx_daily_plan_reminder ON daily_plans (status, dayKey, timeSlot);
+
+  CREATE TABLE IF NOT EXISTS pets (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    species TEXT NOT NULL,
+    name TEXT NOT NULL,
+    level INTEGER NOT NULL DEFAULT 1,
+    xp INTEGER NOT NULL DEFAULT 0,
+    hunger INTEGER NOT NULL DEFAULT 100,
+    happiness INTEGER NOT NULL DEFAULT 100,
+    lastTickAt INTEGER NOT NULL,
+    createdAt INTEGER NOT NULL,
+    sinSpecies TEXT,
+    fused INTEGER NOT NULL DEFAULT 0,
+    lastFedAt INTEGER NOT NULL DEFAULT 0,
+    lastPlayedAt INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guildId, userId)
+  );
+
+  CREATE TABLE IF NOT EXISTS pet_profiles (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    birthDay INTEGER NOT NULL,
+    birthMonth INTEGER NOT NULL,
+    zodiacSpecies TEXT NOT NULL,
+    createdAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId)
+  );
+
+  CREATE TABLE IF NOT EXISTS pet_collection (
+    petId INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    species TEXT NOT NULL,
+    name TEXT NOT NULL,
+    level INTEGER NOT NULL DEFAULT 1,
+    xp INTEGER NOT NULL DEFAULT 0,
+    hunger INTEGER NOT NULL DEFAULT 100,
+    happiness INTEGER NOT NULL DEFAULT 100,
+    lastTickAt INTEGER NOT NULL,
+    createdAt INTEGER NOT NULL,
+    sinSpecies TEXT,
+    fused INTEGER NOT NULL DEFAULT 0,
+    lastFedAt INTEGER NOT NULL DEFAULT 0,
+    lastPlayedAt INTEGER NOT NULL DEFAULT 0,
+    isActive INTEGER NOT NULL DEFAULT 0 CHECK (isActive IN (0, 1))
+  );
+  CREATE INDEX IF NOT EXISTS idx_pet_collection_owner ON pet_collection (guildId, userId, isActive);
+  CREATE UNIQUE INDEX IF NOT EXISTS uq_pet_collection_active
+    ON pet_collection (guildId, userId) WHERE isActive = 1;
+
+  CREATE TABLE IF NOT EXISTS pet_sin_unlocks (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    sinSpecies TEXT NOT NULL,
+    source TEXT NOT NULL,
+    unlockedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId, sinSpecies)
+  );
+
+  CREATE TABLE IF NOT EXISTS gacha_pulls (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    bannerId TEXT NOT NULL,
+    rewardType TEXT NOT NULL,
+    rewardId TEXT,
+    rarity TEXT NOT NULL,
+    createdAt INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS afk_states (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    message TEXT,
+    startedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId)
+  );
+
+  CREATE TABLE IF NOT EXISTS role_shop_items (
+    guildId TEXT NOT NULL,
+    roleId TEXT NOT NULL,
+    price INTEGER NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    createdBy TEXT NOT NULL,
+    createdAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, roleId)
+  );
+
   CREATE TABLE IF NOT EXISTS quest_progress (
     guildId TEXT NOT NULL,
     userId TEXT NOT NULL,
@@ -197,7 +320,12 @@ if (!guildSettingsCols.includes('welcomeMessage')) {
 if (!guildSettingsCols.includes('welcomeTitle')) {
   db.exec('ALTER TABLE guild_settings ADD COLUMN welcomeTitle TEXT');
 }
-
+if (!guildSettingsCols.includes('birthdayChannelId')) {
+  db.exec('ALTER TABLE guild_settings ADD COLUMN birthdayChannelId TEXT');
+}
+if (!guildSettingsCols.includes('boostChannelId')) {
+  db.exec('ALTER TABLE guild_settings ADD COLUMN boostChannelId TEXT');
+}
 db.exec(`
   CREATE TABLE IF NOT EXISTS social_settings (
     guildId TEXT PRIMARY KEY,
@@ -205,6 +333,30 @@ db.exec(`
     tinderChannelId TEXT NOT NULL,
     feedbackChannelId TEXT,
     updatedAt INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS confession_records (
+    guildId TEXT NOT NULL,
+    messageId TEXT PRIMARY KEY,
+    channelId TEXT NOT NULL,
+    authorId TEXT NOT NULL,
+    contentHash TEXT NOT NULL,
+    createdAt INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_confession_records_author ON confession_records (guildId, authorId, createdAt);
+  CREATE TABLE IF NOT EXISTS confession_reports (
+    guildId TEXT NOT NULL,
+    messageId TEXT NOT NULL,
+    reporterId TEXT NOT NULL,
+    reason TEXT,
+    createdAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, messageId, reporterId)
+  );
+  CREATE TABLE IF NOT EXISTS confession_cooldowns (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    lastSentAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId)
   );
 
   CREATE TABLE IF NOT EXISTS dating_profiles (
@@ -673,10 +825,40 @@ db.exec(`
     userId TEXT NOT NULL,
     day INTEGER NOT NULL,
     month INTEGER NOT NULL,
+    year INTEGER,
     lastAnnouncedYear INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (guildId, userId)
   );
 `);
+
+const birthdayCols = db.prepare('PRAGMA table_info(birthdays)').all().map((column) => column.name);
+if (!birthdayCols.includes('year')) {
+  db.exec('ALTER TABLE birthdays ADD COLUMN year INTEGER');
+}
+
+const petCols = db.prepare('PRAGMA table_info(pets)').all().map((column) => column.name);
+if (!petCols.includes('sinSpecies')) db.exec('ALTER TABLE pets ADD COLUMN sinSpecies TEXT');
+if (!petCols.includes('fused')) db.exec('ALTER TABLE pets ADD COLUMN fused INTEGER NOT NULL DEFAULT 0');
+if (!petCols.includes('lastFedAt')) db.exec('ALTER TABLE pets ADD COLUMN lastFedAt INTEGER NOT NULL DEFAULT 0');
+if (!petCols.includes('lastPlayedAt')) db.exec('ALTER TABLE pets ADD COLUMN lastPlayedAt INTEGER NOT NULL DEFAULT 0');
+
+db.exec(`CREATE TABLE IF NOT EXISTS pet_schema_migrations (
+  migrationId TEXT PRIMARY KEY,
+  appliedAt INTEGER NOT NULL
+)`);
+const petCollectionMigration = db.transaction(() => {
+  const migrationId = 'pet-collection-v1';
+  if (db.prepare('SELECT 1 FROM pet_schema_migrations WHERE migrationId = ?').get(migrationId)) return;
+  db.prepare(`INSERT INTO pet_collection
+    (guildId, userId, species, name, level, xp, hunger, happiness, lastTickAt, createdAt,
+     sinSpecies, fused, lastFedAt, lastPlayedAt, isActive)
+    SELECT guildId, userId, species, name, level, xp, hunger, happiness, lastTickAt, createdAt,
+      sinSpecies, fused, lastFedAt, lastPlayedAt, 1
+    FROM pets`).run();
+  db.prepare('INSERT INTO pet_schema_migrations (migrationId, appliedAt) VALUES (?, ?)')
+    .run(migrationId, Date.now());
+});
+petCollectionMigration();
 
 // ===== Migration: boost_events (v10) =====
 const boostCols = db.prepare('PRAGMA table_info(boost_events)').all().map((c) => c.name);
@@ -685,4 +867,8 @@ if (!boostCols.includes('source')) db.exec("ALTER TABLE boost_events ADD COLUMN 
 if (!boostCols.includes('linkedTo')) db.exec('ALTER TABLE boost_events ADD COLUMN linkedTo INTEGER');
 db.exec("UPDATE boost_events SET status = 'PENDING' WHERE status = 'REVIEW'");
 
+for (const table of ['donation_transactions', 'donation_orders', 'donation_settings', 'payment_events', 'payment_orders']) {
+  db.exec(`DROP TABLE IF EXISTS ${table}`);
+}
+db.filePath = DB_FILE;
 module.exports = db;
