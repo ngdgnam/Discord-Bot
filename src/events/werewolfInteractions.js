@@ -1,6 +1,9 @@
+const { installInteractionStyle } = require('../services/interactionStyle');
+
 module.exports = {
   name: 'interactionCreate',
   async execute(interaction, client) {
+    installInteractionStyle(interaction);
     const isComponent = interaction.isButton() || interaction.isStringSelectMenu();
     if (!isComponent || !interaction.customId.startsWith('werewolf:')) return;
 

@@ -1,11 +1,60 @@
 const { PermissionFlagsBits } = require('discord.js');
 const db = require('../database/db');
 const gw = require('../services/giveaways');
+const { installInteractionStyle } = require('../services/interactionStyle');
 
 /** Nút tham gia giveaway (gw_join_<id>) và nút nhận role (rr_<roleId>). */
 module.exports = {
   name: 'interactionCreate',
   async execute(interaction, client) {
+    installInteractionStyle(interaction);
+    if (interaction.isModalSubmit() && interaction.customId === 'pet:start:modal') {
+      return require('../commands/core/pet').handlePetModal(interaction);
+    }
+    if (interaction.isButton() && interaction.customId.startsWith('pet:')) {
+      return require('../commands/core/pet').handlePetButton(interaction);
+    }
+    if (interaction.isButton() && interaction.customId.startsWith('hoso:')) {
+      const hoso = require('../commands/community/hoso');
+      return hoso.handleCardButton(interaction);
+    }
+    if (interaction.isButton() && interaction.customId.startsWith('tarot:')) {
+      const settings = db.prepare('SELECT channelId FROM tarot_settings WHERE guildId = ?').get(interaction.guildId);
+      if (!settings?.channelId) return interaction.reply({ content: 'Kênh Tarot chưa được thiết lập.', flags: 64 });
+      if (interaction.channelId !== settings.channelId) return interaction.reply({ content: `Hãy dùng panel Tarot trong <#${settings.channelId}>.`, flags: 64 });
+      const { drawCards } = require('../services/tarot');
+      const core = require('../config/core');
+      const { EmbedBuilder } = require('discord.js');
+      const count = interaction.customId === 'tarot:three' ? 3 : 1;
+      const draws = drawCards(count);
+      const positions = count === 3 ? ['Quá khứ', 'Hiện tại', 'Tương lai'] : ['Thông điệp hôm nay'];
+      const summary = new EmbedBuilder().setColor(core.brandColor)
+        .setTitle(count === 3 ? '🔮 Tarot — Quá khứ · Hiện tại · Tương lai' : '🔮 Tarot — Lá bài dành cho bạn')
+        .setDescription('Chọn lá là góc nhìn để suy ngẫm, không thay thế quyết định chuyên môn.')
+        .setFooter({ text: 'GZW • Tarot' });
+      if (count === 1) {
+        const draw = draws[0];
+        summary.addFields(
+          { name: positions[0], value: `**${draw.name}** — ${draw.reversed ? 'Ngược chiều' : 'Thuận chiều'}` },
+          { name: 'Thông điệp', value: draw.meaning }
+        ).setThumbnail(draw.imageUrl);
+        return interaction.reply({ embeds: [summary], flags: 64 });
+      }
+      const embeds = draws.map((draw, index) => new EmbedBuilder().setColor(core.brandColor)
+        .setTitle(`${positions[index]} · ${draw.name}`)
+        .setDescription(`**${draw.reversed ? 'Ngược chiều' : 'Thuận chiều'}**\n${draw.meaning}`)
+        .setImage(draw.imageUrl));
+      return interaction.reply({ embeds: [summary, ...embeds], flags: 64 });
+    }
+    if (interaction.isButton() && interaction.customId === 'confession:open') {
+      const { ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder } = require('discord.js');
+      const modal = new ModalBuilder().setCustomId(`confession:submit:${interaction.guildId}`).setTitle('Gửi Confession ẩn danh');
+      modal.addComponents(new ActionRowBuilder().addComponents(
+        new TextInputBuilder().setCustomId('noi-dung').setLabel('Nội dung confession').setStyle(TextInputStyle.Paragraph)
+          .setRequired(true).setMinLength(5).setMaxLength(1500).setPlaceholder('Viết điều bạn muốn chia sẻ...')
+      ));
+      return interaction.showModal(modal);
+    }
     if (interaction.isModalSubmit() && interaction.customId.startsWith('confession:')) {
       return require('../commands/community/social').handleModalSubmit(interaction);
     }

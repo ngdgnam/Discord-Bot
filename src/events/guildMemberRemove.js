@@ -1,5 +1,6 @@
 const { EmbedBuilder } = require('discord.js');
 const db = require('../database/db');
+const config = require('../config/config');
 
 module.exports = {
   name: 'guildMemberRemove',

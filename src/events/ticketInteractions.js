@@ -6,6 +6,7 @@ const mg = require('../config/management');
 const mgdb = require('../database/management');
 const perm = require('../services/perm');
 const { logToStaff } = require('../services/modTools');
+const { installInteractionStyle } = require('../services/interactionStyle');
 
 const staffRoleIds = (guild) => guild.roles.cache
   .filter((r) => mg.staffRoles[r.name] && (mg.staffRoles[r.name].caps.includes('support') || mg.staffRoles[r.name].caps.includes('mod')))
@@ -15,6 +16,7 @@ const isStaff = (member) => perm.has(member, 'support') || perm.has(member, 'mod
 module.exports = {
   name: 'interactionCreate',
   async execute(interaction) {
+    installInteractionStyle(interaction);
     try {
       /* --- Bước 1: bấm "Tạo ticket" -> chọn loại --- */
       if (interaction.isButton() && interaction.customId === 'ticket_open') {

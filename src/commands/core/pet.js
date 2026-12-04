@@ -62,7 +62,96 @@ function codexEmbed(guildId, userId, showOnlySins) {
   return embed;
 }
 
+async function handlePetButton(interaction) {
+  const action = interaction.customId.split(':')[1];
+  const guildId = interaction.guildId;
+  const userId = interaction.user.id;
+
+  if (action === 'start') {
+    const { ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder } = require('discord.js');
+    const modal = new ModalBuilder().setCustomId('pet:start:modal').setTitle('Nhận linh thú Zodiac');
+    modal.addComponents(
+      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('ngay').setLabel('Ngày sinh').setStyle(TextInputStyle.Short).setRequired(true).setMinLength(1).setMaxLength(2).setPlaceholder('1 - 31')),
+      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('thang').setLabel('Tháng sinh').setStyle(TextInputStyle.Short).setRequired(true).setMinLength(1).setMaxLength(2).setPlaceholder('1 - 12')),
+      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('ten').setLabel('Tên pet').setStyle(TextInputStyle.Short).setRequired(true).setMinLength(1).setMaxLength(30))
+    );
+    return interaction.showModal(modal);
+  }
+
+  if (action === 'status') {
+    const pet = getPet(guildId, userId);
+    if (!pet) return interaction.reply({ content: 'Bạn chưa có pet. Bấm **Nhận pet** để bắt đầu.', flags: MessageFlags.Ephemeral });
+    return interaction.reply(petResponse(pet));
+  }
+
+  if (action === 'collection') {
+    const collection = listCollection(guildId, userId);
+    if (!collection.length) return interaction.reply({ content: 'Bộ sưu tập trống. Bấm **Nhận pet** để bắt đầu.', flags: MessageFlags.Ephemeral });
+    const lines = collection.slice(0, 25).map((ownedPet) => {
+      const species = petById.get(ownedPet.species);
+      const sign = zodiacById.get(ownedPet.species)?.sign || species?.emoji || '🐾';
+      return `${ownedPet.isActive ? '⭐' : '　'} \`#${ownedPet.petId}\` ${sign} **${ownedPet.name}** — ${species?.name || ownedPet.species}, cấp ${ownedPet.level}`;
+    });
+    const embed = new EmbedBuilder().setColor(gzw.brandColor).setTitle(`🐾 Bộ sưu tập (${collection.length})`).setDescription(lines.join('\n')).setFooter({ text: 'Dùng /pet active id:<mã pet> để đổi pet.' });
+    return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
+  }
+
+  if (action === 'feed' || action === 'play') {
+    const pet = getPet(guildId, userId);
+    if (!pet) return interaction.reply({ content: 'Bạn chưa có pet. Bấm **Nhận pet** để bắt đầu.', flags: MessageFlags.Ephemeral });
+    const now = Date.now();
+    if (action === 'feed') {
+      const remaining = cooldownRemaining(pet.lastFedAt, FEED_COOLDOWN_MS, now);
+      if (remaining > 0) return interaction.reply({ content: cooldownMessage('cho ăn', remaining), flags: MessageFlags.Ephemeral });
+      db.prepare(`UPDATE pet_collection SET hunger = MIN(100, hunger + 35), happiness = MIN(100, happiness + 5), lastFedAt = ? WHERE petId = ? AND guildId = ? AND userId = ?`).run(now, pet.petId, guildId, userId);
+      return interaction.reply({ content: `🍎 **${getPet(guildId, userId).name}** đã no hơn và vui hơn!`, ...petResponse(getPet(guildId, userId)) });
+    }
+    const remaining = cooldownRemaining(pet.lastPlayedAt, PLAY_COOLDOWN_MS, now);
+    if (remaining > 0) return interaction.reply({ content: cooldownMessage('chơi', remaining), flags: MessageFlags.Ephemeral });
+    const spent = eco.spendCoins(guildId, userId, 20, 'pet_play', `Chơi cùng pet ${pet.name}`);
+    if (!spent.ok) return interaction.reply({ content: 'Chơi cùng pet cần 20 tiền ảo.', flags: MessageFlags.Ephemeral });
+    let xp = pet.xp + 25;
+    let level = pet.level;
+    while (xp >= level * 100) { xp -= level * 100; level += 1; }
+    db.prepare(`UPDATE pet_collection SET level = ?, xp = ?, happiness = MIN(100, happiness + 15), hunger = MAX(0, hunger - 10), lastPlayedAt = ? WHERE petId = ? AND guildId = ? AND userId = ?`).run(level, xp, now, pet.petId, guildId, userId);
+    return interaction.reply({ content: `🎾 Chơi cùng **${pet.name}** (+25 XP, -20 tiền ảo).`, ...petResponse(getPet(guildId, userId)) });
+  }
+
+  if (action === 'sins') return interaction.reply({ embeds: [codexEmbed(guildId, userId, true)], flags: MessageFlags.Ephemeral });
+  if (action === 'codex') return interaction.reply({ embeds: [codexEmbed(guildId, userId, false)], flags: MessageFlags.Ephemeral });
+
+  const pet = getPet(guildId, userId);
+  if (!pet) return interaction.reply({ content: 'Bạn chưa có pet. Bấm **Nhận pet** để bắt đầu.', flags: MessageFlags.Ephemeral });
+  if (action === 'fuse') {
+    if (!zodiacById.has(pet.species) || !pet.sinSpecies) return interaction.reply({ content: 'Fusion cần linh thú hoàng đạo và linh thú Đại Tội đã kết nối.', flags: MessageFlags.Ephemeral });
+    if (pet.level < 5) return interaction.reply({ content: 'Fusion mở khóa ở cấp 5.', flags: MessageFlags.Ephemeral });
+    db.prepare('UPDATE pet_collection SET fused = 1 WHERE petId = ? AND guildId = ? AND userId = ?').run(pet.petId, guildId, userId);
+    return interaction.reply({ content: '✨ Đã mở hình thái Fusion.', ...petResponse(getPet(guildId, userId)) });
+  }
+  if (action === 'unfuse') {
+    db.prepare('UPDATE pet_collection SET fused = 0 WHERE petId = ? AND guildId = ? AND userId = ?').run(pet.petId, guildId, userId);
+    return interaction.reply({ content: 'Pet trở về hình thái cơ bản.', ...petResponse(getPet(guildId, userId)) });
+  }
+  return interaction.reply({ content: 'Nút Pet không hợp lệ.', flags: MessageFlags.Ephemeral });
+}
+
+async function handlePetModal(interaction) {
+  if (interaction.customId !== 'pet:start:modal') return false;
+  const guildId = interaction.guildId;
+  const userId = interaction.user.id;
+  if (getPetProfile(guildId, userId)) return interaction.reply({ content: 'Bạn đã bắt đầu hành trình pet rồi.', flags: MessageFlags.Ephemeral });
+  const day = Number.parseInt(interaction.fields.getTextInputValue('ngay'), 10);
+  const month = Number.parseInt(interaction.fields.getTextInputValue('thang'), 10);
+  const name = interaction.fields.getTextInputValue('ten').trim();
+  const result = startPet(guildId, userId, day, month, name);
+  if (!result.ok) return interaction.reply({ content: 'Ngày/tháng sinh không hợp lệ.', flags: MessageFlags.Ephemeral });
+  const zodiac = zodiacById.get(result.profile.zodiacSpecies);
+  return interaction.reply({ content: `${zodiac.sign} Chào mừng **${name}**, linh thú ${zodiac.name}!`, ...petResponse(result.pet) });
+}
+
 module.exports = {
+  handlePetButton,
+  handlePetModal,
   group: 'GZW CORE',
   cooldown: 3,
   data: new SlashCommandBuilder()
