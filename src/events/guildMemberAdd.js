@@ -18,7 +18,7 @@ module.exports = {
     const channel = settings?.welcomeChannelId && member.guild.channels.cache.get(settings.welcomeChannelId);
     if (!channel?.isTextBased()) return;
 
-    channel.send(createWelcomePayload(member, settings.welcomeMessage)).catch((error) => {
+    channel.send(createWelcomePayload(member, settings)).catch((error) => {
       console.warn(`⚠️ Không gửi được welcome trong guild ${member.guild.id}: ${error.message}`);
     });
   }

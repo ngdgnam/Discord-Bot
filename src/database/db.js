@@ -308,6 +308,7 @@ db.exec(`
   );
 `);
 
+
 const noituStatsCols = db.prepare('PRAGMA table_info(noitu_stats)').all().map((column) => column.name);
 if (!noituStatsCols.includes('currentStreak')) {
   db.exec('ALTER TABLE noitu_stats ADD COLUMN currentStreak INTEGER NOT NULL DEFAULT 0');
@@ -329,8 +330,8 @@ if (!guildSettingsCols.includes('boostChannelId')) {
 db.exec(`
   CREATE TABLE IF NOT EXISTS social_settings (
     guildId TEXT PRIMARY KEY,
-    confessionChannelId TEXT NOT NULL,
-    tinderChannelId TEXT NOT NULL,
+    confessionChannelId TEXT,
+    tinderChannelId TEXT,
     feedbackChannelId TEXT,
     updatedAt INTEGER NOT NULL
   );
@@ -352,6 +353,29 @@ db.exec(`
     createdAt INTEGER NOT NULL,
     PRIMARY KEY (guildId, messageId, reporterId)
   );
+  CREATE TABLE IF NOT EXISTS pet_settings (
+    guildId TEXT PRIMARY KEY,
+    channelId TEXT NOT NULL,
+    panelMessageId TEXT,
+    updatedAt INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS sticky_panels (
+    guildId TEXT NOT NULL,
+    channelId TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    panelMessageId TEXT,
+    updatedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, channelId, kind)
+  );
+
+  CREATE TABLE IF NOT EXISTS tarot_settings (
+    guildId TEXT PRIMARY KEY,
+    channelId TEXT NOT NULL,
+    panelMessageId TEXT,
+    updatedAt INTEGER NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS confession_cooldowns (
     guildId TEXT NOT NULL,
     userId TEXT NOT NULL,
@@ -362,7 +386,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS dating_profiles (
     guildId TEXT NOT NULL,
     userId TEXT NOT NULL,
-    age INTEGER NOT NULL CHECK (age >= 18),
+    age INTEGER NOT NULL CHECK (age >= 1 AND age <= 120),
     bio TEXT NOT NULL,
     lookingFor TEXT NOT NULL CHECK (lookingFor IN ('friendship', 'dating', 'both')),
     enabled INTEGER NOT NULL DEFAULT 1,
@@ -410,6 +434,56 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_dating_swipes_target ON dating_swipes (guildId, toUserId, action);
 
 `);
+
+const datingProfilesSchema = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'dating_profiles'").get()?.sql || '';
+if (/age\s+(?:INTEGER\s+)?NOT\s+NULL\s+CHECK\s*\(\s*age\s*>=\s*18/i.test(datingProfilesSchema)) {
+  db.exec(`
+    ALTER TABLE dating_profiles RENAME TO dating_profiles_legacy;
+    CREATE TABLE dating_profiles (
+      guildId TEXT NOT NULL,
+      userId TEXT NOT NULL,
+      age INTEGER NOT NULL CHECK (age >= 1 AND age <= 120),
+      bio TEXT NOT NULL,
+      lookingFor TEXT NOT NULL CHECK (lookingFor IN ('friendship', 'dating', 'both')),
+      enabled INTEGER NOT NULL DEFAULT 1,
+      consentedAt INTEGER NOT NULL,
+      updatedAt INTEGER NOT NULL,
+      PRIMARY KEY (guildId, userId)
+    );
+    INSERT INTO dating_profiles (guildId, userId, age, bio, lookingFor, enabled, consentedAt, updatedAt)
+      SELECT guildId, userId, CASE WHEN age < 1 THEN 1 WHEN age > 120 THEN 120 ELSE age END,
+        bio, lookingFor, enabled, consentedAt, updatedAt
+      FROM dating_profiles_legacy;
+    DROP TABLE dating_profiles_legacy;
+  `);
+}
+
+const socialSettingsCols = db.prepare('PRAGMA table_info(social_settings)').all();
+const confessionColumn = socialSettingsCols.find((column) => column.name === 'confessionChannelId');
+const tinderColumn = socialSettingsCols.find((column) => column.name === 'tinderChannelId');
+if (confessionColumn?.notnull === 1 || tinderColumn?.notnull === 1) {
+  db.exec(`
+    ALTER TABLE social_settings RENAME TO social_settings_legacy;
+    CREATE TABLE social_settings (
+      guildId TEXT PRIMARY KEY,
+      confessionChannelId TEXT,
+      tinderChannelId TEXT,
+      feedbackChannelId TEXT,
+      updatedAt INTEGER NOT NULL
+    );
+    INSERT INTO social_settings (guildId, confessionChannelId, tinderChannelId, feedbackChannelId, updatedAt)
+      SELECT guildId, confessionChannelId, tinderChannelId, feedbackChannelId, updatedAt
+      FROM social_settings_legacy;
+    DROP TABLE social_settings_legacy;
+  `);
+}
+const migratedSocialSettingsCols = db.prepare('PRAGMA table_info(social_settings)').all();
+if (!migratedSocialSettingsCols.some((column) => column.name === 'tinderPanelMessageId')) {
+  db.exec('ALTER TABLE social_settings ADD COLUMN tinderPanelMessageId TEXT');
+}
+if (!db.prepare('PRAGMA table_info(social_settings)').all().some((column) => column.name === 'confessionPanelMessageId')) {
+  db.exec('ALTER TABLE social_settings ADD COLUMN confessionPanelMessageId TEXT');
+}
 
 for (const table of ['donation_transactions', 'donation_orders', 'donation_settings', 'payment_events', 'payment_orders']) {
   db.exec(`DROP TABLE IF EXISTS ${table}`);

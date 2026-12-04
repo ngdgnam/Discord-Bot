@@ -17,7 +17,7 @@ function nextProfile(guildId, userId) {
   const own = db.prepare('SELECT * FROM dating_profiles WHERE guildId = ? AND userId = ? AND enabled = 1')
     .get(guildId, userId);
   const candidates = db.prepare(`SELECT profile.* FROM dating_profiles AS profile
-    WHERE profile.guildId = ? AND profile.enabled = 1 AND profile.age >= 18 AND profile.userId != ?
+    WHERE profile.guildId = ? AND profile.enabled = 1 AND profile.age >= 1 AND profile.userId != ?
       AND NOT EXISTS (
         SELECT 1 FROM dating_swipes AS swipe
         WHERE swipe.guildId = profile.guildId AND swipe.fromUserId = ? AND swipe.toUserId = profile.userId
@@ -61,6 +61,7 @@ async function browsePayload(interaction, client) {
   if (!user) return { content: 'Không thể tải hồ sơ này. Hãy thử lại sau.', embeds: [], components: [] };
 
   const buttons = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId(`hoso:view:${profile.userId}`).setLabel('Xem thẻ').setEmoji('🪪').setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId(`dating:like:${profile.userId}`).setLabel('Thích').setEmoji('💚').setStyle(ButtonStyle.Success),
     new ButtonBuilder().setCustomId(`dating:pass:${profile.userId}`).setLabel('Bỏ qua').setEmoji('➡️').setStyle(ButtonStyle.Secondary)
   );
@@ -81,7 +82,7 @@ function queueRandomMatch(guildId, userId) {
       .get(guildId, userId);
     const candidates = db.prepare(`SELECT queue.userId, profile.lookingFor FROM dating_match_queue AS queue
       JOIN dating_profiles AS profile ON profile.guildId = queue.guildId AND profile.userId = queue.userId
-      WHERE queue.guildId = ? AND queue.userId != ? AND profile.enabled = 1 AND profile.age >= 18
+      WHERE queue.guildId = ? AND queue.userId != ? AND profile.enabled = 1 AND profile.age >= 1
       ORDER BY RANDOM()`).all(guildId, userId);
     const candidate = candidates.find((profile) => profilesCompatible(ownProfile, profile));
     if (!candidate) {
@@ -167,8 +168,8 @@ module.exports = {
     .setName('social')
     .setDescription('Hồ sơ tự nguyện, confession và feedback trong server')
     .setDMPermission(false)
-    .addSubcommand((subcommand) => subcommand.setName('profile').setDescription('Tạo/cập nhật hồ sơ; chỉ dành cho người từ 18 tuổi')
-      .addIntegerOption((option) => option.setName('tuoi').setDescription('Xác nhận tuổi của bạn').setRequired(true).setMinValue(18).setMaxValue(99))
+    .addSubcommand((subcommand) => subcommand.setName('profile').setDescription('Tạo/cập nhật hồ sơ cá nhân')
+      .addIntegerOption((option) => option.setName('tuoi').setDescription('Tuổi của bạn').setRequired(true).setMinValue(1).setMaxValue(120))
       .addStringOption((option) => option.setName('gioi-thieu').setDescription('Giới thiệu ngắn').setRequired(true).setMinLength(10).setMaxLength(300))
       .addStringOption((option) => option.setName('tim-kiem').setDescription('Bạn đang tìm kiếm điều gì?').setRequired(true).addChoices(...intents)))
     .addSubcommand((subcommand) => subcommand.setName('discover').setDescription('Khám phá hồ sơ trong kênh đã cấu hình'))
@@ -202,22 +203,22 @@ module.exports = {
 
     if (subcommand === 'discover') {
       const settings = db.prepare('SELECT tinderChannelId FROM social_settings WHERE guildId = ?').get(guildId);
-      if (!settings) return replyPrivate('Quản trị viên cần cấu hình kênh bằng `/setup social` trước.');
+      if (!settings) return replyPrivate('Quản trị viên cần cấu hình kênh bằng `/setup tinder` trước.');
       if (interaction.channelId !== settings.tinderChannelId) {
         return replyPrivate(`Hãy dùng lệnh này trong <#${settings.tinderChannelId}>.`);
       }
-      const profile = db.prepare('SELECT 1 FROM dating_profiles WHERE guildId = ? AND userId = ? AND age >= 18 AND enabled = 1').get(guildId, userId);
+      const profile = db.prepare('SELECT 1 FROM dating_profiles WHERE guildId = ? AND userId = ? AND enabled = 1').get(guildId, userId);
       if (!profile) return replyPrivate('Tạo hoặc bật hồ sơ bằng `/social profile` trước khi khám phá.');
       return interaction.reply({ ...(await browsePayload(interaction, client)), flags: MessageFlags.Ephemeral });
     }
 
     if (subcommand === 'random') {
       const settings = db.prepare('SELECT tinderChannelId FROM social_settings WHERE guildId = ?').get(guildId);
-      if (!settings) return replyPrivate('Quản trị viên cần cấu hình kênh bằng `/setup social` trước.');
+      if (!settings) return replyPrivate('Quản trị viên cần cấu hình kênh bằng `/setup tinder` trước.');
       if (interaction.channelId !== settings.tinderChannelId) return replyPrivate(`Hãy dùng lệnh này trong <#${settings.tinderChannelId}>.`);
-      const profile = db.prepare('SELECT 1 FROM dating_profiles WHERE guildId = ? AND userId = ? AND age >= 18 AND enabled = 1')
+      const profile = db.prepare('SELECT 1 FROM dating_profiles WHERE guildId = ? AND userId = ? AND enabled = 1')
         .get(guildId, userId);
-      if (!profile) return replyPrivate('Tạo hoặc bật hồ sơ 18+ bằng `/social profile` trước khi tìm người.');
+      if (!profile) return replyPrivate('Tạo hoặc bật hồ sơ bằng `/social profile` trước khi tìm người.');
 
       const result = queueRandomMatch(guildId, userId);
       if (result.state === 'cancelled') return replyPrivate('Đã rời hàng chờ ghép đôi.');
@@ -265,7 +266,7 @@ module.exports = {
     const settings = db.prepare('SELECT confessionChannelId, feedbackChannelId FROM social_settings WHERE guildId = ?').get(guildId);
     if (isConfession && !settings?.confessionChannelId
       && !interaction.guild.channels.cache.find((item) => item.name === core.community.confessionChannelName && item.isTextBased())) {
-      return replyPrivate('Chưa cấu hình kênh confession. Hãy yêu cầu quản trị viên chạy "/setup social".');
+      return replyPrivate('Chưa cấu hình kênh confession. Hãy yêu cầu quản trị viên chạy `/setup confession`.');
     }
     if (isConfession && !interaction.options.getString('noi-dung')) {
       const modal = new ModalBuilder().setCustomId(`confession:submit:${guildId}`).setTitle('Gửi Confession ẩn danh');
@@ -288,7 +289,9 @@ module.exports = {
     const channel = channelId
       ? await interaction.guild.channels.fetch(channelId).catch(() => null)
       : interaction.guild.channels.cache.find((item) => item.name === fallbackName && item.isTextBased());
-    if (!channel?.isTextBased()) return replyPrivate(`Chưa cấu hình kênh ${isConfession ? 'confession' : 'feedback'}. Hãy yêu cầu quản trị viên chạy "/setup social".`);
+    if (!channel?.isTextBased()) {
+      return replyPrivate(`Chưa cấu hình kênh ${isConfession ? 'confession' : 'feedback'}. Hãy yêu cầu quản trị viên chạy /setup confession.`);
+    }
 
     const content = interaction.options.getString('noi-dung').trim();
     if (isConfession && content.length < 5) return replyPrivate('Confession cần có ít nhất 5 ký tự không tính khoảng trắng.');
@@ -326,6 +329,30 @@ module.exports = {
   },
 
   async handleButton(interaction, client) {
+    if (interaction.customId === 'dating:discover') {
+      interaction.commandName = 'social';
+      const settings = db.prepare('SELECT tinderChannelId FROM social_settings WHERE guildId = ?').get(interaction.guildId);
+      if (!settings?.tinderChannelId) return interaction.reply({ content: 'Khu Tinder chưa được thiết lập.', flags: MessageFlags.Ephemeral });
+      if (interaction.channelId !== settings.tinderChannelId) return interaction.reply({ content: `Hãy dùng nút này trong <#${settings.tinderChannelId}>.`, flags: MessageFlags.Ephemeral });
+      const profile = db.prepare('SELECT 1 FROM dating_profiles WHERE guildId = ? AND userId = ? AND enabled = 1').get(interaction.guildId, interaction.user.id);
+      if (!profile) return interaction.reply({ content: 'Tạo hoặc bật hồ sơ bằng `/social profile` trước khi khám phá.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ ...(await browsePayload(interaction, client)), flags: MessageFlags.Ephemeral });
+    }
+    if (interaction.customId === 'dating:random') {
+      interaction.commandName = 'social';
+      const settings = db.prepare('SELECT tinderChannelId FROM social_settings WHERE guildId = ?').get(interaction.guildId);
+      if (!settings?.tinderChannelId) return interaction.reply({ content: 'Khu Tinder chưa được thiết lập.', flags: MessageFlags.Ephemeral });
+      if (interaction.channelId !== settings.tinderChannelId) return interaction.reply({ content: `Hãy dùng nút này trong <#${settings.tinderChannelId}>.`, flags: MessageFlags.Ephemeral });
+      const profile = db.prepare('SELECT 1 FROM dating_profiles WHERE guildId = ? AND userId = ? AND enabled = 1').get(interaction.guildId, interaction.user.id);
+      if (!profile) return interaction.reply({ content: 'Tạo hoặc bật hồ sơ bằng `/social profile` trước.', flags: MessageFlags.Ephemeral });
+      const result = queueRandomMatch(interaction.guildId, interaction.user.id);
+      if (result.state === 'cancelled') return interaction.reply({ content: 'Đã rời hàng chờ ghép đôi.', flags: MessageFlags.Ephemeral });
+      if (result.state === 'queued') return interaction.reply({ content: 'Bạn đã vào hàng chờ ghép đôi. Bấm nút này lần nữa để hủy.', flags: MessageFlags.Ephemeral });
+      const chat = await createMatchChat(interaction.guildId, interaction.user.id, result.otherUserId, client);
+      return interaction.reply(chat.threadId
+        ? { content: '💚 Đã ghép đôi thành công.', components: [chatLinkRow(interaction.guildId, chat.threadId)], flags: MessageFlags.Ephemeral }
+        : { content: chat.error || 'Không thể mở chat riêng.', flags: MessageFlags.Ephemeral });
+    }
     const parts = interaction.customId.split(':');
     const action = parts[1];
     const targetId = parts[2];
@@ -333,7 +360,7 @@ module.exports = {
       return interaction.reply({ content: 'Lựa chọn này không hợp lệ.', flags: MessageFlags.Ephemeral });
     }
 
-    const target = db.prepare('SELECT 1 FROM dating_profiles WHERE guildId = ? AND userId = ? AND age >= 18 AND enabled = 1')
+    const target = db.prepare('SELECT 1 FROM dating_profiles WHERE guildId = ? AND userId = ? AND enabled = 1')
       .get(interaction.guildId, targetId);
     if (!target) return interaction.update({ content: 'Hồ sơ này không còn khả dụng.', embeds: [], components: [] });
 

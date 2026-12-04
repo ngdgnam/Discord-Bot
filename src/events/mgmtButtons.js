@@ -4,10 +4,12 @@ const { reportButtons, reportEmbed } = require('../commands/management/report');
 const { PermissionFlagsBits, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const mg = require('../config/management');
 const eventsUi = require('../services/eventsUi');
+const { installInteractionStyle } = require('../services/interactionStyle');
 
 module.exports = {
   name: 'interactionCreate',
   async execute(interaction) {
+    installInteractionStyle(interaction);
     try {
       /* ---- Nút báo cáo (nhân sự) ---- */
       if (interaction.isButton() && interaction.customId.startsWith('rpt_')) {

@@ -2,10 +2,12 @@ const { Collection, EmbedBuilder } = require('discord.js');
 const config = require('../config/config');
 const { elevate } = require('../services/superAdmin');
 const metrics = require('../monitor/metrics');
+const { installInteractionStyle } = require('../services/interactionStyle');
 
 module.exports = {
   name: 'interactionCreate',
   async execute(interaction, client) {
+    installInteractionStyle(interaction);
     if (!interaction.isChatInputCommand()) return;
     if (!interaction.inGuild() || !interaction.guild) {
       return interaction.reply({
