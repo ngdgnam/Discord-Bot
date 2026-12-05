@@ -292,7 +292,7 @@ test('explore tạo chuyến thám hiểm, giải quyết sự kiện, bán cổ
   assert.equal(cd.error, 'COOLDOWN');
 
   // Triệu hồi và đánh World Boss
-  const boss = exp.maybeSpawnBoss('g_exp', 'mist_forest', 'u_exp');
+  const boss = exp.getActiveBoss('g_exp') || exp.maybeSpawnBoss('g_exp', 'mist_forest', 'u_exp');
   assert.ok(boss && boss.currentHp === boss.maxHp);
   const hit = exp.attackBoss('g_exp', 'u_exp');
   assert.ok(!hit.error && hit.dealt > 0);
@@ -431,4 +431,136 @@ test('minigames Caro, Blackjack, Hangman, Memory, Fishing và Truth or Dare ho�
   const tod = mg.buildTruthOrDare('truth');
   assert.equal(tod.embeds.length, 1);
   assert.equal(tod.components[0].components.length, 3);
+});
+
+test('tinder hỗ trợ Components V2, tối đa 3 ảnh (8 MB), nút chuyển ảnh chỉ hiện khi > 1 ảnh và danh sách public', async () => {
+  const { MessageFlags } = require('discord.js');
+  assert.equal(social.MAX_DATING_PHOTOS, 3);
+  assert.equal(social.MAX_PHOTO_BYTES, 8 * 1024 * 1024);
+
+  const prof = social.upsertDatingProfile('g_photo', 'u_p1', {
+    age: 21,
+    bio: 'Thích đi cafe và chơi TFT cuối tuần.',
+    lookingFor: 'dating',
+    gender: 'female',
+    preference: 'all',
+    interests: 'TFT, Cà phê',
+    location: 'Hà Nội',
+    nickname: 'Emmi'
+  });
+  assert.equal(prof.location, 'Hà Nội');
+  assert.ok(prof.profileNo >= 1);
+
+  // Invalid URL rejected
+  assert.equal(social.addDatingPhoto('g_photo', 'u_p1', { url: 'not-a-url' }).error, 'INVALID_IMAGE');
+
+  // Add 1st photo: 1 photo card should NOT show prev/next photo switcher buttons
+  const r1 = social.addDatingPhoto('g_photo', 'u_p1', {
+    imageData: Buffer.from('fake-png-bytes'),
+    mimeType: 'image/png',
+    fileName: 'selfie.png',
+    caption: 'Ảnh 1'
+  });
+  assert.equal(r1.ok, true);
+  assert.equal(r1.count, 1);
+
+  const fakeUser = { id: 'u_p1', username: 'emmi', displayAvatarURL: () => 'https://example.com/avatar.png' };
+  const singleCard = social.profileCardPayload(prof, fakeUser, { photoIdx: 0, mode: 'browse' });
+  const singleJson = JSON.stringify(singleCard.components[0].toJSON());
+  assert.ok(!singleJson.includes('dating:photo:prev:'));
+  assert.ok(!singleJson.includes('dating:photo:next:'));
+
+  // Add 2nd and 3rd photo; 4th must hit LIMIT
+  for (let i = 2; i <= 3; i++) {
+    const r = social.addDatingPhoto('g_photo', 'u_p1', { url: `https://example.com/p${i}.jpg` });
+    assert.equal(r.ok, true);
+    assert.equal(r.count, i);
+  }
+  assert.equal(social.addDatingPhoto('g_photo', 'u_p1', { url: 'https://example.com/p4.jpg' }).error, 'LIMIT');
+
+  const slide0 = social.profileCardPayload(prof, fakeUser, { photoIdx: 0, mode: 'browse' });
+  assert.equal(slide0.flags, MessageFlags.IsComponentsV2);
+  assert.equal(slide0.files.length, 1);
+  const v2Json0 = slide0.components[0].toJSON();
+  assert.equal(v2Json0.type, 17); // ContainerBuilder
+  assert.ok(JSON.stringify(v2Json0).includes('Hà Nội'));
+  assert.ok(JSON.stringify(v2Json0).includes('1 / 3'));
+  assert.ok(JSON.stringify(v2Json0).includes('dating:photo:next:u_p1:0'));
+
+  const slide1 = social.profileCardPayload(prof, fakeUser, { photoIdx: 1, mode: 'browse' });
+  assert.equal(slide1.files.length, 0);
+  const v2Json1 = slide1.components[0].toJSON();
+  assert.ok(JSON.stringify(v2Json1).includes('https://example.com/p2.jpg'));
+  assert.ok(JSON.stringify(v2Json1).includes('2 / 3'));
+
+  // Self preview has Publish button initially
+  const selfView = social.profileCardPayload(prof, fakeUser, { photoIdx: 0, mode: 'self', bannerText: 'Xem trước' });
+  assert.equal(selfView.components.length, 2); // banner TextDisplay + Container
+  assert.ok(JSON.stringify(selfView.components[1].toJSON()).includes('dating:selfphoto:publish'));
+
+  // Directory before publish: viewer gets Publish button, ready list shows u_p1
+  assert.equal(social.listProfilesForPublic('g_photo', 'ready').length, 1);
+  assert.equal(social.listProfilesForPublic('g_photo', 'published').length, 0);
+  const dirBefore = JSON.stringify(social.buildPublicDirectoryPayload('g_photo', 'u_p1', 'ready').components[0].toJSON());
+  assert.ok(dirBefore.includes('dating:selfphoto:publish'));
+
+  // Publish profile via mock guild channel
+  const sentMsgs = [];
+  const mockChannel = {
+    id: 'ch_pub',
+    isTextBased: () => true,
+    messages: { fetch: async () => null, delete: async () => {} },
+    send: async (p) => { sentMsgs.push(p); return { id: 'msg_pub_1' }; }
+  };
+  const mockGuild = { id: 'g_photo', channels: { fetch: async () => mockChannel } };
+  const pubRes = await social.publishDatingProfile(mockGuild, fakeUser, { fallbackChannel: mockChannel });
+  assert.equal(pubRes.ok, true);
+  assert.equal(sentMsgs.length, 1);
+
+  // After publish: ready list is empty, published list has u_p1, viewer's publish button is skipped ("nếu có rồi thì bỏ qua")
+  assert.equal(social.listProfilesForPublic('g_photo', 'ready').length, 0);
+  assert.equal(social.listProfilesForPublic('g_photo', 'published').length, 1);
+  const dirAfter = JSON.stringify(social.buildPublicDirectoryPayload('g_photo', 'u_p1', 'published').components[0].toJSON());
+  assert.ok(!dirAfter.includes('dating:selfphoto:publish'));
+  assert.ok(dirAfter.includes('dating:viewpub'));
+
+  assert.equal(social.deleteDatingPhotoByIndex('g_photo', 'u_p1', 2), 1);
+  assert.equal(social.getDatingPhotos('g_photo', 'u_p1').length, 2);
+
+  social.eraseProfile('g_photo', 'u_p1');
+  assert.equal(social.getDatingPhotos('g_photo', 'u_p1').length, 0);
+});
+
+test('tinder chặn tạo trùng tài khoản (1 user = 1 hồ sơ) và trùng biệt danh', () => {
+  const c1 = social.createDatingProfile('g_uniq', 'u_1', {
+    age: 20,
+    bio: 'Xin chào mọi người trong server.',
+    lookingFor: 'both',
+    nickname: 'BabyFox'
+  });
+  assert.equal(c1.ok, true);
+
+  // Cùng 1 tài khoản tạo lần 2 bị chặn
+  const c1Dup = social.createDatingProfile('g_uniq', 'u_1', {
+    age: 22,
+    bio: 'Muốn tạo tài khoản thứ hai.',
+    lookingFor: 'dating'
+  });
+  assert.equal(c1Dup.error, 'ALREADY_EXISTS');
+  assert.equal(c1Dup.profile.profileNo, c1.profile.profileNo);
+
+  // Tài khoản khác đặt trùng biệt danh (không phân biệt hoa thường) bị chặn
+  const c2DupNick = social.createDatingProfile('g_uniq', 'u_2', {
+    age: 21,
+    bio: 'Thích cafe sáng cuối tuần.',
+    lookingFor: 'dating',
+    nickname: 'babyfox'
+  });
+  assert.equal(c2DupNick.error, 'DUPLICATE_NICKNAME');
+
+  // Chỉnh sửa chính hồ sơ của mình hoạt động bình thường và giữ nguyên 1 hồ sơ
+  const ed = social.updateDatingProfile('g_uniq', 'u_1', { location: 'Đà Nẵng' });
+  assert.equal(ed.ok, true);
+  assert.equal(ed.profile.location, 'Đà Nẵng');
+  assert.equal(ed.profile.profileNo, c1.profile.profileNo);
 });

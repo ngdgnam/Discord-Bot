@@ -387,6 +387,20 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_dating_profiles_enabled ON dating_profiles (guildId, enabled, updatedAt);
   CREATE INDEX IF NOT EXISTS idx_dating_swipes_target ON dating_swipes (guildId, toUserId, action);
 
+  CREATE TABLE IF NOT EXISTS dating_photos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    url TEXT,
+    mimeType TEXT,
+    fileName TEXT,
+    imageData BLOB,
+    caption TEXT NOT NULL DEFAULT '',
+    sortOrder INTEGER NOT NULL DEFAULT 0,
+    createdAt INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_dating_photos_user ON dating_photos (guildId, userId, sortOrder, id);
+
   CREATE TABLE IF NOT EXISTS confessions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     guildId TEXT NOT NULL,
@@ -417,6 +431,12 @@ if (!datingProfileCols.includes('gender')) db.exec("ALTER TABLE dating_profiles 
 if (!datingProfileCols.includes('preference')) db.exec("ALTER TABLE dating_profiles ADD COLUMN preference TEXT NOT NULL DEFAULT 'all'");
 if (!datingProfileCols.includes('interests')) db.exec("ALTER TABLE dating_profiles ADD COLUMN interests TEXT NOT NULL DEFAULT ''");
 if (!datingProfileCols.includes('nickname')) db.exec('ALTER TABLE dating_profiles ADD COLUMN nickname TEXT');
+if (!datingProfileCols.includes('location')) db.exec("ALTER TABLE dating_profiles ADD COLUMN location TEXT NOT NULL DEFAULT ''");
+if (!datingProfileCols.includes('isPublished')) db.exec('ALTER TABLE dating_profiles ADD COLUMN isPublished INTEGER NOT NULL DEFAULT 0');
+if (!datingProfileCols.includes('publishedMessageId')) db.exec('ALTER TABLE dating_profiles ADD COLUMN publishedMessageId TEXT');
+if (!datingProfileCols.includes('publishedChannelId')) db.exec('ALTER TABLE dating_profiles ADD COLUMN publishedChannelId TEXT');
+if (!datingProfileCols.includes('publishedAt')) db.exec('ALTER TABLE dating_profiles ADD COLUMN publishedAt INTEGER');
+if (!datingProfileCols.includes('profileNo')) db.exec('ALTER TABLE dating_profiles ADD COLUMN profileNo INTEGER');
 
 const datingSwipeCols = db.prepare('PRAGMA table_info(dating_swipes)').all().map((c) => c.name);
 if (!datingSwipeCols.includes('isSuper')) db.exec('ALTER TABLE dating_swipes ADD COLUMN isSuper INTEGER NOT NULL DEFAULT 0');

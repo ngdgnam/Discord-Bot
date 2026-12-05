@@ -16,6 +16,15 @@ const DEADLINE_MS = 2200;   // defer trước mốc 3s của Discord, chừa ~0.
 const MIN_DELAY_MS = 150;
 
 const EPHEMERAL = MessageFlags.Ephemeral;
+const COMPONENTS_V2 = MessageFlags.IsComponentsV2 || 32768;
+
+function hasComponentsV2(options) {
+  if (!options || typeof options !== 'object') return false;
+  const flags = options.flags;
+  if (typeof flags === 'number' || typeof flags === 'bigint') return (BigInt(flags) & BigInt(COMPONENTS_V2)) !== 0n;
+  if (Array.isArray(flags)) return flags.includes(COMPONENTS_V2) || flags.includes('IsComponentsV2');
+  return false;
+}
 
 function isEphemeral(options) {
   if (!options || typeof options !== 'object') return false;
@@ -30,6 +39,7 @@ function isEphemeral(options) {
 function stripReplyOnly(options) {
   if (!options || typeof options !== 'object') return options;
   const { ephemeral, fetchReply, withResponse, flags, ...rest } = options;
+  if (hasComponentsV2(options)) return { ...rest, flags: COMPONENTS_V2 };
   return rest;
 }
 
@@ -74,7 +84,9 @@ function armAutoDefer(interaction, { log = () => {} } = {}) {
     if (isEphemeral(opts)) {
       // Tin "đang suy nghĩ" là công khai: xoá nó rồi gửi nội dung dạng ẩn để không lộ thông tin riêng.
       await interaction.deleteReply().catch(() => {});
-      return interaction.followUp({ ...stripReplyOnly(opts), flags: EPHEMERAL });
+      const clean = stripReplyOnly(opts);
+      const nextFlags = hasComponentsV2(opts) ? (EPHEMERAL | COMPONENTS_V2) : EPHEMERAL;
+      return interaction.followUp({ ...clean, flags: nextFlags });
     }
     return interaction.editReply(stripReplyOnly(opts));
   };

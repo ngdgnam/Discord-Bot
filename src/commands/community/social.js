@@ -1,6 +1,6 @@
 'use strict';
 
-const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, MessageFlags, TextDisplayBuilder, ContainerBuilder } = require('discord.js');
 const db = require('../../database/db');
 const core = require('../../config/core');
 const social = require('../../services/social');
@@ -34,12 +34,15 @@ module.exports = {
     const replyPrivate = (content) => interaction.reply({ content, flags: MessageFlags.Ephemeral });
 
     if (subcommand === 'profile') {
-      social.upsertDatingProfile(guildId, userId, {
+      const created = social.createDatingProfile(guildId, userId, {
         age: interaction.options.getInteger('tuoi'),
         bio: interaction.options.getString('gioi-thieu'),
         lookingFor: interaction.options.getString('tim-kiem')
       });
-      return replyPrivate('✅ Hồ sơ đã bật riêng trong server này. Bạn cũng có thể dùng `/tinder profile` để thêm giới tính, sở thích và xem trước thẻ hồ sơ!');
+      if (created.error === 'ALREADY_EXISTS') {
+        return replyPrivate(`⚠️ Tài khoản Discord của bạn đã có **1 hồ sơ Tinder (#${created.profile.profileNo || 1})** rồi! Dùng \`/tinder edit\` để chỉnh sửa hoặc \`/tinder erase\` để xoá tạo lại.`);
+      }
+      return replyPrivate('✅ Hồ sơ đã bật riêng trong server này. Bạn cũng có thể dùng `/tinder photos` để thêm ảnh & công khai hồ sơ!');
     }
 
     if (subcommand === 'discover') {
@@ -50,7 +53,8 @@ module.exports = {
       }
       const profile = db.prepare('SELECT 1 FROM dating_profiles WHERE guildId = ? AND userId = ? AND age >= 18 AND enabled = 1').get(guildId, userId);
       if (!profile) return replyPrivate('Tạo hoặc bật hồ sơ bằng `/tinder profile` trước khi khám phá.');
-      return interaction.reply({ ...(await social.browsePayload(interaction, client)), flags: MessageFlags.Ephemeral });
+      const payload = await social.browsePayload(interaction, client);
+      return interaction.reply({ ...payload, flags: MessageFlags.Ephemeral | payload.flags });
     }
 
     if (subcommand === 'random') {
@@ -129,7 +133,22 @@ module.exports = {
       if (!profile) {
         return interaction.reply({ content: 'Hãy tạo hoặc bật hồ sơ bằng `/tinder profile` trước khi lướt nhé!', flags: MessageFlags.Ephemeral });
       }
-      return interaction.reply({ ...(await social.browsePayload(interaction, client)), flags: MessageFlags.Ephemeral });
+      const payload = await social.browsePayload(interaction, client);
+      return interaction.reply({ ...payload, flags: MessageFlags.Ephemeral | payload.flags });
+    }
+
+    if (action === 'public_btn') {
+      const payload = social.buildPublicDirectoryPayload(interaction.guildId, interaction.user.id, 'published');
+      return interaction.reply({ ...payload, flags: MessageFlags.Ephemeral | payload.flags });
+    }
+
+    if (action === 'viewpub' && interaction.isStringSelectMenu()) {
+      const targetId = interaction.values?.[0];
+      if (!targetId || !/^\d{17,20}$/.test(targetId)) {
+        return interaction.reply({ content: '❌ Hồ sơ không hợp lệ.', flags: MessageFlags.Ephemeral });
+      }
+      const payload = await social.photoSlidePayload(interaction, client, targetId, 0, 'public');
+      return interaction.reply({ ...payload, flags: MessageFlags.Ephemeral | payload.flags });
     }
 
     if (action === 'likes_btn') {
@@ -144,6 +163,160 @@ module.exports = {
       });
     }
 
+    if (action === 'photo' || action === 'pubphoto') {
+      const dir = parts[2];
+      const targetId = parts[3];
+      const currentIdx = Number(parts[4] || 0);
+      if (!['prev', 'next'].includes(dir) || !/^\d{17,20}$/.test(targetId)) {
+        return interaction.reply({ content: 'Thao tác ảnh không hợp lệ.', flags: MessageFlags.Ephemeral });
+      }
+      const nextIdx = dir === 'prev' ? currentIdx - 1 : currentIdx + 1;
+      const slideMode = action === 'pubphoto' ? 'public' : 'browse';
+      const payload = await social.photoSlidePayload(interaction, client, targetId, nextIdx, slideMode);
+      return interaction.update(payload);
+    }
+
+    if (action === 'publike' || action === 'pubsuper' || action === 'pubpoke') {
+      const targetId = parts[2];
+      if (!/^\d{17,20}$/.test(targetId)) {
+        return interaction.reply({ content: 'Hồ sơ không hợp lệ.', flags: MessageFlags.Ephemeral });
+      }
+      if (targetId === interaction.user.id) {
+        return interaction.reply({ content: '❌ Bạn không thể tự tương tác với hồ sơ của chính mình!', flags: MessageFlags.Ephemeral });
+      }
+      const target = db.prepare('SELECT 1 FROM dating_profiles WHERE guildId = ? AND userId = ? AND age >= 18 AND enabled = 1')
+        .get(interaction.guildId, targetId);
+      if (!target) {
+        return interaction.reply({ content: '💔 Hồ sơ này hiện không còn khả dụng.', flags: MessageFlags.Ephemeral });
+      }
+
+      if (action === 'pubpoke') {
+        const [uA, uB] = [interaction.user.id, targetId].sort();
+        const isMatched = db.prepare('SELECT 1 FROM dating_matches WHERE guildId = ? AND userA = ? AND userB = ?').get(interaction.guildId, uA, uB);
+        if (isMatched) {
+          const chat = await social.createMatchChat(interaction.guildId, interaction.user.id, targetId, client);
+          if (chat.threadId) {
+            return interaction.reply({
+              content: '💚 Hai bạn đã match nhau rồi! Mở phòng chat riêng ngay:',
+              components: [social.chatLinkRow(interaction.guildId, chat.threadId)],
+              flags: MessageFlags.Ephemeral
+            });
+          }
+        }
+        const owner = await client.users.fetch(targetId).catch(() => null);
+        await owner?.send({
+          content: `💌 **${interaction.user.username}** trong **${interaction.guild.name}** vừa bấm **Làm quen** trên thẻ Tinder công khai của bạn! Hãy mở \`/tinder discover\` hoặc \`/tinder public\` để kết nối nhé.`
+        }).catch(() => {});
+        return interaction.reply({ content: '💌 Đã gửi lời chào làm quen tới chủ hồ sơ!', flags: MessageFlags.Ephemeral });
+      }
+
+      const isSuper = action === 'pubsuper' ? 1 : 0;
+      const existing = db.prepare('SELECT action, isSuper FROM dating_swipes WHERE guildId = ? AND fromUserId = ? AND toUserId = ?')
+        .get(interaction.guildId, interaction.user.id, targetId);
+      if (existing?.action === 'like' && (!isSuper || existing.isSuper === 1)) {
+        return interaction.reply({ content: '💚 Bạn đã thả thích hồ sơ này rồi!', flags: MessageFlags.Ephemeral });
+      }
+
+      const result = db.transaction(() => {
+        db.prepare(`
+          INSERT INTO dating_swipes (guildId, fromUserId, toUserId, action, isSuper, createdAt)
+          VALUES (?, ?, ?, 'like', ?, ?)
+          ON CONFLICT (guildId, fromUserId, toUserId) DO UPDATE SET
+            action = 'like',
+            isSuper = MAX(dating_swipes.isSuper, excluded.isSuper),
+            createdAt = excluded.createdAt
+        `).run(interaction.guildId, interaction.user.id, targetId, isSuper, Date.now());
+
+        const mutual = db.prepare("SELECT 1 FROM dating_swipes WHERE guildId = ? AND fromUserId = ? AND toUserId = ? AND action = 'like'")
+          .get(interaction.guildId, targetId, interaction.user.id);
+        if (!mutual) return { matched: false, sentSuper: isSuper === 1 };
+
+        const [userA, userB] = [interaction.user.id, targetId].sort();
+        const matched = db.prepare('INSERT OR IGNORE INTO dating_matches (guildId, userA, userB, createdAt) VALUES (?, ?, ?, ?)')
+          .run(interaction.guildId, userA, userB, Date.now()).changes > 0;
+        return { matched, sentSuper: false };
+      })();
+
+      if (result.matched) {
+        const other = await client.users.fetch(targetId).catch(() => null);
+        await interaction.user.send(`💚 Hai bạn đã match thành công: <@${targetId}>. Dùng \`/tinder match-chat\` để mở chat riêng!`).catch(() => {});
+        await other?.send(`💚 Hai bạn đã match thành công: <@${interaction.user.id}>. Dùng \`/tinder match-chat\` để mở chat riêng!`).catch(() => {});
+      } else if (result.sentSuper) {
+        const other = await client.users.fetch(targetId).catch(() => null);
+        await other?.send(`⭐ **${interaction.user.username}** trong **${interaction.guild.name}** vừa **Super Like** thẻ Tinder công khai của bạn!`).catch(() => {});
+      }
+
+      const refreshed = await social.photoSlidePayload(interaction, client, targetId, 0, 'public');
+      await interaction.update(refreshed);
+      const feedback = result.matched
+        ? '💚 **MATCH THÀNH CÔNG!** Dùng `/tinder match-chat` để trò chuyện riêng!'
+        : isSuper
+          ? '⭐ Đã gửi **Super Like** cho hồ sơ này!'
+          : '💚 Đã thả thích hồ sơ này!';
+      return interaction.followUp({ content: feedback, flags: MessageFlags.Ephemeral });
+    }
+
+    if (action === 'selfphoto') {
+      const subAction = parts[2];
+      let profile = db.prepare('SELECT * FROM dating_profiles WHERE guildId = ? AND userId = ?')
+        .get(interaction.guildId, interaction.user.id);
+      if (!profile) {
+        return interaction.update({
+          components: [new TextDisplayBuilder().setContent('Bạn chưa có hồ sơ Tinder.')],
+          files: [],
+          flags: MessageFlags.IsComponentsV2
+        });
+      }
+      if (subAction === 'publish') {
+        const pub = await social.publishDatingProfile(interaction.guild, interaction.user, { fallbackChannel: interaction.channel });
+        if (pub.error === 'BUSY') {
+          return interaction.reply({ content: '⏳ Đang xử lý công khai hồ sơ của bạn, vui lòng đợi vài giây!', flags: MessageFlags.Ephemeral });
+        }
+        if (pub.error === 'NO_CHANNEL') {
+          return interaction.reply({ content: '❌ Quản trị viên cần cấu hình kênh bằng `/setup social` trước.', flags: MessageFlags.Ephemeral });
+        }
+        if (pub.error === 'NO_PROFILE') {
+          return interaction.reply({ content: '❌ Hãy tạo/bật hồ sơ 18+ bằng `/tinder profile` trước.', flags: MessageFlags.Ephemeral });
+        }
+        profile = db.prepare('SELECT * FROM dating_profiles WHERE guildId = ? AND userId = ?').get(interaction.guildId, interaction.user.id);
+        const banner = pub.updated
+          ? `🔄 Đã cập nhật bài công khai tại <#${pub.channelId}> ([Xem bài](https://discord.com/channels/${interaction.guildId}/${pub.channelId}/${pub.messageId}))!`
+          : `📢 Đã công khai hồ sơ lên <#${pub.channelId}> ([Xem bài](https://discord.com/channels/${interaction.guildId}/${pub.channelId}/${pub.messageId}))!`;
+        const preview = social.profileCardPayload(profile, interaction.user, { photoIdx: 0, mode: 'self', bannerText: banner });
+        return interaction.update(preview);
+      }
+      if (subAction === 'unpublish') {
+        await social.unpublishDatingProfile(interaction.guild, interaction.guildId, interaction.user.id);
+        profile = db.prepare('SELECT * FROM dating_profiles WHERE guildId = ? AND userId = ?').get(interaction.guildId, interaction.user.id);
+        const preview = social.profileCardPayload(profile, interaction.user, {
+          photoIdx: 0,
+          mode: 'self',
+          bannerText: '🙈 Đã gỡ bài công khai khỏi kênh Tinder.'
+        });
+        return interaction.update(preview);
+      }
+      if (subAction === 'del') {
+        const photoId = Number(parts[3]);
+        social.deleteDatingPhotoById(interaction.guildId, interaction.user.id, photoId);
+        const count = social.getDatingPhotos(interaction.guildId, interaction.user.id).length;
+        if (profile.isPublished) {
+          await social.publishDatingProfile(interaction.guild, interaction.user, { fallbackChannel: interaction.channel }).catch(() => {});
+        }
+        const banner = count
+          ? `🗑️ Đã xoá ảnh! Còn **${count}/${social.MAX_DATING_PHOTOS}** ảnh trong album.`
+          : `🗑️ Đã xoá ảnh cuối cùng. Dùng \`/tinder add-photo\` để thêm ảnh mới nhé!`;
+        const preview = social.profileCardPayload(profile, interaction.user, { photoIdx: 0, mode: 'self', bannerText: banner });
+        return interaction.update(preview);
+      }
+      if (subAction === 'prev' || subAction === 'next') {
+        const curIdx = Number(parts[3] || 0);
+        const nextIdx = subAction === 'prev' ? curIdx - 1 : curIdx + 1;
+        const preview = social.profileCardPayload(profile, interaction.user, { photoIdx: nextIdx, mode: 'self' });
+        return interaction.update(preview);
+      }
+      return interaction.reply({ content: 'Thao tác không hợp lệ.', flags: MessageFlags.Ephemeral });
+    }
+
     const targetId = parts[2];
     if (!['like', 'superlike', 'pass'].includes(action) || !/^\d{17,20}$/.test(targetId) || targetId === interaction.user.id) {
       return interaction.reply({ content: 'Lựa chọn này không hợp lệ.', flags: MessageFlags.Ephemeral });
@@ -151,7 +324,13 @@ module.exports = {
 
     const target = db.prepare('SELECT 1 FROM dating_profiles WHERE guildId = ? AND userId = ? AND age >= 18 AND enabled = 1')
       .get(interaction.guildId, targetId);
-    if (!target) return interaction.update({ content: 'Hồ sơ này không còn khả dụng.', embeds: [], components: [] });
+    if (!target) {
+      return interaction.update({
+        components: [new ContainerBuilder().setAccentColor(0xec4899).addTextDisplayComponents(new TextDisplayBuilder().setContent('💔 Hồ sơ này không còn khả dụng.'))],
+        files: [],
+        flags: MessageFlags.IsComponentsV2
+      });
+    }
 
     const swipeAction = action === 'pass' ? 'pass' : 'like';
     const isSuper = action === 'superlike' ? 1 : 0;
@@ -181,10 +360,14 @@ module.exports = {
       await other?.send(`⭐ Có người trong **${interaction.guild.name}** vừa **Super Like** hồ sơ Tinder của bạn! Vào lướt \`/tinder discover\` ngay nhé.`).catch(() => {});
     }
 
-    const payload = await social.browsePayload(interaction, client);
-    if (result.matched) payload.content = `💚 **MATCH THÀNH CÔNG!** Dùng \`/tinder match-chat\` để trò chuyện riêng. ${payload.content || ''}`;
-    else if (action === 'superlike') payload.content = `⭐ Đã gửi **Super Like**! ${payload.content || ''}`;
-    else if (action === 'like') payload.content = `💚 Đã gửi lượt thích. ${payload.content || ''}`;
+    const banner = result.matched
+      ? '💚 **MATCH THÀNH CÔNG!** Dùng `/tinder match-chat` để trò chuyện riêng.'
+      : action === 'superlike'
+        ? '⭐ Đã gửi **Super Like**!'
+        : action === 'like'
+          ? '💚 Đã gửi lượt thích.'
+          : null;
+    const payload = await social.browsePayload(interaction, client, banner);
     return interaction.update(payload);
   }
 };

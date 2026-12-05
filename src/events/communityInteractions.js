@@ -6,7 +6,7 @@ const gw = require('../services/giveaways');
 module.exports = {
   name: 'interactionCreate',
   async execute(interaction, client) {
-    if (!interaction.isButton() || !interaction.guild) return;
+    if ((!interaction.isButton() && !interaction.isStringSelectMenu()) || !interaction.guild) return;
     const id = interaction.customId;
 
     if (id.startsWith('dating:')) {

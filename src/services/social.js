@@ -1,7 +1,10 @@
 'use strict';
 
 const {
-  EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType
+  EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, AttachmentBuilder,
+  ContainerBuilder, SectionBuilder, TextDisplayBuilder, ThumbnailBuilder,
+  MediaGalleryBuilder, MediaGalleryItemBuilder, SeparatorBuilder, SeparatorSpacingSize,
+  StringSelectMenuBuilder, MessageFlags
 } = require('discord.js');
 const db = require('../database/db');
 const core = require('../config/core');
@@ -177,7 +180,139 @@ function getConfessionStats(guildId) {
 
 /* ================= Tinder / Ghép đôi 18+ ================= */
 
-function upsertDatingProfile(guildId, userId, { age, bio, lookingFor, gender = 'other', preference = 'all', interests = '', nickname = null }) {
+const MAX_DATING_PHOTOS = 3;
+const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
+
+function isValidImageUrl(raw) {
+  try {
+    const cleaned = String(raw || '').trim();
+    if (!cleaned || cleaned.length > 500) return false;
+    const u = new URL(cleaned);
+    return u.protocol === 'https:' || u.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function getDatingPhotos(guildId, userId) {
+  return db.prepare(
+    'SELECT id, guildId, userId, url, mimeType, fileName, imageData, caption, sortOrder, createdAt FROM dating_photos WHERE guildId = ? AND userId = ? ORDER BY sortOrder ASC, id ASC LIMIT 3'
+  ).all(guildId, userId);
+}
+
+function addDatingPhoto(guildId, userId, { url = null, imageData = null, mimeType = null, fileName = null, caption = '' } = {}) {
+  const existing = getDatingPhotos(guildId, userId);
+  if (existing.length >= MAX_DATING_PHOTOS) {
+    return { error: 'LIMIT', max: MAX_DATING_PHOTOS };
+  }
+  if (!imageData && !isValidImageUrl(url)) {
+    return { error: 'INVALID_IMAGE' };
+  }
+  const cleanCaption = String(caption || '').trim().slice(0, 100);
+  const nextOrder = existing.length ? Math.max(...existing.map((p) => p.sortOrder || 0)) + 1 : 0;
+  const info = db.prepare(`
+    INSERT INTO dating_photos (guildId, userId, url, mimeType, fileName, imageData, caption, sortOrder, createdAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    guildId,
+    userId,
+    imageData ? null : String(url).trim(),
+    mimeType || null,
+    fileName ? String(fileName).slice(0, 80) : null,
+    imageData || null,
+    cleanCaption,
+    nextOrder,
+    Date.now()
+  );
+  const photos = getDatingPhotos(guildId, userId);
+  return { ok: true, id: info.lastInsertRowid, count: photos.length, photos };
+}
+
+function deleteDatingPhotoById(guildId, userId, photoId) {
+  return db.prepare('DELETE FROM dating_photos WHERE guildId = ? AND userId = ? AND id = ?')
+    .run(guildId, userId, photoId).changes;
+}
+
+function deleteDatingPhotoByIndex(guildId, userId, indexOneBased) {
+  const photos = getDatingPhotos(guildId, userId);
+  const idx = Number(indexOneBased) - 1;
+  if (!Number.isInteger(idx) || idx < 0 || idx >= photos.length) return 0;
+  return deleteDatingPhotoById(guildId, userId, photos[idx].id);
+}
+
+async function ingestAttachmentPhoto(att) {
+  if (!att || !att.url || !String(att.contentType || '').startsWith('image/')) {
+    return { error: 'NOT_IMAGE' };
+  }
+  if (Number(att.size) > MAX_PHOTO_BYTES) {
+    return { error: 'TOO_LARGE' };
+  }
+  const res = await fetch(att.url, { signal: AbortSignal.timeout(10_000) });
+  if (!res.ok) return { error: 'FETCH_FAILED' };
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (!buf.length || buf.length > MAX_PHOTO_BYTES) {
+    return { error: 'TOO_LARGE' };
+  }
+  const mime = String(att.contentType || 'image/png').split(';')[0].trim();
+  const extMap = { 'image/jpeg': '.jpg', 'image/jpg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif' };
+  const ext = extMap[mime] || '.png';
+  return {
+    mimeType: mime,
+    fileName: `photo${ext}`,
+    imageData: buf
+  };
+}
+
+function getDatingProfile(guildId, userId) {
+  return db.prepare('SELECT * FROM dating_profiles WHERE guildId = ? AND userId = ?').get(guildId, userId) || null;
+}
+
+function isNicknameTaken(guildId, nickname, excludeUserId = null) {
+  const clean = String(nickname || '').trim();
+  if (!clean) return false;
+  const row = db.prepare(`
+    SELECT userId FROM dating_profiles
+    WHERE guildId = ? AND nickname IS NOT NULL AND LOWER(TRIM(nickname)) = LOWER(?) AND (? IS NULL OR userId != ?)
+    LIMIT 1
+  `).get(guildId, clean, excludeUserId, excludeUserId);
+  return Boolean(row);
+}
+
+function createDatingProfile(guildId, userId, fields) {
+  const existing = getDatingProfile(guildId, userId);
+  if (existing) {
+    return { error: 'ALREADY_EXISTS', profile: existing };
+  }
+  if (fields.nickname && isNicknameTaken(guildId, fields.nickname, userId)) {
+    return { error: 'DUPLICATE_NICKNAME' };
+  }
+  const profile = upsertDatingProfile(guildId, userId, fields);
+  return { ok: true, profile };
+}
+
+function updateDatingProfile(guildId, userId, patch) {
+  const existing = getDatingProfile(guildId, userId);
+  if (!existing) {
+    return { error: 'NOT_FOUND' };
+  }
+  if (patch.nickname && isNicknameTaken(guildId, patch.nickname, userId)) {
+    return { error: 'DUPLICATE_NICKNAME' };
+  }
+  const merged = {
+    age: patch.age ?? existing.age,
+    bio: patch.bio !== undefined && patch.bio !== null ? patch.bio : existing.bio,
+    lookingFor: patch.lookingFor || existing.lookingFor,
+    gender: patch.gender || existing.gender,
+    preference: patch.preference || existing.preference,
+    interests: patch.interests !== undefined && patch.interests !== null ? patch.interests : existing.interests,
+    nickname: patch.nickname !== undefined && patch.nickname !== null ? patch.nickname : existing.nickname,
+    location: patch.location !== undefined && patch.location !== null ? patch.location : existing.location
+  };
+  const profile = upsertDatingProfile(guildId, userId, merged);
+  return { ok: true, profile };
+}
+
+function upsertDatingProfile(guildId, userId, { age, bio, lookingFor, gender = 'other', preference = 'all', interests = '', nickname = null, location = '' }) {
   const now = Date.now();
   const cleanInterests = String(interests || '')
     .split(/[,;|]+/)
@@ -186,10 +321,14 @@ function upsertDatingProfile(guildId, userId, { age, bio, lookingFor, gender = '
     .slice(0, 8)
     .join(', ');
   const cleanNick = nickname ? String(nickname).trim().slice(0, 40) : null;
+  const cleanLocation = String(location || '').trim().slice(0, 40);
+  const existing = db.prepare('SELECT profileNo FROM dating_profiles WHERE guildId = ? AND userId = ?').get(guildId, userId);
+  const nextNo = existing?.profileNo
+    || ((db.prepare('SELECT COALESCE(MAX(profileNo), 0) AS m FROM dating_profiles WHERE guildId = ?').get(guildId)?.m || 0) + 1);
 
   db.prepare(`
-    INSERT INTO dating_profiles (guildId, userId, age, bio, lookingFor, gender, preference, interests, nickname, enabled, consentedAt, updatedAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+    INSERT INTO dating_profiles (guildId, userId, age, bio, lookingFor, gender, preference, interests, nickname, location, profileNo, enabled, consentedAt, updatedAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
     ON CONFLICT(guildId, userId) DO UPDATE SET
       age = excluded.age,
       bio = excluded.bio,
@@ -198,10 +337,12 @@ function upsertDatingProfile(guildId, userId, { age, bio, lookingFor, gender = '
       preference = excluded.preference,
       interests = excluded.interests,
       nickname = excluded.nickname,
+      location = COALESCE(NULLIF(excluded.location, ''), dating_profiles.location),
+      profileNo = COALESCE(dating_profiles.profileNo, excluded.profileNo),
       enabled = 1,
       consentedAt = excluded.consentedAt,
       updatedAt = excluded.updatedAt
-  `).run(guildId, userId, age, bio.trim(), lookingFor, gender, preference, cleanInterests, cleanNick, now, now);
+  `).run(guildId, userId, age, bio.trim(), lookingFor, gender, preference, cleanInterests, cleanNick, cleanLocation, nextNo, now, now);
 
   return db.prepare('SELECT * FROM dating_profiles WHERE guildId = ? AND userId = ?').get(guildId, userId);
 }
@@ -256,56 +397,355 @@ function likesReceivedCount(guildId, userId) {
   return db.prepare("SELECT COUNT(*) AS n FROM dating_swipes WHERE guildId = ? AND toUserId = ? AND action = 'like'").get(guildId, userId).n;
 }
 
-function profileEmbed(profile, user, { viewerProfile = null } = {}) {
+function superLikesReceivedCount(guildId, userId) {
+  return db.prepare("SELECT COUNT(*) AS n FROM dating_swipes WHERE guildId = ? AND toUserId = ? AND action = 'like' AND isSuper = 1").get(guildId, userId).n;
+}
+
+function profileCardPayload(profile, user, { viewerProfile = null, photoIdx = 0, mode = 'browse', bannerText = null } = {}) {
+  const displayName = profile.nickname || user.globalName || user.username || 'Thành viên';
+  const likes = likesReceivedCount(profile.guildId, profile.userId);
+  const supers = superLikesReceivedCount(profile.guildId, profile.userId);
+  const compat = viewerProfile ? computeCompatibility(viewerProfile, profile) : null;
+  const photos = getDatingPhotos(profile.guildId, profile.userId);
+  const totalPhotos = photos.length;
+  const safeIdx = totalPhotos ? ((photoIdx % totalPhotos) + totalPhotos) % totalPhotos : 0;
+  const activePhoto = totalPhotos ? photos[safeIdx] : null;
+  const avatarUrl = (typeof user.displayAvatarURL === 'function' && user.displayAvatarURL({ size: 256 }))
+    || 'https://cdn.discordapp.com/embed/avatars/0.png';
+
+  const headerLines = [
+    `## 🎀 PROFILE #${profile.profileNo || 1} 🎀`,
+    `### 💘 ${displayName} (${profile.age}t)`,
+    profile.location ? `🤍 *Khu vực: ${profile.location}*` : null,
+    `🤍 *Giới tính: ${genderLabels[profile.gender] || 'Khác'} · Tìm: ${intentLabels[profile.lookingFor] || 'Cả hai'}*`,
+    profile.interests
+      ? `🤍 *Game / Sở thích: ${profile.interests.split(',').map((s) => s.trim()).join(', ')}*`
+      : null,
+    `🤍 *Giới thiệu: ${profile.bio}*`
+  ].filter(Boolean);
+
+  const container = new ContainerBuilder()
+    .setAccentColor(0xec4899)
+    .addSectionComponents(
+      new SectionBuilder()
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(headerLines.join('\n')))
+        .setThumbnailAccessory(new ThumbnailBuilder().setURL(avatarUrl).setDescription(displayName))
+    );
+
+  const files = [];
+  if (activePhoto) {
+    let mediaUrl = activePhoto.url;
+    if (activePhoto.imageData && Buffer.isBuffer(activePhoto.imageData)) {
+      const extMatch = String(activePhoto.fileName || '').match(/\.(jpg|jpeg|png|webp|gif)$/i);
+      const ext = extMatch ? extMatch[0].toLowerCase() : '.png';
+      const attachName = `tinder_${activePhoto.id}${ext}`;
+      files.push(new AttachmentBuilder(activePhoto.imageData, { name: attachName }));
+      mediaUrl = `attachment://${attachName}`;
+    }
+
+    if (mediaUrl) {
+      container.addSeparatorComponents(new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small));
+      container.addMediaGalleryComponents(
+        new MediaGalleryBuilder().addItems(
+          new MediaGalleryItemBuilder().setURL(mediaUrl).setDescription(activePhoto.caption || displayName)
+        )
+      );
+      if (activePhoto.caption) {
+        container.addTextDisplayComponents(new TextDisplayBuilder().setContent(`📸 *${activePhoto.caption}*`));
+      }
+
+      if (totalPhotos > 1) {
+        container.addSeparatorComponents(new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small));
+        const scope = mode === 'self' ? 'selfphoto' : mode === 'public' ? 'pubphoto' : 'photo';
+        const prevId = mode === 'self' ? `dating:${scope}:prev:${safeIdx}` : `dating:${scope}:prev:${profile.userId}:${safeIdx}`;
+        const nextId = mode === 'self' ? `dating:${scope}:next:${safeIdx}` : `dating:${scope}:next:${profile.userId}:${safeIdx}`;
+        const countId = mode === 'self' ? 'dating:selfphoto:count' : `dating:${scope}:count:${profile.userId}`;
+
+        container.addActionRowComponents(
+          new ActionRowBuilder().addComponents(
+            new ButtonBuilder().setCustomId(prevId).setEmoji('⬅️').setStyle(ButtonStyle.Secondary),
+            new ButtonBuilder().setCustomId(countId).setLabel(`${safeIdx + 1} / ${totalPhotos}`).setStyle(ButtonStyle.Secondary).setDisabled(true),
+            new ButtonBuilder().setCustomId(nextId).setEmoji('➡️').setStyle(ButtonStyle.Secondary)
+          )
+        );
+      }
+    }
+  }
+
+  container.addSeparatorComponents(new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small));
+
+  const statsParts = [
+    `**💖 ${likes}** lượt thích`,
+    supers ? `**⭐ ${supers}** Super Like` : null,
+    compat !== null ? `**💞 ${compat}%** hợp gu` : null,
+    totalPhotos ? `**📸 ${safeIdx + 1}/${totalPhotos}** ảnh` : '*Chưa thêm ảnh (`/tinder add-photo`)*',
+    mode === 'self' ? (profile.isPublished ? '🌐 *Đang công khai*' : '🔒 *Chưa công khai*') : null
+  ].filter(Boolean);
+  container.addTextDisplayComponents(new TextDisplayBuilder().setContent(statsParts.join(' · ')));
+
+  if (mode === 'browse') {
+    container.addActionRowComponents(
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`dating:like:${profile.userId}`).setLabel('Thích').setEmoji('💚').setStyle(ButtonStyle.Success),
+        new ButtonBuilder().setCustomId(`dating:superlike:${profile.userId}`).setLabel('Super Like').setEmoji('⭐').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId(`dating:pass:${profile.userId}`).setLabel('Bỏ qua').setEmoji('➡️').setStyle(ButtonStyle.Secondary)
+      )
+    );
+  } else if (mode === 'public') {
+    container.addActionRowComponents(
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`dating:publike:${profile.userId}`).setLabel('Thích').setEmoji('💚').setStyle(ButtonStyle.Success),
+        new ButtonBuilder().setCustomId(`dating:pubsuper:${profile.userId}`).setLabel('Super Like').setEmoji('⭐').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId(`dating:pubpoke:${profile.userId}`).setLabel('Làm quen').setEmoji('💌').setStyle(ButtonStyle.Secondary)
+      )
+    );
+  } else if (mode === 'self') {
+    const ctrlRow = new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId('dating:selfphoto:publish')
+        .setLabel(profile.isPublished ? 'Cập nhật bài công khai' : 'Công khai hồ sơ')
+        .setEmoji(profile.isPublished ? '🔄' : '📢')
+        .setStyle(ButtonStyle.Success)
+    );
+    if (profile.isPublished) {
+      ctrlRow.addComponents(
+        new ButtonBuilder()
+          .setCustomId('dating:selfphoto:unpublish')
+          .setLabel('Gỡ công khai')
+          .setEmoji('🙈')
+          .setStyle(ButtonStyle.Secondary)
+      );
+    }
+    if (activePhoto) {
+      ctrlRow.addComponents(
+        new ButtonBuilder()
+          .setCustomId(`dating:selfphoto:del:${activePhoto.id}`)
+          .setLabel(`Xoá ảnh ${safeIdx + 1}`)
+          .setEmoji('🗑️')
+          .setStyle(ButtonStyle.Danger)
+      );
+    }
+    container.addActionRowComponents(ctrlRow);
+  }
+
+  const components = [];
+  if (bannerText) components.push(new TextDisplayBuilder().setContent(bannerText));
+  components.push(container);
+  return { components, files, flags: MessageFlags.IsComponentsV2 };
+}
+
+function profileEmbed(profile, user, opts = {}) {
   const displayName = profile.nickname || user.globalName || user.username;
   const likes = likesReceivedCount(profile.guildId, profile.userId);
-  const compat = viewerProfile ? computeCompatibility(viewerProfile, profile) : null;
-
+  const compat = opts.viewerProfile ? computeCompatibility(opts.viewerProfile, profile) : null;
   const embed = new EmbedBuilder()
     .setColor(0xec4899)
-    .setTitle(`💘 ${displayName}, ${profile.age}`)
+    .setTitle(`🎀 PROFILE #${profile.profileNo || 1} • ${displayName} (${profile.age}t)`)
     .setDescription(profile.bio)
     .addFields(
       { name: 'Giới tính', value: genderLabels[profile.gender] || 'Khác', inline: true },
       { name: 'Đang tìm', value: intentLabels[profile.lookingFor] || 'Cả hai', inline: true },
       { name: 'Lượt thích', value: `💖 ${likes}`, inline: true }
     );
-
-  if (compat !== null) {
-    embed.addFields({ name: '💞 Độ hợp gu', value: `**${compat}%**`, inline: true });
-  }
-  if (profile.interests) {
-    embed.addFields({
-      name: '✨ Sở thích',
-      value: profile.interests.split(',').map((s) => `\`${s.trim()}\``).join(' · '),
-      inline: false
-    });
-  }
+  if (compat !== null) embed.addFields({ name: '💞 Độ hợp gu', value: `**${compat}%**`, inline: true });
   if (user.displayAvatarURL) embed.setThumbnail(user.displayAvatarURL({ size: 256 }));
-  embed.setFooter({ text: 'Hồ sơ tự nguyện 18+ • Tuổi chỉ là tự xác nhận' });
   return embed;
 }
 
-async function browsePayload(interaction, client) {
+async function browsePayload(interaction, client, bannerText = null) {
   const viewer = db.prepare('SELECT * FROM dating_profiles WHERE guildId = ? AND userId = ?').get(interaction.guildId, interaction.user.id);
   const profile = nextProfile(interaction.guildId, interaction.user.id);
   if (!profile) {
-    return {
-      content: 'Chưa có hồ sơ mới phù hợp để xem. Dùng `/tinder reset-passes` nếu bạn muốn xem lại các hồ sơ đã bỏ qua!',
-      embeds: [],
-      components: []
-    };
+    const emptyBox = new ContainerBuilder()
+      .setAccentColor(0xec4899)
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(
+          `${bannerText ? `${bannerText}\n\n` : ''}💔 **Chưa có hồ sơ mới phù hợp để xem.**\nDùng \`/tinder reset-passes\` để lướt lại các hồ sơ đã bỏ qua hoặc \`/tinder public\` để xem các hồ sơ đang công khai!`
+        )
+      );
+    return { components: [emptyBox], files: [], flags: MessageFlags.IsComponentsV2 };
   }
 
   const user = await client.users.fetch(profile.userId).catch(() => null);
-  if (!user) return { content: 'Không thể tải hồ sơ này. Hãy thử lại sau.', embeds: [], components: [] };
+  if (!user) {
+    return {
+      components: [new TextDisplayBuilder().setContent('⚠️ Không thể tải hồ sơ này. Hãy thử lại sau.')],
+      files: [],
+      flags: MessageFlags.IsComponentsV2
+    };
+  }
 
-  const buttons = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId(`dating:like:${profile.userId}`).setLabel('Thích').setEmoji('💚').setStyle(ButtonStyle.Success),
-    new ButtonBuilder().setCustomId(`dating:superlike:${profile.userId}`).setLabel('Super Like').setEmoji('⭐').setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId(`dating:pass:${profile.userId}`).setLabel('Bỏ qua').setEmoji('➡️').setStyle(ButtonStyle.Secondary)
-  );
-  return { embeds: [profileEmbed(profile, user, { viewerProfile: viewer })], components: [buttons] };
+  return profileCardPayload(profile, user, { viewerProfile: viewer, photoIdx: 0, mode: 'browse', bannerText });
+}
+
+async function photoSlidePayload(interaction, client, targetUserId, photoIdx, mode = 'browse') {
+  const viewer = db.prepare('SELECT * FROM dating_profiles WHERE guildId = ? AND userId = ?').get(interaction.guildId, interaction.user.id);
+  const profile = db.prepare('SELECT * FROM dating_profiles WHERE guildId = ? AND userId = ? AND enabled = 1 AND age >= 18')
+    .get(interaction.guildId, targetUserId);
+  if (!profile) {
+    return {
+      components: [new TextDisplayBuilder().setContent('💔 Hồ sơ này không còn khả dụng.')],
+      files: [],
+      flags: MessageFlags.IsComponentsV2
+    };
+  }
+  const user = await client.users.fetch(profile.userId).catch(() => null);
+  if (!user) {
+    return {
+      components: [new TextDisplayBuilder().setContent('⚠️ Không thể tải hồ sơ này.')],
+      files: [],
+      flags: MessageFlags.IsComponentsV2
+    };
+  }
+  return profileCardPayload(profile, user, {
+    viewerProfile: mode === 'public' ? null : viewer,
+    photoIdx,
+    mode
+  });
+}
+
+const publishingLocks = new Set();
+
+async function publishDatingProfile(guild, user, { photoIdx = 0, fallbackChannel = null } = {}) {
+  const guildId = guild.id;
+  const userId = user.id;
+  const lockKey = `${guildId}:${userId}`;
+  if (publishingLocks.has(lockKey)) return { error: 'BUSY' };
+  publishingLocks.add(lockKey);
+
+  try {
+    const profile = db.prepare('SELECT * FROM dating_profiles WHERE guildId = ? AND userId = ? AND enabled = 1 AND age >= 18').get(guildId, userId);
+    if (!profile) return { error: 'NO_PROFILE' };
+
+    const settings = getSocialSettings(guildId);
+    let channel = settings?.tinderChannelId
+      ? await guild.channels.fetch(settings.tinderChannelId).catch(() => null)
+      : null;
+    if (!channel?.isTextBased()) channel = fallbackChannel?.isTextBased() ? fallbackChannel : null;
+    if (!channel) return { error: 'NO_CHANNEL' };
+
+    const payload = profileCardPayload(profile, user, { photoIdx, mode: 'public' });
+    let msg = null;
+    let updated = false;
+
+    if (profile.isPublished && profile.publishedChannelId === channel.id && profile.publishedMessageId) {
+      const existing = await channel.messages.fetch(profile.publishedMessageId).catch(() => null);
+      if (existing) {
+        msg = await existing.edit(payload).catch(() => null);
+        if (msg) updated = true;
+      }
+    }
+    if (!msg) {
+      msg = await channel.send({ ...payload, allowedMentions: { parse: [] } });
+    }
+
+    const now = Date.now();
+    db.prepare(`
+      UPDATE dating_profiles
+      SET isPublished = 1, publishedMessageId = ?, publishedChannelId = ?, publishedAt = COALESCE(publishedAt, ?), updatedAt = ?
+      WHERE guildId = ? AND userId = ?
+    `).run(msg.id, channel.id, now, now, guildId, userId);
+
+    return { ok: true, channelId: channel.id, messageId: msg.id, updated };
+  } finally {
+    publishingLocks.delete(lockKey);
+  }
+}
+
+async function unpublishDatingProfile(guild, guildId, userId) {
+  const profile = db.prepare('SELECT isPublished, publishedChannelId, publishedMessageId FROM dating_profiles WHERE guildId = ? AND userId = ?').get(guildId, userId);
+  if (!profile || !profile.isPublished) return 0;
+
+  if (guild && profile.publishedChannelId && profile.publishedMessageId) {
+    const ch = await guild.channels.fetch(profile.publishedChannelId).catch(() => null);
+    if (ch?.isTextBased()) {
+      await ch.messages.delete(profile.publishedMessageId).catch(() => {});
+    }
+  }
+  return db.prepare(`
+    UPDATE dating_profiles
+    SET isPublished = 0, publishedMessageId = NULL, publishedChannelId = NULL, updatedAt = ?
+    WHERE guildId = ? AND userId = ?
+  `).run(Date.now(), guildId, userId).changes;
+}
+
+function listProfilesForPublic(guildId, filter = 'published') {
+  const cond = filter === 'ready'
+    ? 'AND COALESCE(p.isPublished, 0) = 0'
+    : filter === 'all'
+      ? ''
+      : 'AND COALESCE(p.isPublished, 0) = 1';
+  return db.prepare(`
+    SELECT p.*,
+      (SELECT COUNT(*) FROM dating_photos ph WHERE ph.guildId = p.guildId AND ph.userId = p.userId) AS photoCount,
+      (SELECT COUNT(*) FROM dating_swipes sw WHERE sw.guildId = p.guildId AND sw.toUserId = p.userId AND sw.action = 'like') AS likesCount
+    FROM dating_profiles p
+    WHERE p.guildId = ? AND p.enabled = 1 AND p.age >= 18 ${cond}
+    ORDER BY COALESCE(p.isPublished, 0) DESC, p.publishedAt DESC, p.updatedAt DESC
+    LIMIT 25
+  `).all(guildId);
+}
+
+function buildPublicDirectoryPayload(guildId, viewerUserId, filter = 'published') {
+  const rows = listProfilesForPublic(guildId, filter);
+  const viewer = db.prepare('SELECT * FROM dating_profiles WHERE guildId = ? AND userId = ?').get(guildId, viewerUserId);
+  const viewerNeedsPublishButton = Boolean(viewer && viewer.enabled === 1 && !viewer.isPublished);
+
+  const isReadyView = filter === 'ready';
+  const title = isReadyView
+    ? `📝 Hồ sơ sẵn sàng để công khai (${rows.length})`
+    : `🌐 Hồ sơ Tinder đang công khai (${rows.length})`;
+
+  const lines = rows.length
+    ? rows.map((p) => {
+        const name = p.nickname || `<@${p.userId}>`;
+        const loc = p.location ? ` · 📍 ${p.location}` : '';
+        const st = p.isPublished && p.publishedChannelId && p.publishedMessageId
+          ? `[Xem bài](https://discord.com/channels/${guildId}/${p.publishedChannelId}/${p.publishedMessageId})`
+          : (p.isPublished ? '🌐 Đã công khai' : '🔒 Chưa công khai');
+        return `**#${p.profileNo || '?'} ${name}** (${p.age}t, ${genderLabels[p.gender] || 'Khác'}${loc}) — 📸 ${p.photoCount} · 💖 ${p.likesCount} · ${st}`;
+      })
+    : [
+        isReadyView
+          ? '✨ Tất cả hồ sơ đã bật hiện đều **đã được công khai** hết rồi (không còn hồ sơ nào chờ công khai)!'
+          : '💔 Chưa có hồ sơ nào được công khai trong server. Hãy bấm nút **📢 Công khai hồ sơ** ngay sau khi tạo `/tinder profile`!'
+      ];
+
+  const container = new ContainerBuilder()
+    .setAccentColor(0xec4899)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## ${title}\n${lines.join('\n').slice(0, 3600)}`));
+
+  if (rows.length > 0) {
+    container.addSeparatorComponents(new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small));
+    const options = rows.slice(0, 25).map((p) => ({
+      label: `#${p.profileNo || '?'} ${p.nickname || 'Thành viên'} (${p.age}t)`.slice(0, 95),
+      description: `${genderLabels[p.gender] || 'Khác'}${p.location ? ` • ${p.location}` : ''} • ${p.photoCount} ảnh • ${p.likesCount} thích`.slice(0, 95),
+      value: p.userId
+    }));
+    container.addActionRowComponents(
+      new ActionRowBuilder().addComponents(
+        new StringSelectMenuBuilder()
+          .setCustomId('dating:viewpub')
+          .setPlaceholder('Chọn 1 hồ sơ để xem thẻ đầy đủ & ảnh...')
+          .addOptions(options)
+      )
+    );
+  }
+
+  // Nếu bản thân người dùng đã có hồ sơ nhưng CHƯA công khai -> hiện nút công khai ngay; nếu đã công khai rồi -> bỏ qua
+  if (viewerNeedsPublishButton) {
+    container.addActionRowComponents(
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId('dating:selfphoto:publish')
+          .setLabel('Công khai hồ sơ của tôi ngay')
+          .setEmoji('📢')
+          .setStyle(ButtonStyle.Success)
+      )
+    );
+  }
+
+  return { components: [container], files: [], flags: MessageFlags.IsComponentsV2 };
 }
 
 function queueRandomMatch(guildId, userId) {
@@ -441,6 +881,7 @@ function eraseProfile(guildId, userId) {
     db.prepare('DELETE FROM dating_match_chats WHERE guildId = ? AND (userA = ? OR userB = ?)').run(guildId, userId, userId);
     db.prepare('DELETE FROM dating_swipes WHERE guildId = ? AND (fromUserId = ? OR toUserId = ?)').run(guildId, userId, userId);
     db.prepare('DELETE FROM dating_matches WHERE guildId = ? AND (userA = ? OR userB = ?)').run(guildId, userId, userId);
+    db.prepare('DELETE FROM dating_photos WHERE guildId = ? AND userId = ?').run(guildId, userId);
     return db.prepare('DELETE FROM dating_profiles WHERE guildId = ? AND userId = ?').run(guildId, userId).changes;
   })();
 }
@@ -461,12 +902,30 @@ module.exports = {
   toggleConfessionLike,
   postConfessionReply,
   getConfessionStats,
+  MAX_DATING_PHOTOS,
+  MAX_PHOTO_BYTES,
+  getDatingPhotos,
+  addDatingPhoto,
+  deleteDatingPhotoById,
+  deleteDatingPhotoByIndex,
+  ingestAttachmentPhoto,
+  getDatingProfile,
+  isNicknameTaken,
+  createDatingProfile,
+  updateDatingProfile,
   upsertDatingProfile,
   computeCompatibility,
   nextProfile,
   likesReceivedCount,
+  superLikesReceivedCount,
   profileEmbed,
+  profileCardPayload,
   browsePayload,
+  photoSlidePayload,
+  publishDatingProfile,
+  unpublishDatingProfile,
+  listProfilesForPublic,
+  buildPublicDirectoryPayload,
   queueRandomMatch,
   createMatchChat,
   chatLinkRow,

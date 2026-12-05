@@ -180,7 +180,7 @@ Thêm Scheduled Task mỗi 5 phút chạy `/bin/sh /đường/dẫn/bot/scripts/
 ### Cộng đồng và ghép đôi
 
 - Quản trị viên dùng `/setup social` để chọn kênh confession và Tinder; kênh feedback có thể cấu hình thêm.
-- **`/tinder`**: `/tinder profile` tạo hồ sơ 18+ (giới tính, ưu tiên tìm kiếm, sở thích), `/tinder discover` lướt thẻ có % hợp gu + nút Thích / Super Like / Bỏ qua, `/tinder matches` xem người đã match, `/tinder likes` xem gợi ý người thích bạn, `/tinder random`, `/tinder match-chat`, `/tinder reset-passes`, `/tinder pause|erase`, `/tinder panel`.
+- **`/tinder`**: `/tinder profile` tạo 1 hồ sơ duy nhất cho mỗi tài khoản (18+, khu vực, giới tính, ưu tiên, sở thích, biệt danh duy nhất, ảnh đầu tiên ≤ 8 MB) kèm nút **📢 Công khai hồ sơ**, `/tinder edit` cập nhật thông tin hồ sơ hiện có, `/tinder add-photo` tải lên 1–3 ảnh cùng lúc (`anh-1..3` / link ảnh, tối đa 3 ảnh) gộp chung 1 thẻ kèm nút chuyển ảnh `⬅️ 1/3 ➡️` khi có > 1 ảnh, `/tinder photos|del-photo` xem & xoá ảnh, `/tinder public` xem các hồ sơ đang công khai hoặc chờ công khai, `/tinder discover` lướt thẻ Components V2 + % hợp gu + nút Thích / Super Like / Bỏ qua, `/tinder matches`, `/tinder likes`, `/tinder random`, `/tinder match-chat`, `/tinder reset-passes`, `/tinder pause|erase`, `/tinder panel`.
 - **`/confession`**: `/confession send` gửi confession theo chủ đề (ẩn danh hoặc hiện tên, kèm ảnh), tự đánh số `#ID` và gắn nút ❤️ Đồng cảm + 💬 Trả lời ẩn danh trực tiếp trong thread; `/confession reply`, `/confession stats`, `/confession panel`. (`/social` vẫn hoạt động tương thích ngược.)
 
 ### Game và hoạt động
