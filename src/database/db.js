@@ -331,8 +331,8 @@ if (!guildSettingsCols.includes('welcomeTitle')) {
 db.exec(`
   CREATE TABLE IF NOT EXISTS social_settings (
     guildId TEXT PRIMARY KEY,
-    confessionChannelId TEXT NOT NULL,
-    tinderChannelId TEXT NOT NULL,
+    confessionChannelId TEXT,
+    tinderChannelId TEXT,
     feedbackChannelId TEXT,
     updatedAt INTEGER NOT NULL
   );
@@ -410,7 +410,49 @@ db.exec(`
     createdAt INTEGER NOT NULL,
     PRIMARY KEY (confessionId, userId)
   );
+
+  CREATE TABLE IF NOT EXISTS pet_settings (
+    guildId TEXT PRIMARY KEY,
+    channelId TEXT NOT NULL,
+    panelMessageId TEXT,
+    updatedAt INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS sticky_panels (
+    guildId TEXT NOT NULL,
+    channelId TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    panelMessageId TEXT,
+    updatedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, channelId, kind)
+  );
 `);
+
+const socialSettingsSchema = db.prepare('PRAGMA table_info(social_settings)').all();
+if (socialSettingsSchema.some((column) => (column.name === 'confessionChannelId' || column.name === 'tinderChannelId') && column.notnull === 1)) {
+  db.exec(`
+    CREATE TABLE social_settings_nullable (
+      guildId TEXT PRIMARY KEY,
+      confessionChannelId TEXT,
+      tinderChannelId TEXT,
+      feedbackChannelId TEXT,
+      updatedAt INTEGER NOT NULL
+    );
+    INSERT INTO social_settings_nullable (guildId, confessionChannelId, tinderChannelId, feedbackChannelId, updatedAt)
+      SELECT guildId, confessionChannelId, tinderChannelId, feedbackChannelId, updatedAt
+      FROM social_settings;
+    DROP TABLE social_settings;
+    ALTER TABLE social_settings_nullable RENAME TO social_settings;
+  `);
+}
+
+const socialSettingsCols = db.prepare('PRAGMA table_info(social_settings)').all().map((column) => column.name);
+if (!socialSettingsCols.includes('tinderPanelMessageId')) {
+  db.exec('ALTER TABLE social_settings ADD COLUMN tinderPanelMessageId TEXT');
+}
+if (!socialSettingsCols.includes('confessionPanelMessageId')) {
+  db.exec('ALTER TABLE social_settings ADD COLUMN confessionPanelMessageId TEXT');
+}
 
 const datingProfileCols = db.prepare('PRAGMA table_info(dating_profiles)').all().map((c) => c.name);
 if (!datingProfileCols.includes('gender')) db.exec("ALTER TABLE dating_profiles ADD COLUMN gender TEXT NOT NULL DEFAULT 'other'");

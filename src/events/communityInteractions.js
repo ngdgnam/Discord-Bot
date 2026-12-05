@@ -6,6 +6,30 @@ const gw = require('../services/giveaways');
 module.exports = {
   name: 'interactionCreate',
   async execute(interaction, client) {
+    if (interaction.isModalSubmit() && interaction.customId === 'pet:start:modal') {
+      return require('../commands/core/pet').handlePetModal(interaction);
+    }
+    if (interaction.isButton() && interaction.customId.startsWith('pet:')) {
+      return require('../commands/core/pet').handlePetButton(interaction);
+    }
+    if (interaction.isButton() && interaction.customId.startsWith('hoso:')) {
+      return require('../commands/community/hoso').handleCardButton(interaction);
+    }
+    if (interaction.isModalSubmit() && interaction.customId.startsWith('confession:')) {
+      return require('../commands/community/social').handleModalSubmit(interaction);
+    }
+    if (interaction.isButton() && interaction.customId.startsWith('confession:report:')) {
+      return require('../commands/community/social').handleReport(interaction);
+    }
+    if (interaction.isButton() && interaction.customId === 'confession:open') {
+      const { ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder } = require('discord.js');
+      const modal = new ModalBuilder().setCustomId(`confession:submit:${interaction.guildId}`).setTitle('Gửi Confession ẩn danh');
+      modal.addComponents(new ActionRowBuilder().addComponents(
+        new TextInputBuilder().setCustomId('noi-dung').setLabel('Nội dung confession').setStyle(TextInputStyle.Paragraph)
+          .setRequired(true).setMinLength(5).setMaxLength(1500).setPlaceholder('Viết điều bạn muốn chia sẻ...')
+      ));
+      return interaction.showModal(modal);
+    }
     if (!interaction.isButton() || !interaction.guild) return;
     const id = interaction.customId;
 
