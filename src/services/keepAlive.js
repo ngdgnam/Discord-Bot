@@ -37,16 +37,45 @@ async function ping(url) {
     fails = 0;
   } catch (err) {
     fails++;
-    if (fails === 3) log(`Không ping được ${url}: ${err.name === 'TimeoutError' ? 'quá thời gian' : err.message}. Kiểm tra KEEPALIVE_URL.`);
+    if (fails === 3) {
+      const reason = err.name === 'TimeoutError' ? 'quá thời gian' : err.message;
+      log(`Không ping được ${url}: ${reason}. Kiểm tra KEEPALIVE_URL.`);
+      try {
+        require('../monitor/webhookNotifier').notify({
+          level: 'warn',
+          title: '⚠️ KeepAlive không tự ping được web',
+          description: `Không gọi được \`${url}\` (${reason}). Hosting Plesk có thể chặn tự gọi domain nội bộ — hãy dùng thêm UptimeRobot ping \`${url}\` mỗi 5 phút để giữ app luôn Running.`,
+          key: 'keepaliveFail',
+          dedupeMs: 30 * 60_000
+        });
+      } catch { /* bỏ qua */ }
+    }
+  }
+}
+
+function buildHealthUrl(rawInput) {
+  const cleaned = String(rawInput || '')
+    .trim()
+    .replace(/^["'`\s]+|["'`\s]+$/g, '')
+    .replace(/\/+$/, '');
+  if (!cleaned) return null;
+  const withScheme = /^https?:\/\//i.test(cleaned) ? cleaned : `https://${cleaned}`;
+  try {
+    const parsed = new URL(withScheme);
+    if (!['http:', 'https:'].includes(parsed.protocol)) return null;
+    const basePath = parsed.pathname.replace(/\/health\/?$/i, '').replace(/\/+$/, '');
+    return `${parsed.origin}${basePath}/health`;
+  } catch {
+    return null;
   }
 }
 
 function schedule(base, source) {
-  const url = `${base.replace(/\/+$/, '')}/health`;
+  const url = buildHealthUrl(base) || `${base.replace(/\/+$/, '')}/health`;
   activeUrl = url;
   timer = setInterval(() => ping(url), env.KEEPALIVE_INTERVAL_MINUTES * 60_000);
   timer.unref();
-  setTimeout(() => ping(url), 30_000).unref();
+  setTimeout(() => ping(url), 15_000).unref();
   log(`Bật (${source}), ping ${url} mỗi ${env.KEEPALIVE_INTERVAL_MINUTES} phút.`);
 }
 
@@ -56,11 +85,12 @@ function start() {
     if (env.KEEPALIVE_AUTO && inPassenger()) log('Chưa đặt KEEPALIVE_URL: sẽ tự học URL công khai từ request đầu tiên qua Passenger.');
     return false;
   }
-  if (!/^https?:\/\//i.test(env.KEEPALIVE_URL)) {
-    log('KEEPALIVE_URL phải bắt đầu bằng http:// hoặc https://, bỏ qua.');
+  const healthUrl = buildHealthUrl(env.KEEPALIVE_URL);
+  if (!healthUrl) {
+    log('KEEPALIVE_URL không hợp lệ, bỏ qua.');
     return false;
   }
-  schedule(env.KEEPALIVE_URL, 'KEEPALIVE_URL');
+  schedule(healthUrl, 'KEEPALIVE_URL');
   return true;
 }
 
@@ -105,4 +135,4 @@ function learnFromRequest(req) {
 
 const status = () => ({ active: Boolean(timer), url: activeUrl });
 
-module.exports = { start, learnFromRequest, originFromRequest, status, INSTANCE_ID, INSTANCE_HEADER };
+module.exports = { start, learnFromRequest, originFromRequest, status, buildHealthUrl, INSTANCE_ID, INSTANCE_HEADER };

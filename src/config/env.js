@@ -93,7 +93,7 @@ module.exports = Object.freeze({
 
   // --- Giữ tiến trình sống trên hosting tắt tiến trình khi rảnh (Passenger/Plesk) ---
   KEEPALIVE_URL: str('KEEPALIVE_URL'),
-  KEEPALIVE_INTERVAL_MINUTES: int('KEEPALIVE_INTERVAL_MINUTES', 4, { min: 1, max: 30 }),
+  KEEPALIVE_INTERVAL_MINUTES: int('KEEPALIVE_INTERVAL_MINUTES', 1, { min: 1, max: 30 }),
   KEEPALIVE_AUTO: bool('KEEPALIVE_AUTO', true), // chạy trong Passenger mà chưa đặt KEEPALIVE_URL: tự học URL công khai từ request
 
   // --- Web báo tình hình ---

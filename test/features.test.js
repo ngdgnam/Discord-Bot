@@ -13,6 +13,7 @@ process.env.BACKUP_WEBHOOK_URL = '';
 
 const { guardStream } = require('../src/monitor/safeStdio');
 const { acquireInstanceLock } = require('../src/monitor/instanceLock');
+const { buildHealthUrl } = require('../src/services/keepAlive');
 const { state, gatewayStatus } = require('../src/monitor/healthState');
 const { parseTimeStart, summarizeMessages } = require('../src/services/chatSummary');
 const {
@@ -263,4 +264,11 @@ test('instanceLock ghi và giải phóng file lock an toàn', async () => {
   assert.equal(data.pid, process.pid);
   lock.release();
   assert.equal(fs.existsSync(lockPath), false);
+});
+
+test('keepAlive.buildHealthUrl chuẩn hoá mọi dạng KEEPALIVE_URL', () => {
+  assert.equal(buildHealthUrl('https://gzw.hqmt.io.vn'), 'https://gzw.hqmt.io.vn/health');
+  assert.equal(buildHealthUrl('https://gzw.hqmt.io.vn/health/'), 'https://gzw.hqmt.io.vn/health');
+  assert.equal(buildHealthUrl('gzw.hqmt.io.vn'), 'https://gzw.hqmt.io.vn/health');
+  assert.equal(buildHealthUrl(' "https://gzw.hqmt.io.vn/" '), 'https://gzw.hqmt.io.vn/health');
 });
