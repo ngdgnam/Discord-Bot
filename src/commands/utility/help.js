@@ -15,15 +15,39 @@ module.exports = {
       byFolder[group].push(`\`/${cmd.data.name}\` — ${cmd.data.description}`);
     }
 
-    const embed = new EmbedBuilder()
+    const embeds = [];
+    let current = new EmbedBuilder()
       .setColor(config.colors.primary)
       .setTitle('📖 Danh sách lệnh')
       .setDescription(`Tổng cộng ${client.commands.size} lệnh khả dụng.`);
+    let charCount = 60;
+
+    const pushField = (name, value) => {
+      if (charCount + name.length + value.length > 5500 || current.data.fields?.length >= 25) {
+        embeds.push(current);
+        current = new EmbedBuilder().setColor(config.colors.primary);
+        charCount = 0;
+      }
+      current.addFields({ name, value });
+      charCount += name.length + value.length;
+    };
 
     for (const [group, list] of Object.entries(byFolder)) {
-      embed.addFields({ name: group, value: list.join('\n') });
+      let chunk = '';
+      let part = 1;
+      for (const line of list) {
+        if (chunk.length + line.length + 1 > 1000) {
+          pushField(part === 1 ? group : `${group} (tiếp)`, chunk);
+          chunk = line;
+          part++;
+        } else {
+          chunk = chunk ? `${chunk}\n${line}` : line;
+        }
+      }
+      if (chunk) pushField(part === 1 ? group : `${group} (tiếp)`, chunk);
     }
+    embeds.push(current);
 
-    await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
+    await interaction.reply({ embeds: embeds.slice(0, 10), flags: MessageFlags.Ephemeral });
   }
 };

@@ -16,7 +16,7 @@ const sendLog = (guild, embed) => logChannel(guild)?.send({ embeds: [embed], all
 
 /**
  * Xử lý một vi phạm automod: xoá tin, nhắc ngắn, ghi log; đủ số lần trong cửa sổ thời gian thì
- * ghi cảnh cáo + timeout tạm thời (có thể kháng nghị qua ticket).
+ * ghi cảnh cáo + timeout tạm thời (có thể kháng nghị bằng /appeal submit).
  */
 async function violation(message, kind) {
   const { guild, author } = message;

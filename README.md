@@ -174,25 +174,33 @@ Thêm Scheduled Task mỗi 5 phút chạy `/bin/sh /đường/dẫn/bot/scripts/
 ### Quản trị và tiện ích
 
 - Kiểm duyệt thành viên, cảnh cáo, timeout, kick/ban, dọn tin nhắn và công cụ guard.
-- Chào mừng thành viên, role tự động, ticket, poll, nhắc việc, thông tin server/thành viên và thông báo sự kiện.
+- Chào mừng thành viên, role tự động, poll, nhắc việc, tóm tắt trò chuyện (`/summary`), hóa đơn cửa hàng (`/receipt`), thông tin server/thành viên và thông báo sự kiện.
 - Giveaway, gợi ý có bình chọn, reaction role, sinh nhật và công cụ quản lý server.
 
 ### Cộng đồng và ghép đôi
 
 - Quản trị viên dùng `/setup social` để chọn kênh confession và Tinder; kênh feedback có thể cấu hình thêm.
-- Thành viên dùng `/social profile` để tạo hồ sơ tự nguyện, `/social discover` để xem hồ sơ, và `/social pause` hoặc `/social erase` để ẩn/xóa hồ sơ.
-- `/social random` vào hoặc rời hàng chờ ghép đôi ngẫu nhiên. Cần hồ sơ đang bật và xác nhận từ 18 tuổi trở lên. Khi ghép thành công, bot tạo private thread; `/social match-chat` mở lại cuộc trò chuyện.
-- `/social confession` gửi confession ẩn danh tới kênh đã cấu hình. `/social feedback` gửi góp ý tới đội ngũ server.
+- **`/tinder`**: `/tinder profile` tạo hồ sơ 18+ (giới tính, ưu tiên tìm kiếm, sở thích), `/tinder discover` lướt thẻ có % hợp gu + nút Thích / Super Like / Bỏ qua, `/tinder matches` xem người đã match, `/tinder likes` xem gợi ý người thích bạn, `/tinder random`, `/tinder match-chat`, `/tinder reset-passes`, `/tinder pause|erase`, `/tinder panel`.
+- **`/confession`**: `/confession send` gửi confession theo chủ đề (ẩn danh hoặc hiện tên, kèm ảnh), tự đánh số `#ID` và gắn nút ❤️ Đồng cảm + 💬 Trả lời ẩn danh trực tiếp trong thread; `/confession reply`, `/confession stats`, `/confession panel`. (`/social` vẫn hoạt động tương thích ngược.)
 
 ### Game và hoạt động
 
 - **Ma Sói:** quản trị viên dùng `/setup werewolf kenh:<kênh>` để đăng bảng lobby. Một ván cần 5–16 người; vai trò và hành động ban đêm được gửi qua DM.
 - **Nối Từ:** quản trị viên bật game trong kênh bằng `/noitu-add`, chọn chế độ bot hoặc PvP. Các lệnh `/noitu-new`, `/noitu-hint`, `/noitu-stats`, `/noitu-leaderboard`, `/noitu-mode` và `/noitu-remove` quản lý ván chơi.
 - **Quiz:** `/games play` chơi solo; `/games duel` thách đấu thành viên khác.
+- **Minigame tương tác mới:**
+  - `/caro [doi-thu]` — Cờ Caro 3x3 bằng nút bấm (đấu với Bot AI hoặc thách đấu thành viên).
+  - `/blackjack [cuoc]` — Xì Dách (21 điểm) với nút Rút bài / Dằn bài, hỗ trợ chơi miễn phí hoặc cược GZW Coin.
+  - `/hangman` — Đoán chữ tiếng Việt & công nghệ kèm gợi ý, hình treo cổ ASCII và thưởng Coin.
+  - `/memory` — Lật thẻ 4x4 (16 ô) tìm các cặp emoji giống nhau tính lượt & tốc độ.
+  - `/fishing cast|bag` — Câu cá chill theo tín hiệu phao, lưu kỷ lục cân nặng và bán cá lấy Coin.
+  - `/truth-or-dare [loai]` — Thật hay Thách vui nhộn cùng cả nhóm với nút đổi lượt tức thì.
 - **Chat và voice:** `/leaderboard loai:chat` hoặc `voice`; chọn kỳ `all`, `day` hoặc `week` để xem tổng, hôm nay hoặc tuần này. Bot đếm tin nhắn, không lưu nội dung; thời lượng voice được tính khi thành viên tham gia voice.
 - **Level:** `/rank` xem cấp độ và `/leaderboard loai:level` xem bảng xếp hạng.
 
-### Kinh tế ảo và giải đấu
+### Kinh tế ảo, thám hiểm và giải đấu
+
+- `/explore go|profile|bag|codex|boss|top`: thám hiểm 5 vùng đất theo cấp, tương tác rương bẫy/câu đố/thủ vệ/thương nhân, sưu tầm 20 cổ vật vào Bách Khoa, ghép 4 mảnh bản đồ kho báu và hợp lực đánh World Boss.
 
 - `/daily`, `/hunt`, `/quests`, `/shop`, `/inventory`, `/profile`, `/achievements` và `/coin-history` dùng hệ thống GZW Coin trong server.
 - `/gift` chuyển vật phẩm; `/coin limits` xem hạn mức và `/coin pause` tự tạm dừng một số hoạt động.

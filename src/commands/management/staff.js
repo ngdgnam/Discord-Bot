@@ -98,7 +98,7 @@ module.exports = {
       const s = mgdb.staffStats(gid, user.id);
       return interaction.reply({ embeds: [e.setTitle(`📊 Công việc 30 ngày — ${user.username}`).addFields(
         { name: 'Case kiểm duyệt', value: String(s.cases), inline: true }, { name: 'Báo cáo đã xử lý', value: String(s.reports), inline: true },
-        { name: 'Ticket nhận', value: String(s.tickets), inline: true }, { name: 'Kháng nghị đã duyệt', value: String(s.appeals), inline: true },
+        { name: 'Kháng nghị đã duyệt', value: String(s.appeals), inline: true },
         { name: 'Nhiệm vụ xong / đang mở', value: `${s.tasksDone} / ${s.tasksOpen}`, inline: true })], flags: MessageFlags.Ephemeral });
     }
     if (sub === 'reports') {

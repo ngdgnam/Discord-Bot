@@ -97,6 +97,7 @@ restart_app() {
   mkdir -p "$APP_DIR/tmp"
   touch "$APP_DIR/tmp/restart.txt"   # Passenger: chạm file này = khởi động lại app ở request kế tiếp
   log "Đã yêu cầu khởi động lại app (tmp/restart.txt)"
+  http_code >/dev/null 2>&1 || true  # đánh thức Passenger ngay lập tức để app bắt đầu khởi động trong lúc chờ
   sleep "$WAIT_AFTER_RESTART"
 }
 

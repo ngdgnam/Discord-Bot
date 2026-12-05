@@ -14,6 +14,9 @@ process.env.BACKUP_WEBHOOK_URL = '';
 const { guardStream } = require('../src/monitor/safeStdio');
 const { acquireInstanceLock } = require('../src/monitor/instanceLock');
 const { buildHealthUrl } = require('../src/services/keepAlive');
+const exp = require('../src/services/explore');
+const social = require('../src/services/social');
+const db = require('../src/database/db');
 const { state, gatewayStatus } = require('../src/monitor/healthState');
 const { parseTimeStart, summarizeMessages } = require('../src/services/chatSummary');
 const {
@@ -271,4 +274,161 @@ test('keepAlive.buildHealthUrl chuẩn hoá mọi dạng KEEPALIVE_URL', () => {
   assert.equal(buildHealthUrl('https://gzw.hqmt.io.vn/health/'), 'https://gzw.hqmt.io.vn/health');
   assert.equal(buildHealthUrl('gzw.hqmt.io.vn'), 'https://gzw.hqmt.io.vn/health');
   assert.equal(buildHealthUrl(' "https://gzw.hqmt.io.vn/" '), 'https://gzw.hqmt.io.vn/health');
+});
+
+test('explore tạo chuyến thám hiểm, giải quyết sự kiện, bán cổ vật và đánh World Boss', () => {
+  const st = exp.startExpedition('g_exp', 'u_exp', 'mist_forest');
+  assert.ok(st.encounter && st.biome.id === 'mist_forest');
+
+  const payload = exp.buildEncounterPayload(st.encounter, st.biome, st.profile);
+  assert.equal(payload.embeds.length, 1);
+  assert.equal(payload.components.length, 1);
+
+  const res = exp.resolveEncounter('g_exp', 'u_exp', st.encounter.id, 0);
+  assert.equal(res.embeds.length, 1);
+
+  // Cooldown chặn gọi liên tiếp ngay lập tức
+  const cd = exp.startExpedition('g_exp', 'u_exp');
+  assert.equal(cd.error, 'COOLDOWN');
+
+  // Triệu hồi và đánh World Boss
+  const boss = exp.maybeSpawnBoss('g_exp', 'mist_forest', 'u_exp');
+  assert.ok(boss && boss.currentHp === boss.maxHp);
+  const hit = exp.attackBoss('g_exp', 'u_exp');
+  assert.ok(!hit.error && hit.dealt > 0);
+  assert.ok(exp.buildBossPayload('g_exp').embeds.length === 1);
+});
+
+test('đã xoá hoàn toàn hệ thống ticket cũ', () => {
+  assert.equal(fs.existsSync(path.join(__dirname, '..', 'src', 'commands', 'utility', 'ticket.js')), false);
+  assert.equal(fs.existsSync(path.join(__dirname, '..', 'src', 'events', 'ticketInteractions.js')), false);
+});
+
+test('tinder nâng cấp lọc theo giới tính/ưu tiên, tính % hợp gu và reset pass', () => {
+  const p1 = social.upsertDatingProfile('g_soc', 'u_m1', {
+    age: 22,
+    bio: 'Thích chơi game và nghe nhạc lo-fi mỗi tối.',
+    lookingFor: 'dating',
+    gender: 'male',
+    preference: 'female',
+    interests: 'Game, Nhạc, Cà phê',
+    nickname: 'Minh'
+  });
+  const p2 = social.upsertDatingProfile('g_soc', 'u_f1', {
+    age: 21,
+    bio: 'Mê cà phê sữa đá và phim hành động.',
+    lookingFor: 'dating',
+    gender: 'female',
+    preference: 'male',
+    interests: 'Cà phê, Phim, Nhạc',
+    nickname: 'Lan'
+  });
+  assert.equal(p1.nickname, 'Minh');
+  const compat = social.computeCompatibility(p1, p2);
+  assert.ok(compat >= 80 && compat <= 99);
+
+  const matchCandidate = social.nextProfile('g_soc', 'u_m1');
+  assert.equal(matchCandidate?.userId, 'u_f1');
+
+  db.prepare("INSERT INTO dating_swipes (guildId, fromUserId, toUserId, action, isSuper, createdAt) VALUES (?, ?, ?, 'pass', 0, ?)")
+    .run('g_soc', 'u_m1', 'u_f1', Date.now());
+  assert.equal(social.nextProfile('g_soc', 'u_m1'), undefined);
+  assert.equal(social.resetPasses('g_soc', 'u_m1'), 1);
+  assert.equal(social.nextProfile('g_soc', 'u_m1')?.userId, 'u_f1');
+});
+
+test('confession đánh số, thả đồng cảm và thống kê hoạt động chuẩn', () => {
+  const id = db.prepare(`
+    INSERT INTO confessions (guildId, seq, topic, content, authorTag, channelId, createdAt)
+    VALUES ('g_soc', 1, 'love', 'Thích một bạn cùng lớp từ lâu rồi.', NULL, 'c_cfs', ?)
+  `).run(Date.now()).lastInsertRowid;
+
+  const t1 = social.toggleConfessionLike(id, 'u_l1');
+  assert.equal(t1.liked, true);
+  assert.equal(t1.confession.likesCount, 1);
+
+  const t2 = social.toggleConfessionLike(id, 'u_l1');
+  assert.equal(t2.liked, false);
+  assert.equal(t2.confession.likesCount, 0);
+
+  const st = social.getConfessionStats('g_soc');
+  assert.equal(st.total, 1);
+  assert.equal(st.top.seq, 1);
+});
+
+test('minigames Caro, Blackjack, Hangman, Memory, Fishing và Truth or Dare hoạt động chuẩn', () => {
+  const mg = require('../src/services/minigames');
+  const eco = require('../src/database/economy');
+
+  // 1. Caro PvP & AI
+  const caro = mg.startCaro('g_mg', 'u_x', 'u_o');
+  assert.equal(mg.playCaroMove(caro.id, 'u_o', 0).error, 'NOT_YOUR_TURN');
+  assert.ok(mg.playCaroMove(caro.id, 'u_x', 0).payload);
+  assert.ok(mg.playCaroMove(caro.id, 'u_o', 3).payload);
+  mg.playCaroMove(caro.id, 'u_x', 1);
+  mg.playCaroMove(caro.id, 'u_o', 4);
+  mg.playCaroMove(caro.id, 'u_x', 2); // X wins top row 0-1-2
+  assert.equal(caro.finished, true);
+  assert.deepEqual(caro.winLine, [0, 1, 2]);
+
+  const caroAi = mg.startCaro('g_mg', 'u_x', null);
+  mg.playCaroMove(caroAi.id, 'u_x', 4);
+  assert.equal(caroAi.board.filter((v) => v === 'O').length >= 1 || caroAi.finished, true);
+
+  // 2. Blackjack
+  const bjNoCoin = mg.startBlackjack('g_mg', 'u_poor', 100);
+  assert.equal(bjNoCoin.error, 'NO_COINS');
+  eco.addCoins('g_mg', 'u_bj', 200, 'test', 'seed');
+  const bjStart = mg.startBlackjack('g_mg', 'u_bj', 50);
+  assert.ok(bjStart.session);
+  if (!bjStart.session.finished) {
+    const standRes = mg.playBlackjackAction(bjStart.session.id, 'u_bj', 'stand');
+    assert.ok(standRes.payload);
+    assert.equal(bjStart.session.finished, true);
+  }
+
+  // 3. Hangman
+  const hm = mg.startHangman('g_mg', 'u_hm');
+  assert.equal(mg.playHangmanGuess(hm.id, 'other', 'A').error, 'NOT_OWNER');
+  const firstLetter = hm.word.replace(/\s/g, '')[0];
+  assert.ok(mg.playHangmanGuess(hm.id, 'u_hm', firstLetter).payload);
+  const fullWin = mg.playHangmanGuess(hm.id, 'u_hm', hm.word);
+  assert.ok(fullWin.payload);
+  assert.equal(hm.won, true);
+
+  const hmGiveUp = mg.startHangman('g_mg', 'u_hm2');
+  const gu = mg.giveUpHangman(hmGiveUp.id, 'u_hm2');
+  assert.ok(gu.payload);
+  assert.equal(hmGiveUp.finished, true);
+  assert.equal(hmGiveUp.won, false);
+
+  // 4. Memory 4x4
+  const mem = mg.startMemory('g_mg', 'u_mem');
+  assert.equal(mem.cards.length, 16);
+  const pairIdx1 = 0;
+  const pairIdx2 = mem.cards.findIndex((c, idx) => idx !== 0 && c === mem.cards[0]);
+  mg.playMemoryFlip(mem.id, 'u_mem', pairIdx1);
+  mg.playMemoryFlip(mem.id, 'u_mem', pairIdx2);
+  assert.equal(mem.matched[pairIdx1], true);
+  assert.equal(mem.matched[pairIdx2], true);
+
+  // 5. Fishing & Bag & Sell
+  let bag = [];
+  for (let i = 0; i < 15 && bag.length === 0; i++) {
+    const fs = mg.startFishing('g_mg', 'u_fish');
+    mg.resolveFishing(fs.id, 'u_fish', fs.best);
+    bag = mg.getFishBag('g_mg', 'u_fish');
+  }
+  assert.ok(bag.length >= 1);
+  const bagUi = mg.renderFishBag('g_mg', 'u_fish', 'Tester');
+  assert.equal(bagUi.components.length, 1);
+  const sold = mg.sellAllFish('g_mg', 'u_fish');
+  assert.equal(sold.ok, true);
+  assert.ok(sold.coins > 0);
+  assert.equal(mg.sellAllFish('g_mg', 'u_fish').ok, false);
+
+  // 6. Truth or Dare
+  const tod = mg.buildTruthOrDare('truth');
+  assert.equal(tod.embeds.length, 1);
+  assert.equal(tod.components[0].components.length, 3);
 });

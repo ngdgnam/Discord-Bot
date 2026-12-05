@@ -84,20 +84,11 @@ function staffStats(guildId, userId, days = 30) {
   return {
     cases: c('SELECT COUNT(*) n FROM mod_cases WHERE guildId = ? AND modId = ? AND createdAt >= ?', guildId, userId, since),
     reports: c("SELECT COUNT(*) n FROM reports WHERE guildId = ? AND handlerId = ? AND status IN ('resolved','dismissed') AND closedAt >= ?", guildId, userId, since),
-    tickets: c('SELECT COUNT(*) n FROM tickets WHERE guildId = ? AND claimedBy = ? AND createdAt >= ?', guildId, userId, since),
     appeals: c('SELECT COUNT(*) n FROM appeals WHERE guildId = ? AND reviewerId = ? AND reviewedAt >= ?', guildId, userId, since),
     tasksDone: c("SELECT COUNT(*) n FROM staff_tasks WHERE guildId = ? AND assigneeId = ? AND status = 'done' AND doneAt >= ?", guildId, userId, since),
     tasksOpen: c("SELECT COUNT(*) n FROM staff_tasks WHERE guildId = ? AND assigneeId = ? AND status = 'open'", guildId, userId)
   };
 }
-
-/* ================= Ticket ================= */
-const openTicketOf = (guildId, userId) => db.prepare("SELECT * FROM tickets WHERE guildId = ? AND userId = ? AND status = 'open' LIMIT 1").get(guildId, userId);
-const createTicket = (guildId, userId, category, channelId) =>
-  db.prepare('INSERT INTO tickets (guildId, userId, category, channelId, createdAt) VALUES (?, ?, ?, ?, ?)').run(guildId, userId, category, channelId, now()).lastInsertRowid;
-const ticketByChannel = (channelId) => db.prepare('SELECT * FROM tickets WHERE channelId = ?').get(channelId);
-const claimTicket = (id, staffId) => db.prepare("UPDATE tickets SET claimedBy = ? WHERE id = ? AND status = 'open' AND claimedBy IS NULL").run(staffId, id).changes > 0;
-const closeTicket = (id, by) => db.prepare("UPDATE tickets SET status = 'closed', closedBy = ?, closedAt = ? WHERE id = ? AND status = 'open'").run(by, now(), id).changes > 0;
 
 /* ================= Sự kiện ================= */
 function createEvent(guildId, createdBy, { title, description, startsAt, capacity, rewardBudget, channelId }) {
@@ -186,8 +177,7 @@ function moderationStats(guildId, days = 30) {
   return {
     byType: db.prepare('SELECT type, COUNT(*) n FROM mod_cases WHERE guildId = ? AND createdAt >= ? GROUP BY type').all(guildId, since),
     reports: db.prepare('SELECT status, COUNT(*) n FROM reports WHERE guildId = ? AND createdAt >= ? GROUP BY status').all(guildId, since),
-    appeals: db.prepare('SELECT status, COUNT(*) n FROM appeals WHERE guildId = ? AND createdAt >= ? GROUP BY status').all(guildId, since),
-    tickets: db.prepare('SELECT category, COUNT(*) n FROM tickets WHERE guildId = ? AND createdAt >= ? GROUP BY category').all(guildId, since)
+    appeals: db.prepare('SELECT status, COUNT(*) n FROM appeals WHERE guildId = ? AND createdAt >= ? GROUP BY status').all(guildId, since)
   };
 }
 function memberSearch(guildId, text, limit = 10) {
@@ -234,7 +224,6 @@ module.exports = {
   createAppeal, getAppeal, pendingAppeals, reviewAppeal,
   createReport, getReport, setReportMessage, updateReport,
   addTask, listTasks, completeTask, staffStats,
-  openTicketOf, createTicket, ticketByChannel, claimTicket, closeTicket,
   createEvent, getEvent, setEventMessage, listEvents, signupCount, roster, joinEvent, leaveEvent, checkIn, makeTeams, rewardEvent, finishEvent, eventStats,
   boostsSince, boostCount, logMember, memberFlow, activeMembers, moderationStats, memberSearch, exportData, toCsv
 };

@@ -387,9 +387,41 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_dating_profiles_enabled ON dating_profiles (guildId, enabled, updatedAt);
   CREATE INDEX IF NOT EXISTS idx_dating_swipes_target ON dating_swipes (guildId, toUserId, action);
 
+  CREATE TABLE IF NOT EXISTS confessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    topic TEXT NOT NULL DEFAULT 'general',
+    content TEXT NOT NULL,
+    authorTag TEXT,
+    channelId TEXT NOT NULL,
+    messageId TEXT,
+    threadId TEXT,
+    likesCount INTEGER NOT NULL DEFAULT 0,
+    repliesCount INTEGER NOT NULL DEFAULT 0,
+    createdAt INTEGER NOT NULL,
+    UNIQUE (guildId, seq)
+  );
+  CREATE INDEX IF NOT EXISTS idx_confessions_guild_seq ON confessions (guildId, seq);
+
+  CREATE TABLE IF NOT EXISTS confession_likes (
+    confessionId INTEGER NOT NULL,
+    userId TEXT NOT NULL,
+    createdAt INTEGER NOT NULL,
+    PRIMARY KEY (confessionId, userId)
+  );
 `);
 
-for (const table of ['donation_transactions', 'donation_orders', 'donation_settings', 'payment_events', 'payment_orders']) {
+const datingProfileCols = db.prepare('PRAGMA table_info(dating_profiles)').all().map((c) => c.name);
+if (!datingProfileCols.includes('gender')) db.exec("ALTER TABLE dating_profiles ADD COLUMN gender TEXT NOT NULL DEFAULT 'other'");
+if (!datingProfileCols.includes('preference')) db.exec("ALTER TABLE dating_profiles ADD COLUMN preference TEXT NOT NULL DEFAULT 'all'");
+if (!datingProfileCols.includes('interests')) db.exec("ALTER TABLE dating_profiles ADD COLUMN interests TEXT NOT NULL DEFAULT ''");
+if (!datingProfileCols.includes('nickname')) db.exec('ALTER TABLE dating_profiles ADD COLUMN nickname TEXT');
+
+const datingSwipeCols = db.prepare('PRAGMA table_info(dating_swipes)').all().map((c) => c.name);
+if (!datingSwipeCols.includes('isSuper')) db.exec('ALTER TABLE dating_swipes ADD COLUMN isSuper INTEGER NOT NULL DEFAULT 0');
+
+for (const table of ['donation_transactions', 'donation_orders', 'donation_settings', 'payment_events', 'payment_orders', 'tickets']) {
   db.exec(`DROP TABLE IF EXISTS ${table}`);
 }
 
@@ -407,7 +439,7 @@ db.exec(`
   CREATE TRIGGER IF NOT EXISTS trg_ledger_no_delete BEFORE DELETE ON coin_ledger
     BEGIN SELECT RAISE(ABORT, 'coin_ledger là bất biến'); END;
 
-  -- ===== GZW Management (nhân sự, xử phạt, kháng nghị, báo cáo, sự kiện, ticket) =====
+  -- ===== GZW Management (nhân sự, xử phạt, kháng nghị, báo cáo, sự kiện) =====
 CREATE TABLE IF NOT EXISTS appeals (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     guildId TEXT NOT NULL,
@@ -505,19 +537,6 @@ CREATE TABLE IF NOT EXISTS staff_tasks (
     status TEXT NOT NULL DEFAULT 'open',     -- open | done
     createdAt INTEGER NOT NULL,
     doneAt INTEGER
-  );
-
-CREATE TABLE IF NOT EXISTS tickets (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    guildId TEXT NOT NULL,
-    userId TEXT NOT NULL,
-    channelId TEXT,
-    category TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'open',     -- open | closed
-    claimedBy TEXT,
-    closedBy TEXT,
-    createdAt INTEGER NOT NULL,
-    closedAt INTEGER
   );
 
   -- ===== Booster Appreciation =====
@@ -858,6 +877,93 @@ db.exec(`
     feedbackChannelId TEXT,
     updatedAt INTEGER NOT NULL
   );
+
+  -- ===== Explore & Discovery (Thám hiểm, Cổ vật, Bản đồ kho báu, World Boss) =====
+  CREATE TABLE IF NOT EXISTS explore_profiles (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    level INTEGER NOT NULL DEFAULT 1,
+    xp INTEGER NOT NULL DEFAULT 0,
+    trips INTEGER NOT NULL DEFAULT 0,
+    mapFragments INTEGER NOT NULL DEFAULT 0,
+    luckCharges INTEGER NOT NULL DEFAULT 0,
+    streak INTEGER NOT NULL DEFAULT 0,
+    bossDamageTotal INTEGER NOT NULL DEFAULT 0,
+    lastExploreAt INTEGER NOT NULL DEFAULT 0,
+    createdAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId)
+  );
+
+  CREATE TABLE IF NOT EXISTS explore_bag (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    relicId TEXT NOT NULL,
+    qty INTEGER NOT NULL DEFAULT 0,
+    firstFoundAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId, relicId)
+  );
+
+  CREATE TABLE IF NOT EXISTS explore_codex (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    relicId TEXT NOT NULL,
+    biomeId TEXT NOT NULL,
+    discoveredAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId, relicId)
+  );
+
+  CREATE TABLE IF NOT EXISTS explore_encounters (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    biomeId TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    payloadJson TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'OPEN', -- OPEN | RESOLVED | EXPIRED
+    createdAt INTEGER NOT NULL,
+    resolvedAt INTEGER
+  );
+
+  CREATE TABLE IF NOT EXISTS explore_bosses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    bossId TEXT NOT NULL,
+    name TEXT NOT NULL,
+    emoji TEXT NOT NULL,
+    biomeId TEXT NOT NULL,
+    maxHp INTEGER NOT NULL,
+    currentHp INTEGER NOT NULL,
+    rewardPool INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'ACTIVE', -- ACTIVE | DEFEATED
+    spawnedBy TEXT NOT NULL,
+    channelId TEXT,
+    messageId TEXT,
+    createdAt INTEGER NOT NULL,
+    defeatedAt INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS idx_explore_bosses_active ON explore_bosses (guildId, status);
+
+  CREATE TABLE IF NOT EXISTS explore_boss_hits (
+    bossRecordId INTEGER NOT NULL,
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    damage INTEGER NOT NULL DEFAULT 0,
+    hits INTEGER NOT NULL DEFAULT 0,
+    lastHitAt INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (bossRecordId, userId)
+  );
+
+  -- ===== Fishing Minigame =====
+  CREATE TABLE IF NOT EXISTS fishing_catches (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    fishId TEXT NOT NULL,
+    count INTEGER NOT NULL DEFAULT 0,
+    unsoldCount INTEGER NOT NULL DEFAULT 0,
+    maxWeight REAL NOT NULL DEFAULT 0,
+    lastCaughtAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId, fishId)
+  );
 `);
 
 // ===== Migration: store_receipts =====
@@ -873,7 +979,7 @@ if (!boostCols.includes('source')) db.exec("ALTER TABLE boost_events ADD COLUMN 
 if (!boostCols.includes('linkedTo')) db.exec('ALTER TABLE boost_events ADD COLUMN linkedTo INTEGER');
 db.exec("UPDATE boost_events SET status = 'PENDING' WHERE status = 'REVIEW'");
 
-for (const table of ['donation_transactions', 'donation_orders', 'donation_settings', 'payment_events', 'payment_orders']) {
+for (const table of ['donation_transactions', 'donation_orders', 'donation_settings', 'payment_events', 'payment_orders', 'tickets']) {
   db.exec(`DROP TABLE IF EXISTS ${table}`);
 }
 db.filePath = DB_FILE;

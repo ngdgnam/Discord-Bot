@@ -20,16 +20,6 @@ module.exports = {
     reports: 'mod-log',
     eventAnnounce: 'events'
   },
-  ticketCategoryName: 'Tickets', // (tuỳ chọn) tên danh mục Discord để đặt kênh ticket, nếu không có thì để ngoài danh mục
-
-  ticketCategories: [
-    { id: 'report',  label: 'Báo cáo vi phạm',            emoji: '🚨' },
-    { id: 'appeal',  label: 'Khiếu nại quyết định',       emoji: '⚖️' },
-    { id: 'bug',     label: 'Lỗi bot / giao dịch coin',   emoji: '🐞' },
-    { id: 'item',    label: 'Hỗ trợ vật phẩm & nâng cấp', emoji: '🛒' },
-    { id: 'event',   label: 'Sự kiện',                    emoji: '🎉' },
-    { id: 'feedback',label: 'Góp ý cho server',           emoji: '💡' }
-  ],
 
   // Quyền Discord KHÔNG được phép có trong role menu (chống leo thang quyền)
   dangerousPerms: [

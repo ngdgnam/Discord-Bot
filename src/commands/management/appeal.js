@@ -7,7 +7,7 @@ const WHY = {
   notyours: '❌ Case này không tồn tại hoặc không phải của bạn.',
   revoked: 'ℹ️ Case này đã được thu hồi rồi.',
   type: '❌ Loại case này không cần kháng nghị.',
-  already_denied: '❌ Kháng nghị cho case này đã bị từ chối — hãy mở ticket loại "Khiếu nại" nếu có thêm bằng chứng.',
+  already_denied: '❌ Kháng nghị cho case này đã bị từ chối — hãy liên hệ trực tiếp quản trị viên nếu có thêm bằng chứng.',
   pending: 'ℹ️ Case này đã có kháng nghị đang chờ xử lý.'
 };
 

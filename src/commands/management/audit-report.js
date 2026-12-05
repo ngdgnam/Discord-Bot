@@ -13,7 +13,7 @@ module.exports = {
     .setDescription('Báo cáo & thống kê cho nhân sự có quyền xem (audit)')
     .setDMPermission(false)
     .addSubcommand((s) => s.setName('overview').setDescription('Tổng quan thành viên, hoạt động, kinh tế'))
-    .addSubcommand((s) => s.setName('moderation').setDescription('Thống kê kiểm duyệt, báo cáo, kháng nghị, ticket (30 ngày)'))
+    .addSubcommand((s) => s.setName('moderation').setDescription('Thống kê kiểm duyệt, báo cáo, kháng nghị (30 ngày)'))
     .addSubcommand((s) => s.setName('export').setDescription('Xuất CSV (chỉ gồm cột được phép xem)')
       .addStringOption((o) => o.setName('loai').setDescription('Dữ liệu').setRequired(true)
         .addChoices({ name: 'Sổ cái coin', value: 'ledger' }, { name: 'Kiểm duyệt', value: 'moderation' }, { name: 'Sự kiện', value: 'events' }, { name: 'Booster', value: 'boosts' }))
@@ -44,7 +44,7 @@ module.exports = {
       const f = (rows, k) => rows.length ? rows.map((r) => `${r[k]}: **${r.n}**`).join(' · ') : '—';
       e.setTitle('🛡️ Moderation (30 ngày)').addFields(
         { name: 'Case', value: f(m.byType, 'type') }, { name: 'Báo cáo', value: f(m.reports, 'status') },
-        { name: 'Kháng nghị', value: f(m.appeals, 'status') }, { name: 'Ticket theo loại', value: f(m.tickets, 'category') });
+        { name: 'Kháng nghị', value: f(m.appeals, 'status') });
       return interaction.reply({ embeds: [e], flags: MessageFlags.Ephemeral });
     }
     // export
