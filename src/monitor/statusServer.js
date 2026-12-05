@@ -11,6 +11,7 @@ const { state, gatewayStatus } = require('./healthState');
 const metrics = require('./metrics');
 const uptime = require('./uptime');
 const periodicReport = require('./periodicReport');
+const keepAlive = require('../services/keepAlive');
 
 // Trang chính là index.html nằm cùng cấp package.json; script của trang ở monitor/public/app.js
 const ROOT_DIR = path.join(__dirname, '..', '..');
@@ -49,7 +50,7 @@ function readPublic(file) {
 
 function send(req, res, code, body, type) {
   const buf = Buffer.isBuffer(body) ? body : Buffer.from(body);
-  res.writeHead(code, { ...SECURITY_HEADERS, 'Content-Type': type, 'Content-Length': buf.length });
+  res.writeHead(code, { ...SECURITY_HEADERS, 'X-Bot-Instance': keepAlive.INSTANCE_ID, 'Content-Type': type, 'Content-Length': buf.length });
   res.end(req.method === 'HEAD' ? undefined : buf);
 }
 const sendJson = (req, res, code, obj) => send(req, res, code, JSON.stringify(obj), 'application/json; charset=utf-8');
@@ -189,6 +190,7 @@ function start(client) {
 
       const pathname = (req.url || '/').split('?')[0];
       const ip = clientIp(req);
+      try { keepAlive.learnFromRequest(req); } catch { /* keep-alive là phần phụ */ }
 
       if (ROUTES[pathname]) {
         const [file, type] = ROUTES[pathname];

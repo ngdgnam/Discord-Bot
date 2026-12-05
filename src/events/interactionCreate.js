@@ -2,6 +2,7 @@ const { Collection, EmbedBuilder, MessageFlags } = require('discord.js');
 const config = require('../config/config');
 const { elevate } = require('../services/superAdmin');
 const metrics = require('../monitor/metrics');
+const { armAutoDefer } = require('../services/interactionGuard');
 
 const seenInteractions = new Set();
 
@@ -30,7 +31,7 @@ module.exports = {
       return interaction.reply({
         content: 'Bot chưa được thêm vào server này. Hãy mời bot vào server với scope `bot` và `applications.commands`, rồi thử lại.',
         flags: MessageFlags.Ephemeral
-      });
+      }).catch(() => {});
     }
 
     const command = client.commands.get(interaction.commandName);
@@ -58,17 +59,24 @@ module.exports = {
         return interaction.reply({
           content: `⏳ Vui lòng chờ ${timeLeft}s nữa trước khi dùng lại \`/${command.data.name}\`.`,
           flags: MessageFlags.Ephemeral
-        });
+        }).catch(() => {});
       }
     }
     timestamps.set(interaction.user.id, now);
     setTimeout(() => timestamps.delete(interaction.user.id), cooldownAmount);
 
+    // Lệnh chạy chậm (DB, API, hosting nghẽn) thì tự defer trước mốc 3 giây của Discord.
+    const disarm = command.autoDefer === false
+      ? () => {}
+      : armAutoDefer(interaction, { log: (msg) => process.stderr.write(`[interaction] ${msg}\n`) });
+
     const startedAt = Date.now();
     try {
       await command.execute(interaction, client);
+      disarm();
       metrics.recordCommand(command.data.name, Date.now() - startedAt, true);
     } catch (err) {
+      disarm();
       metrics.recordCommand(command.data.name, Date.now() - startedAt, false);
       if (err && (err.code === 40060 || err.code === 10062)) return;
       console.error(`❌ Lỗi khi thực thi lệnh ${interaction.commandName}:`, err);
@@ -76,7 +84,9 @@ module.exports = {
         .setColor(config.colors.danger)
         .setDescription('❌ Đã có lỗi xảy ra khi thực thi lệnh này.');
 
-      if (interaction.replied || interaction.deferred) {
+      if (interaction.deferred && !interaction.replied) {
+        await interaction.editReply({ embeds: [errorEmbed] }).catch(() => {});
+      } else if (interaction.replied || interaction.deferred) {
         await interaction.followUp({ embeds: [errorEmbed], flags: MessageFlags.Ephemeral }).catch(() => {});
       } else {
         await interaction.reply({ embeds: [errorEmbed], flags: MessageFlags.Ephemeral }).catch(() => {});

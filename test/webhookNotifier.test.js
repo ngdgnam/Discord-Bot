@@ -2,7 +2,7 @@
 
 process.env.ERROR_WEBHOOK_URL = 'https://discord.com/api/webhooks/123456789012345678/abcDEF_ghi-123';
 process.env.ALERT_MENTION_USER_ID = '987654321098765432';
-process.env.DISCORD_TOKEN = 'MTUzMDA5Njk2Mzg5NzUyNDIyNA.Gh6qmy.PLNe47CmEeDOS-n6J8ffMsbkxHHdsyFckDyLos';
+process.env.DISCORD_TOKEN = 'FAKE000000.TEST00.FAKE_TEST_TOKEN_123456';
 
 
 const test = require('node:test');

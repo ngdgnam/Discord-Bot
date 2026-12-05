@@ -77,6 +77,7 @@ File `.env` vẫn dùng được khi chạy trên máy cá nhân, nhưng biến 
 | `DASHBOARD_TOKEN` | Không | Mật khẩu xem web trạng thái (không đặt = trang công khai, chỉ hiện thông tin tổng quát) |
 | `PORT` | Không | Cổng web trạng thái (mặc định 3000) |
 | `AUTO_FIX` | Không | `true` (mặc định) hoặc `false` để tắt tự khắc phục |
+| `KEEPALIVE_URL`, `KEEPALIVE_AUTO` | Không | URL công khai để tự ping chống Passenger tắt tiến trình; không đặt thì tự học URL (tắt bằng `KEEPALIVE_AUTO=false`) |
 | `RECOVERY_GRACE_SECONDS`, `RECOVERY_MAX_ATTEMPTS` | Không | Sau bao lâu mất kết nối thì chủ động đăng nhập lại (120s), số lần thử tối đa trước khi thoát (5) |
 | `MAX_MEMORY_MB` | Không | Vượt ngưỡng RAM này (2 lần kiểm tra liên tiếp, ~60 giây) thì tự khởi động lại gọn. Không đặt = tự tính bằng 85% giới hạn RAM của container/cgroup (Docker `mem_limit`, systemd `MemoryMax`...), không phát hiện được giới hạn thì tắt. `0` = tắt hẳn |
 | `HANG_TIMEOUT_SECONDS` | Không | Supervisor kill và chạy lại bot nếu không nhận được heartbeat quá số giây này, tức bot bị treo (120) |
@@ -142,6 +143,24 @@ journalctl -u discord-bot -f
 ```
 
 ### Hosting Plesk (Passenger)
+
+**Vì sao bot hay "mất" lệnh / báo "The application did not respond" trên Plesk:** Passenger tự tắt tiến trình Node khi không có request web nào trong ~5 phút, và chỉ bật lại khi có người truy cập web. Bot Discord lúc đó offline, lệnh slash không ai trả lời cho tới khi restart app.
+
+Bot đã tự xử lý:
+
+- **Keep-alive tự động:** khi chạy trong Passenger mà chưa đặt `KEEPALIVE_URL`, bot tự học URL công khai từ request đầu tiên, xác minh rồi tự ping `/health` mỗi 4 phút để Passenger không tắt tiến trình. Đặt `KEEPALIVE_URL=https://ten-mien-cua-ban` nếu muốn chỉ định rõ.
+- **Tự defer lệnh chậm:** lệnh nào chưa trả lời sau ~2 giây sẽ được bot tự `deferReply` (hiện "đang suy nghĩ…") nên không còn lỗi hết hạn 3 giây.
+- **Backup không chặn bot:** nén backup chạy nền, không làm đứng vòng lặp sự kiện.
+
+Nên thêm trong Plesk → Websites & Domains → **Apache & nginx Settings** → *Additional nginx directives*:
+
+```nginx
+passenger_min_instances 1;
+passenger_max_instances 1;
+```
+
+(`min_instances 1` giữ tiến trình không bị tắt khi rảnh; `max_instances 1` tránh Passenger bật thêm tiến trình thứ hai làm bot đăng nhập lại.) Nếu Plesk dùng Apache cho Node.js thì thêm vào *Additional Apache directives*: `PassengerMinInstances 1` và `PassengerMaxInstances 1`.
+
 
 Thêm Scheduled Task mỗi 5 phút chạy `/bin/sh /đường/dẫn/bot/scripts/watchdog.sh`. Watchdog gọi `/health`, tự bật lại app khi lỗi, tự deploy code mới từ GitHub (quay lại bản cũ nếu `/health` lỗi sau khi deploy) và báo webhook. Cấu hình tuỳ chọn ở `scripts/watchdog.conf` (xem `scripts/watchdog.conf.example`); để trống `ALERT_WEBHOOK` thì watchdog dùng `ERROR_WEBHOOK_URL` trong `.env`.
 

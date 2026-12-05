@@ -28,6 +28,13 @@ const EXCLUDE_TABLES = new Set(['backup_state']);
 const VOLATILE_TABLES = new Set(['bot_meta']); // đổi liên tục (đếm giờ online), không tính vào "dữ liệu có đổi không"
 const SAFE_NAME = /^[A-Za-z0-9_]+$/;
 
+// Nén/giải nén trên threadpool của libuv thay vì *Sync để không chặn vòng lặp sự kiện
+// (gzipSync level 9 với DB lớn có thể đứng vài giây -> slash command bị "The application did not respond").
+const { promisify } = require('util');
+const gzipAsync = promisify(zlib.gzip);
+const gunzipAsync = promisify(zlib.gunzip);
+const yieldLoop = () => new Promise((resolve) => setImmediate(resolve));
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const log = (msg) => process.stderr.write(`[backup] ${msg}\n`);
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
@@ -258,7 +265,7 @@ async function loadNewest(tp, groups) {
       for (let i = 1; i <= g.total; i++) bufs.push(await tp.download(g.parts[i].url));
       const gz = Buffer.concat(bufs);
       if (sha256(gz) !== g.sha) throw new Error('sai mã kiểm tra (sha256)');
-      const dump = JSON.parse(zlib.gunzipSync(gz).toString('utf8'));
+      const dump = JSON.parse((await gunzipAsync(gz)).toString('utf8'));
       return { group: g, dump };
     } catch (err) {
       lastErr = err;
@@ -305,11 +312,13 @@ async function runBackup({ reason = 'định kỳ', force = false } = {}) {
   try {
     const { db, local } = deps();
     const dump = dumpDatabase(db);
+    await yieldLoop(); // nhường cho interaction đang chờ trước khi băm/nén
     const fp = fingerprint(dump);
     const lastAt = local.getNum('lastBackupAt', 0);
     if (!force && fp === local.get('lastFingerprint') && Date.now() - lastAt < HEARTBEAT_MS) return { skipped: 'unchanged' };
 
-    const gz = zlib.gzipSync(Buffer.from(JSON.stringify(dump)), { level: 9 });
+    await yieldLoop();
+    const gz = await gzipAsync(Buffer.from(JSON.stringify(dump)), { level: 6 });
     const sha = sha256(gz);
     const id = `${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`;
     const parts = splitBuffer(gz);
