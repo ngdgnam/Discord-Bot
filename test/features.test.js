@@ -685,18 +685,23 @@ test('welcomeBanner render ra ảnh PNG hợp lệ màu tím-hồng-đen chứa 
   assert.equal(png.subarray(0, 4).toString('hex'), '89504e47');
 });
 
-test('welcome-view và welcome-test chỉ cho phép chủ sở hữu 1015763488938938388 chạy', async () => {
-  const viewCmd = require('../src/commands/community/welcome-view');
-  const testCmd = require('../src/commands/community/welcome-test');
+test('welcome-hqmt (view & test) chỉ cho phép chủ sở hữu 1015763488938938388 chạy', async () => {
+  const hqmtCmd = require('../src/commands/community/welcome-hqmt');
 
   const replies = [];
-  const otherInteraction = {
+  const otherView = {
     user: { id: '111111111111111111' },
+    options: { getSubcommand: () => 'view' },
+    reply: async (p) => { replies.push(p); }
+  };
+  const otherTest = {
+    user: { id: '111111111111111111' },
+    options: { getSubcommand: () => 'test' },
     reply: async (p) => { replies.push(p); }
   };
 
-  await viewCmd.execute(otherInteraction);
-  await testCmd.execute(otherInteraction);
+  await hqmtCmd.execute(otherView);
+  await hqmtCmd.execute(otherTest);
   assert.equal(replies.length, 2);
   assert.ok(replies[0].content.includes('không có quyền'));
   assert.ok(replies[1].content.includes('không có quyền'));
