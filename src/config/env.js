@@ -8,7 +8,8 @@ try { require('dotenv').config(); } catch { /* dotenv chỉ là phương án ph�
 // Các biến có thể đọc từ file qua <TÊN>_FILE (kiểu Docker secrets).
 const FILE_CAPABLE = [
   'DISCORD_TOKEN', 'CLIENT_ID', 'GUILD_ID', 'CASH_PRIZE_APPROVER_IDS',
-  'ERROR_WEBHOOK_URL', 'DASHBOARD_TOKEN', 'BACKUP_WEBHOOK_URL', 'SUPER_ADMIN_IDS'
+  'ERROR_WEBHOOK_URL', 'DASHBOARD_TOKEN', 'BACKUP_WEBHOOK_URL', 'SUPER_ADMIN_IDS',
+  'SEPAY_API_KEY', 'SEPAY_DISCORD_WEBHOOK_URL'
 ];
 
 for (const name of FILE_CAPABLE) {
@@ -95,6 +96,10 @@ module.exports = Object.freeze({
   KEEPALIVE_URL: str('KEEPALIVE_URL'),
   KEEPALIVE_INTERVAL_MINUTES: int('KEEPALIVE_INTERVAL_MINUTES', 1, { min: 1, max: 30 }),
   KEEPALIVE_AUTO: bool('KEEPALIVE_AUTO', true), // chạy trong Passenger mà chưa đặt KEEPALIVE_URL: tự học URL công khai từ request
+
+  // --- SePay Webhook (thông báo chuyển khoản & đối soát hoá đơn Store) ---
+  SEPAY_API_KEY: str('SEPAY_API_KEY'),
+  SEPAY_DISCORD_WEBHOOK_URL: webhookUrl('SEPAY_DISCORD_WEBHOOK_URL'),
 
   // --- Web báo tình hình ---
   DASHBOARD_ENABLED: bool('DASHBOARD_ENABLED', true),

@@ -984,6 +984,23 @@ db.exec(`
     lastCaughtAt INTEGER NOT NULL,
     PRIMARY KEY (guildId, userId, fishId)
   );
+
+  CREATE TABLE IF NOT EXISTS bank_transfers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sepayId INTEGER UNIQUE,
+    gateway TEXT NOT NULL,
+    accountNumber TEXT,
+    transferType TEXT NOT NULL CHECK (transferType IN ('in', 'out')),
+    transferAmount INTEGER NOT NULL,
+    accumulated INTEGER,
+    code TEXT,
+    content TEXT,
+    referenceCode TEXT,
+    transactionDate TEXT,
+    matchedOrderCode TEXT,
+    createdAt INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_bank_transfers_created ON bank_transfers (createdAt DESC);
 `);
 
 // ===== Migration: store_receipts =====
