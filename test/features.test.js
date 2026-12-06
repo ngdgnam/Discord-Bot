@@ -701,3 +701,37 @@ test('welcome-view và welcome-test chỉ cho phép chủ sở hữu 10157634889
   assert.ok(replies[0].content.includes('không có quyền'));
   assert.ok(replies[1].content.includes('không có quyền'));
 });
+
+test('help gửi công khai ra kênh, chia danh mục bằng menu và có link lệnh bấm chạy được </cmd:id>', async () => {
+  const helpCmd = require('../src/commands/utility/help');
+  const fakeClient = {
+    user: { username: 'GZW', displayAvatarURL: () => 'https://example.com/bot.png' },
+    commands: new Map([
+      ['caro', { group: 'Minigame', data: { name: 'caro', description: 'Chơi Caro 3x3' } }],
+      ['tinder', { group: 'Cộng đồng', data: { name: 'tinder', description: 'Ghép đôi 18+' } }]
+    ]),
+    application: {
+      commands: {
+        cache: new Map([
+          ['c1', { name: 'caro', id: '111222333' }],
+          ['c2', { name: 'tinder', id: '444555666' }]
+        ])
+      }
+    }
+  };
+
+  let sentPayload = null;
+  await helpCmd.execute({
+    guild: null,
+    options: { getString: () => null },
+    reply: async (p) => { sentPayload = p; }
+  }, fakeClient);
+
+  assert.ok(sentPayload);
+  assert.equal(sentPayload.flags, undefined); // Công khai ra kênh, không Ephemeral
+  assert.equal(sentPayload.components.length, 2); // Select Menu + Quick Buttons
+  assert.ok(JSON.stringify(sentPayload.embeds[0].toJSON()).includes('</caro:111222333>'));
+
+  const catPayload = helpCmd.buildHelpPayload(fakeClient, null, 'Minigame');
+  assert.ok(JSON.stringify(catPayload.embeds[0].toJSON()).includes('</caro:111222333>'));
+});

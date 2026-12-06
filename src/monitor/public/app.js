@@ -19,8 +19,73 @@
   try { token = localStorage.getItem(TOKEN_KEY) || ''; } catch { /* trình duyệt chặn storage */ }
 
   let timer = null;
-  // Để đồng hồ chạy từng giây giữa hai lần tải số liệu
-  let clockBase = null; // { totalSec, sessionSec, fetchedAt, running }
+  let clockBase = null;
+  let allCommands = [];
+  let activeGroup = 'ALL';
+  let searchQuery = '';
+
+  function renderCommands() {
+    const grid = $('cmdGrid');
+    const tabs = $('cmdTabs');
+    if (!grid || !tabs) return;
+
+    const groups = ['ALL', ...new Set(allCommands.map((c) => c.group || 'Tiện ích'))];
+    tabs.replaceChildren();
+    for (const g of groups) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `tab-btn ${activeGroup === g ? 'active' : ''}`;
+      btn.textContent = g === 'ALL' ? `Tất cả (${allCommands.length})` : g;
+      btn.addEventListener('click', () => { activeGroup = g; renderCommands(); });
+      tabs.appendChild(btn);
+    }
+
+    const q = searchQuery.trim().toLowerCase();
+    const filtered = allCommands.filter((c) => {
+      if (activeGroup !== 'ALL' && (c.group || 'Tiện ích') !== activeGroup) return false;
+      if (!q) return true;
+      return c.name.toLowerCase().includes(q)
+        || c.description.toLowerCase().includes(q)
+        || (c.subcommands || []).some((s) => s.toLowerCase().includes(q));
+    });
+
+    setText('cmdCountNote', `Hiển thị ${filtered.length} / ${allCommands.length} lệnh đang hoạt động`);
+    grid.replaceChildren();
+    if (!filtered.length) {
+      const empty = document.createElement('p');
+      empty.className = 'empty';
+      empty.textContent = 'Không tìm thấy lệnh phù hợp với từ khoá này.';
+      grid.appendChild(empty);
+      return;
+    }
+
+    for (const cmd of filtered) {
+      const card = document.createElement('div');
+      card.className = 'cmd-item';
+      const head = document.createElement('div');
+      head.className = 'cmd-head';
+      const nameEl = document.createElement('span');
+      nameEl.className = 'cmd-name';
+      nameEl.textContent = `/${cmd.name}`;
+      const grpEl = document.createElement('span');
+      grpEl.className = 'cmd-group';
+      grpEl.textContent = cmd.group;
+      head.append(nameEl, grpEl);
+
+      const desc = document.createElement('p');
+      desc.className = 'cmd-desc';
+      desc.textContent = cmd.description;
+      card.append(head, desc);
+
+      if (cmd.subcommands && cmd.subcommands.length) {
+        const subs = document.createElement('p');
+        subs.className = 'cmd-subs';
+        subs.textContent = `Sub: ${cmd.subcommands.join(' · ')}`;
+        card.appendChild(subs);
+      }
+      grid.appendChild(card);
+    }
+  }
 
   const fmtNumber = (n) => new Intl.NumberFormat('vi-VN').format(n);
   const fmtTime = (ts) => new Date(ts).toLocaleString('vi-VN', { hour12: false });
@@ -101,9 +166,18 @@
     $('content').hidden = false;
 
     document.body.dataset.status = data.status;
-    document.title = `${STATUS_TEXT[data.status] || 'Tình hình bot'} · ${data.bot ? data.bot.tag : 'Bot'}`;
-    setText('botName', data.bot ? data.bot.tag : 'Bot Discord');
+    document.title = `${STATUS_TEXT[data.status] || 'Tình hình bot'} · ${data.bot ? data.bot.tag : 'GZW Bot'}`;
+    setText('botName', data.bot ? data.bot.tag : 'GZW Bot System');
     setText('statusText', STATUS_TEXT[data.status] || data.status);
+    const avt = $('botAvatar');
+    if (avt && data.bot && data.bot.avatar) {
+      avt.src = data.bot.avatar;
+      avt.hidden = false;
+    }
+    if (Array.isArray(data.commandCatalog)) {
+      allCommands = data.commandCatalog;
+      renderCommands();
+    }
 
     const u = data.uptime;
     clockBase = {
@@ -240,6 +314,13 @@
     try { localStorage.setItem(TOKEN_KEY, token); } catch { /* bỏ qua */ }
     load();
   });
+
+  if ($('cmdSearch')) {
+    $('cmdSearch').addEventListener('input', (event) => {
+      searchQuery = event.target.value || '';
+      renderCommands();
+    });
+  }
 
   document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
 

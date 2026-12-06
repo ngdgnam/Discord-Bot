@@ -29,7 +29,7 @@ const SECURITY_HEADERS = {
   'Referrer-Policy': 'no-referrer',
   'Cache-Control': 'no-store',
   'Content-Security-Policy':
-    "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' https: data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 };
 
 const log = (msg) => process.stderr.write(`[dashboard] ${msg}\n`);
@@ -105,9 +105,24 @@ function snapshot(client, full) {
   let members = 0;
   for (const guild of client.guilds.cache.values()) members += guild.memberCount || 0;
 
+  const commandCatalog = client.commands
+    ? [...client.commands.values()].map((c) => {
+        const json = c.data && typeof c.data.toJSON === 'function' ? c.data.toJSON() : {};
+        const subs = Array.isArray(json.options)
+          ? json.options.filter((o) => o.type === 1).map((o) => o.name)
+          : [];
+        return {
+          name: json.name || c.data?.name || '',
+          description: json.description || c.data?.description || '',
+          group: c.group || 'Tiện ích',
+          subcommands: subs
+        };
+      }).sort((a, b) => a.name.localeCompare(b.name))
+    : [];
+
   return {
     status: computeStatus(client),
-    bot: client.user ? { tag: client.user.tag } : null,
+    bot: client.user ? { tag: client.user.tag, avatar: client.user.displayAvatarURL?.({ size: 256 }) || null } : null,
     ping,
     uptime: safe(() => {
       const u = uptime.info(client);
@@ -144,6 +159,7 @@ function snapshot(client, full) {
     guilds: client.guilds.cache.size,
     members,
     commands: client.commands ? client.commands.size : 0,
+    commandCatalog,
     shards: [...client.ws.shards.values()].map((s) => ({ id: s.id, status: SHARD_STATUS[s.status] || String(s.status) })),
     memory: { rssMB: Math.round(mem.rss / 1048576), heapUsedMB: Math.round(mem.heapUsed / 1048576) },
     node: process.version,
