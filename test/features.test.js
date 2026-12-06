@@ -564,3 +564,72 @@ test('tinder chặn tạo trùng tài khoản (1 user = 1 hồ sơ) và trùng b
   assert.equal(ed.profile.location, 'Đà Nẵng');
   assert.equal(ed.profile.profileNo, c1.profile.profileNo);
 });
+
+test('werewolf (Ma Sói) chia vai từ 4 người, giữ lịch sử bảo vệ qua đêm và xử lý force/skip chuẩn', () => {
+  const ww = require('../src/services/werewolf');
+  assert.equal(ww.MIN_PLAYERS, 4);
+  const roles4 = ww.assignRoles(4);
+  assert.equal(roles4.length, 4);
+  assert.equal(roles4.filter((r) => r === 'wolf').length, 1);
+  assert.ok(roles4.includes('seer') && roles4.includes('guard') && roles4.includes('villager'));
+
+  const now = Date.now();
+  const gid = db.prepare(`
+    INSERT INTO werewolf_games (guildId, channelId, hostId, phase, status, round, createdAt, startedAt, updatedAt)
+    VALUES ('g_ww', 'c_ww', 'u1', 'night', 'active', 1, ?, ?, ?)
+  `).run(now, now, now).lastInsertRowid;
+
+  const insPlayer = db.prepare('INSERT INTO werewolf_players (gameId, userId, role, alive, joinedAt) VALUES (?, ?, ?, 1, ?)');
+  insPlayer.run(gid, 'u1', 'wolf', now);
+  insPlayer.run(gid, 'u2', 'seer', now);
+  insPlayer.run(gid, 'u3', 'guard', now);
+  insPlayer.run(gid, 'u4', 'villager', now);
+
+  const insAct = db.prepare('INSERT INTO werewolf_actions (gameId, round, phase, userId, action, targetId, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  insAct.run(gid, 1, 'night', 'u1', 'kill', 'u4', now);
+  insAct.run(gid, 1, 'night', 'u2', 'inspect', 'u1', now);
+  insAct.run(gid, 1, 'night', 'u3', 'protect', 'u4', now);
+
+  // Guard protected u4 -> nobody eliminated, advances to Day 1, and Night 1 action history stays for Guard next-night check
+  const nightRes = ww.tryResolve(gid);
+  assert.ok(nightRes);
+  assert.equal(nightRes.eliminated, null);
+  assert.equal(nightRes.game.phase, 'day');
+  assert.equal(nightRes.game.round, 1);
+  const kept = db.prepare("SELECT targetId FROM werewolf_actions WHERE gameId = ? AND round = 1 AND phase = 'night' AND userId = 'u3'").get(gid);
+  assert.equal(kept?.targetId, 'u4');
+
+  // Force resolve Day 1 with skip vote -> moves cleanly to Night 2
+  insAct.run(gid, 1, 'day', 'u2', 'vote', 'skip', now);
+  const dayRes = ww.tryResolve(gid, { force: true });
+  assert.ok(dayRes);
+  assert.equal(dayRes.eliminated, null);
+  assert.equal(dayRes.game.phase, 'night');
+  assert.equal(dayRes.game.round, 2);
+
+  const active = ww.getActiveGameInChannel('g_ww', 'c_ww');
+  assert.equal(active?.id, gid);
+  assert.ok(ww.buildStatusSummary(active).data.title.includes(`#${gid}`));
+  assert.ok(ww.buildSetupPanel().components[0].components.length >= 2);
+});
+
+test('tinder my-profile chứa đủ nút chỉnh sửa/công khai/tạm ẩn/xoá và chặn xem public nếu chưa công khai', async () => {
+  const priv = social.upsertDatingProfile('g_priv', 'u_priv', {
+    age: 22,
+    bio: 'Hồ sơ riêng tư chưa công khai.',
+    lookingFor: 'both',
+    nickname: 'SecretUser'
+  });
+  const fakeUser = { id: 'u_priv', username: 'secret', displayAvatarURL: () => 'https://example.com/a.png' };
+  const selfCard = social.profileCardPayload(priv, fakeUser, { mode: 'self' });
+  const selfStr = JSON.stringify(selfCard.components[0].toJSON());
+  for (const id of ['dating:selfphoto:edit', 'dating:selfphoto:publish', 'dating:selfphoto:toggle', 'dating:likes_btn', 'dating:matches_btn', 'dating:selfphoto:erase_confirm']) {
+    assert.ok(selfStr.includes(id), `Thiếu nút ${id}`);
+  }
+
+  // Chưa công khai thì public view từ chối hiển thị
+  const mockInteraction = { guildId: 'g_priv', user: { id: 'u_other' } };
+  const mockClient = { users: { fetch: async () => fakeUser } };
+  const blockedPub = await social.photoSlidePayload(mockInteraction, mockClient, 'u_priv', 0, 'public');
+  assert.ok(JSON.stringify(blockedPub.components[0].toJSON()).includes('không còn khả dụng'));
+});

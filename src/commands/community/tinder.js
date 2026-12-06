@@ -46,6 +46,9 @@ module.exports = {
       .addStringOption((o) => o.setName('link-anh').setDescription('Hoặc dán link ảnh https:// (tuỳ chọn)').setMaxLength(500))
       .addStringOption((o) => o.setName('mo-ta').setDescription('Chú thích ngắn cho ảnh (tuỳ chọn)').setMaxLength(100)))
     .addSubcommand((sub) => sub
+      .setName('my-profile')
+      .setDescription('Xem hồ sơ Tinder của chính bạn kèm nút chỉnh sửa, công khai & quản lý'))
+    .addSubcommand((sub) => sub
       .setName('photos')
       .setDescription('Xem trước thẻ Tinder + công khai hồ sơ & quản lý album ảnh'))
     .addSubcommand((sub) => sub
@@ -247,6 +250,24 @@ module.exports = {
       return interaction.editReply(preview);
     }
 
+    if (sub === 'my-profile') {
+      const profile = social.getDatingProfile(guildId, userId);
+      if (!profile) {
+        const row = new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setCustomId('dating:create_profile_btn').setLabel('Tạo Profile ngay').setEmoji('📝').setStyle(ButtonStyle.Success)
+        );
+        return interaction.reply({
+          content: 'ℹ️ Bạn chưa có hồ sơ Tinder nào trong server này. Bấm nút bên dưới để tạo ngay nhé!',
+          components: [row],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+      const count = social.getDatingPhotos(guildId, userId).length;
+      const banner = `🪪 **Hồ sơ Tinder của bạn (#${profile.profileNo || 1}):** Dùng các nút bên dưới để chỉnh sửa, công khai/gỡ, tạm ẩn hoặc quản lý ảnh (**${count}/${social.MAX_DATING_PHOTOS}** ảnh).`;
+      const preview = social.profileCardPayload(profile, interaction.user, { mode: 'self', bannerText: banner });
+      return interaction.reply({ ...preview, flags: MessageFlags.Ephemeral | preview.flags });
+    }
+
     if (sub === 'photos') {
       const profile = db.prepare('SELECT * FROM dating_profiles WHERE guildId = ? AND userId = ?').get(guildId, userId);
       if (!profile) {
@@ -391,13 +412,14 @@ module.exports = {
         .setColor(0xec4899)
         .setTitle('💘 Khu Vực Ghép Đôi Tinder 18+')
         .setDescription([
-          '• Dùng `/tinder profile` & `/tinder add-photo` để tạo thẻ 18+, thêm 1–3 ảnh, chọn khu vực, giới tính & sở thích.',
+          '• Bấm **📝 Tạo Profile** (hoặc `/tinder profile`) để tạo thẻ 18+, rồi dùng `/tinder add-photo` thêm 1–3 ảnh.',
           '• Bấm **🔥 Lướt Tinder ngay** bên dưới (hoặc `/tinder discover`) để lướt album ảnh, xem % hợp gu, Thích / Super Like!',
-          '• Dùng `/tinder matches` và `/tinder likes` để xem người đã match hoặc đang thầm thích bạn.'
+          '• Dùng **🌐 Hồ sơ công khai** (`/tinder public`), `/tinder matches` và `/tinder likes` để xem kết nối của bạn.'
         ].join('\n'));
       const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId('dating:create_profile_btn').setLabel('Tạo Profile').setEmoji('📝').setStyle(ButtonStyle.Success),
         new ButtonBuilder().setCustomId('dating:browse_btn').setLabel('Lướt Tinder ngay').setEmoji('🔥').setStyle(ButtonStyle.Primary),
-        new ButtonBuilder().setCustomId('dating:public_btn').setLabel('Hồ sơ công khai').setEmoji('🌐').setStyle(ButtonStyle.Success),
+        new ButtonBuilder().setCustomId('dating:public_btn').setLabel('Hồ sơ công khai').setEmoji('🌐').setStyle(ButtonStyle.Secondary),
         new ButtonBuilder().setCustomId('dating:likes_btn').setLabel('Ai đang thích mình?').setEmoji('💖').setStyle(ButtonStyle.Secondary)
       );
       await target.send({ embeds: [embed], components: [row] });

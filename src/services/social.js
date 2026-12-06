@@ -479,7 +479,7 @@ function profileCardPayload(profile, user, { viewerProfile = null, photoIdx = 0,
     supers ? `**⭐ ${supers}** Super Like` : null,
     compat !== null ? `**💞 ${compat}%** hợp gu` : null,
     totalPhotos ? `**📸 ${safeIdx + 1}/${totalPhotos}** ảnh` : '*Chưa thêm ảnh (`/tinder add-photo`)*',
-    mode === 'self' ? (profile.isPublished ? '🌐 *Đang công khai*' : '🔒 *Chưa công khai*') : null
+    mode === 'self' ? (profile.enabled ? (profile.isPublished ? '🌐 *Đang công khai*' : '🔒 *Riêng tư*') : '⏸️ *Đang tạm ẩn*') : null
   ].filter(Boolean);
   container.addTextDisplayComponents(new TextDisplayBuilder().setContent(statsParts.join(' · ')));
 
@@ -500,15 +500,20 @@ function profileCardPayload(profile, user, { viewerProfile = null, photoIdx = 0,
       )
     );
   } else if (mode === 'self') {
-    const ctrlRow = new ActionRowBuilder().addComponents(
+    const ctrlRow1 = new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId('dating:selfphoto:edit')
+        .setLabel('Chỉnh sửa')
+        .setEmoji('✏️')
+        .setStyle(ButtonStyle.Primary),
       new ButtonBuilder()
         .setCustomId('dating:selfphoto:publish')
-        .setLabel(profile.isPublished ? 'Cập nhật bài công khai' : 'Công khai hồ sơ')
+        .setLabel(profile.isPublished ? 'Cập nhật công khai' : 'Công khai hồ sơ')
         .setEmoji(profile.isPublished ? '🔄' : '📢')
         .setStyle(ButtonStyle.Success)
     );
     if (profile.isPublished) {
-      ctrlRow.addComponents(
+      ctrlRow1.addComponents(
         new ButtonBuilder()
           .setCustomId('dating:selfphoto:unpublish')
           .setLabel('Gỡ công khai')
@@ -516,8 +521,18 @@ function profileCardPayload(profile, user, { viewerProfile = null, photoIdx = 0,
           .setStyle(ButtonStyle.Secondary)
       );
     }
+    ctrlRow1.addComponents(
+      new ButtonBuilder()
+        .setCustomId('dating:selfphoto:toggle')
+        .setLabel(profile.enabled ? 'Tạm ẩn' : 'Bật lại')
+        .setEmoji(profile.enabled ? '⏸️' : '▶️')
+        .setStyle(ButtonStyle.Secondary)
+    );
+    container.addActionRowComponents(ctrlRow1);
+
+    const ctrlRow2 = new ActionRowBuilder();
     if (activePhoto) {
-      ctrlRow.addComponents(
+      ctrlRow2.addComponents(
         new ButtonBuilder()
           .setCustomId(`dating:selfphoto:del:${activePhoto.id}`)
           .setLabel(`Xoá ảnh ${safeIdx + 1}`)
@@ -525,7 +540,24 @@ function profileCardPayload(profile, user, { viewerProfile = null, photoIdx = 0,
           .setStyle(ButtonStyle.Danger)
       );
     }
-    container.addActionRowComponents(ctrlRow);
+    ctrlRow2.addComponents(
+      new ButtonBuilder()
+        .setCustomId('dating:likes_btn')
+        .setLabel('Ai thích mình?')
+        .setEmoji('💖')
+        .setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder()
+        .setCustomId('dating:matches_btn')
+        .setLabel('Match')
+        .setEmoji('💘')
+        .setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder()
+        .setCustomId('dating:selfphoto:erase_confirm')
+        .setLabel('Xoá hồ sơ')
+        .setEmoji('⚠️')
+        .setStyle(ButtonStyle.Danger)
+    );
+    container.addActionRowComponents(ctrlRow2);
   }
 
   const components = [];
@@ -580,7 +612,8 @@ async function browsePayload(interaction, client, bannerText = null) {
 
 async function photoSlidePayload(interaction, client, targetUserId, photoIdx, mode = 'browse') {
   const viewer = db.prepare('SELECT * FROM dating_profiles WHERE guildId = ? AND userId = ?').get(interaction.guildId, interaction.user.id);
-  const profile = db.prepare('SELECT * FROM dating_profiles WHERE guildId = ? AND userId = ? AND enabled = 1 AND age >= 18')
+  const pubCond = mode === 'public' ? 'AND COALESCE(isPublished, 0) = 1' : '';
+  const profile = db.prepare(`SELECT * FROM dating_profiles WHERE guildId = ? AND userId = ? AND enabled = 1 AND age >= 18 ${pubCond}`)
     .get(interaction.guildId, targetUserId);
   if (!profile) {
     return {

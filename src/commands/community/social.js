@@ -1,6 +1,9 @@
 'use strict';
 
-const { SlashCommandBuilder, EmbedBuilder, MessageFlags, TextDisplayBuilder, ContainerBuilder } = require('discord.js');
+const {
+  SlashCommandBuilder, EmbedBuilder, MessageFlags, TextDisplayBuilder, ContainerBuilder,
+  ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, ButtonBuilder, ButtonStyle
+} = require('discord.js');
 const db = require('../../database/db');
 const core = require('../../config/core');
 const social = require('../../services/social');
@@ -127,6 +130,79 @@ module.exports = {
     const parts = interaction.customId.split(':');
     const action = parts[1];
 
+    if (action === 'create_profile_btn') {
+      const existing = social.getDatingProfile(interaction.guildId, interaction.user.id);
+      if (existing) {
+        const card = social.profileCardPayload(existing, interaction.user, {
+          mode: 'self',
+          bannerText: `⚠️ **Bạn đã có hồ sơ Tinder (#${existing.profileNo || 1}) rồi!** Mỗi tài khoản chỉ tạo **1 hồ sơ**.\n• Dùng \`/tinder edit\` để chỉnh sửa hoặc \`/tinder add-photo\` để thêm 1–3 ảnh.`
+        });
+        return interaction.reply({ ...card, flags: MessageFlags.Ephemeral | card.flags });
+      }
+      const modal = new ModalBuilder()
+        .setCustomId('dating:profilemodal')
+        .setTitle('Tạo Hồ Sơ Tinder 18+');
+      modal.addComponents(
+        new ActionRowBuilder().addComponents(
+          new TextInputBuilder().setCustomId('age').setLabel('Tuổi của bạn (bắt buộc từ 18+)').setStyle(TextInputStyle.Short).setPlaceholder('18').setMinLength(2).setMaxLength(2).setRequired(true)
+        ),
+        new ActionRowBuilder().addComponents(
+          new TextInputBuilder().setCustomId('nickname').setLabel('Biệt danh hiển thị (duy nhất, tuỳ chọn)').setStyle(TextInputStyle.Short).setPlaceholder('Để trống nếu dùng tên Discord').setMaxLength(40).setRequired(false)
+        ),
+        new ActionRowBuilder().addComponents(
+          new TextInputBuilder().setCustomId('location').setLabel('Khu vực / Tỉnh thành (tuỳ chọn)').setStyle(TextInputStyle.Short).setPlaceholder('Hà Nội, TP.HCM, Đà Nẵng...').setMaxLength(40).setRequired(false)
+        ),
+        new ActionRowBuilder().addComponents(
+          new TextInputBuilder().setCustomId('interests').setLabel('Sở thích / Game (cách nhau bởi dấu phẩy)').setStyle(TextInputStyle.Short).setPlaceholder('TFT, Cà phê, Nghe nhạc...').setMaxLength(120).setRequired(false)
+        ),
+        new ActionRowBuilder().addComponents(
+          new TextInputBuilder().setCustomId('bio').setLabel('Giới thiệu bản thân (tối thiểu 10 ký tự)').setStyle(TextInputStyle.Paragraph).setPlaceholder('Chia sẻ đôi nét về bạn và gu tìm kiếm...').setMinLength(10).setMaxLength(300).setRequired(true)
+        )
+      );
+      return interaction.showModal(modal);
+    }
+
+    if (action === 'profilemodal' && interaction.isModalSubmit()) {
+      const age = Number.parseInt(interaction.fields.getTextInputValue('age').trim(), 10);
+      if (!Number.isInteger(age) || age < 18 || age > 99) {
+        return interaction.reply({ content: '❌ Tuổi phải là số hợp lệ từ **18** đến **99**.', flags: MessageFlags.Ephemeral });
+      }
+      const nickname = interaction.fields.getTextInputValue('nickname').trim() || null;
+      const location = interaction.fields.getTextInputValue('location').trim();
+      const interests = interaction.fields.getTextInputValue('interests').trim();
+      const bio = interaction.fields.getTextInputValue('bio').trim();
+      if (bio.length < 10) {
+        return interaction.reply({ content: '❌ Phần giới thiệu cần ít nhất **10 ký tự**.', flags: MessageFlags.Ephemeral });
+      }
+
+      const created = social.createDatingProfile(interaction.guildId, interaction.user.id, {
+        age,
+        bio,
+        lookingFor: 'both',
+        gender: 'other',
+        preference: 'all',
+        interests,
+        location,
+        nickname
+      });
+      if (created.error === 'ALREADY_EXISTS') {
+        const card = social.profileCardPayload(created.profile, interaction.user, {
+          mode: 'self',
+          bannerText: `⚠️ **Bạn đã có hồ sơ Tinder (#${created.profile.profileNo || 1}) rồi!** Dùng \`/tinder edit\` để cập nhật.`
+        });
+        return interaction.reply({ ...card, flags: MessageFlags.Ephemeral | card.flags });
+      }
+      if (created.error === 'DUPLICATE_NICKNAME') {
+        return interaction.reply({ content: '❌ Biệt danh này đã có người sử dụng trong server. Bấm **📝 Tạo Profile** lại và chọn biệt danh khác nhé!', flags: MessageFlags.Ephemeral });
+      }
+
+      const card = social.profileCardPayload(created.profile, interaction.user, {
+        mode: 'self',
+        bannerText: `✅ **Đã tạo hồ sơ Tinder #${created.profile.profileNo || 1}!** Bấm **📢 Công khai hồ sơ** bên dưới để đăng lên kênh, dùng \`/tinder add-photo\` thêm 1–3 ảnh và \`/tinder edit\` để chọn giới tính/ưu tiên.`
+      });
+      return interaction.reply({ ...card, flags: MessageFlags.Ephemeral | card.flags });
+    }
+
     if (action === 'browse_btn') {
       const profile = db.prepare('SELECT 1 FROM dating_profiles WHERE guildId = ? AND userId = ? AND age >= 18 AND enabled = 1')
         .get(interaction.guildId, interaction.user.id);
@@ -184,7 +260,7 @@ module.exports = {
       if (targetId === interaction.user.id) {
         return interaction.reply({ content: '❌ Bạn không thể tự tương tác với hồ sơ của chính mình!', flags: MessageFlags.Ephemeral });
       }
-      const target = db.prepare('SELECT 1 FROM dating_profiles WHERE guildId = ? AND userId = ? AND age >= 18 AND enabled = 1')
+      const target = db.prepare('SELECT 1 FROM dating_profiles WHERE guildId = ? AND userId = ? AND age >= 18 AND enabled = 1 AND COALESCE(isPublished, 0) = 1')
         .get(interaction.guildId, targetId);
       if (!target) {
         return interaction.reply({ content: '💔 Hồ sơ này hiện không còn khả dụng.', flags: MessageFlags.Ephemeral });
@@ -256,6 +332,58 @@ module.exports = {
       return interaction.followUp({ content: feedback, flags: MessageFlags.Ephemeral });
     }
 
+    if (action === 'matches_btn') {
+      const matches = social.listMatches(interaction.guildId, interaction.user.id);
+      if (!matches.length) {
+        return interaction.reply({ content: '💔 Bạn chưa có lượt Match nào trong server. Hãy lướt `/tinder discover` để tìm người phù hợp!', flags: MessageFlags.Ephemeral });
+      }
+      const lines = matches.map((m, idx) => {
+        const chatNote = m.threadId ? ` — [💬 Mở chat](https://discord.com/channels/${interaction.guildId}/${m.threadId})` : ' — _Chưa mở chat (`/tinder match-chat`)_';
+        return `${idx + 1}. <@${m.otherUserId}> · match <t:${Math.floor(m.createdAt / 1000)}:R>${chatNote}`;
+      });
+      return interaction.reply({
+        content: `💘 **Danh sách Match của bạn (${matches.length}):**\n${lines.join('\n').slice(0, 1800)}`,
+        flags: MessageFlags.Ephemeral,
+        allowedMentions: { parse: [] }
+      });
+    }
+
+    if (action === 'editmodal' && interaction.isModalSubmit()) {
+      const age = Number.parseInt(interaction.fields.getTextInputValue('age').trim(), 10);
+      if (!Number.isInteger(age) || age < 18 || age > 99) {
+        return interaction.reply({ content: '❌ Tuổi phải là số hợp lệ từ **18** đến **99**.', flags: MessageFlags.Ephemeral });
+      }
+      const nicknameRaw = interaction.fields.getTextInputValue('nickname').trim();
+      const location = interaction.fields.getTextInputValue('location').trim();
+      const interests = interaction.fields.getTextInputValue('interests').trim();
+      const bio = interaction.fields.getTextInputValue('bio').trim();
+      if (bio.length < 10) {
+        return interaction.reply({ content: '❌ Phần giới thiệu cần ít nhất **10 ký tự**.', flags: MessageFlags.Ephemeral });
+      }
+
+      const updated = social.updateDatingProfile(interaction.guildId, interaction.user.id, {
+        age,
+        bio,
+        interests,
+        location,
+        nickname: nicknameRaw || ''
+      });
+      if (updated.error === 'NOT_FOUND') {
+        return interaction.reply({ content: '❌ Bạn chưa có hồ sơ Tinder.', flags: MessageFlags.Ephemeral });
+      }
+      if (updated.error === 'DUPLICATE_NICKNAME') {
+        return interaction.reply({ content: '❌ Biệt danh này đã có thành viên khác sử dụng. Hãy bấm **✏️ Chỉnh sửa** và chọn tên khác!', flags: MessageFlags.Ephemeral });
+      }
+      if (updated.profile.isPublished) {
+        await social.publishDatingProfile(interaction.guild, interaction.user, { fallbackChannel: interaction.channel }).catch(() => {});
+      }
+      const card = social.profileCardPayload(updated.profile, interaction.user, {
+        mode: 'self',
+        bannerText: `✅ **Đã lưu chỉnh sửa hồ sơ #${updated.profile.profileNo || 1}!**${updated.profile.isPublished ? ' (Bài công khai đã tự đồng bộ.)' : ''}`
+      });
+      return interaction.reply({ ...card, flags: MessageFlags.Ephemeral | card.flags });
+    }
+
     if (action === 'selfphoto') {
       const subAction = parts[2];
       let profile = db.prepare('SELECT * FROM dating_profiles WHERE guildId = ? AND userId = ?')
@@ -265,6 +393,61 @@ module.exports = {
           components: [new TextDisplayBuilder().setContent('Bạn chưa có hồ sơ Tinder.')],
           files: [],
           flags: MessageFlags.IsComponentsV2
+        });
+      }
+      if (subAction === 'edit') {
+        const modal = new ModalBuilder()
+          .setCustomId('dating:editmodal')
+          .setTitle(`Chỉnh Sửa Hồ Sơ #${profile.profileNo || 1}`);
+        modal.addComponents(
+          new ActionRowBuilder().addComponents(
+            new TextInputBuilder().setCustomId('age').setLabel('Tuổi của bạn (18+)').setStyle(TextInputStyle.Short).setValue(String(profile.age || 18)).setMinLength(2).setMaxLength(2).setRequired(true)
+          ),
+          new ActionRowBuilder().addComponents(
+            new TextInputBuilder().setCustomId('nickname').setLabel('Biệt danh hiển thị (duy nhất)').setStyle(TextInputStyle.Short).setValue(profile.nickname || '').setMaxLength(40).setRequired(false)
+          ),
+          new ActionRowBuilder().addComponents(
+            new TextInputBuilder().setCustomId('location').setLabel('Khu vực / Tỉnh thành').setStyle(TextInputStyle.Short).setValue(profile.location || '').setMaxLength(40).setRequired(false)
+          ),
+          new ActionRowBuilder().addComponents(
+            new TextInputBuilder().setCustomId('interests').setLabel('Sở thích / Game (cách nhau bởi dấu phẩy)').setStyle(TextInputStyle.Short).setValue(profile.interests || '').setMaxLength(120).setRequired(false)
+          ),
+          new ActionRowBuilder().addComponents(
+            new TextInputBuilder().setCustomId('bio').setLabel('Giới thiệu bản thân (tối thiểu 10 ký tự)').setStyle(TextInputStyle.Paragraph).setValue(profile.bio || '').setMinLength(10).setMaxLength(300).setRequired(true)
+          )
+        );
+        return interaction.showModal(modal);
+      }
+      if (subAction === 'toggle') {
+        const nextEnabled = profile.enabled ? 0 : 1;
+        if (!nextEnabled && profile.isPublished) {
+          await social.unpublishDatingProfile(interaction.guild, interaction.guildId, interaction.user.id);
+        }
+        db.prepare('UPDATE dating_profiles SET enabled = ?, updatedAt = ? WHERE guildId = ? AND userId = ?')
+          .run(nextEnabled, Date.now(), interaction.guildId, interaction.user.id);
+        profile = db.prepare('SELECT * FROM dating_profiles WHERE guildId = ? AND userId = ?').get(interaction.guildId, interaction.user.id);
+        const card = social.profileCardPayload(profile, interaction.user, {
+          mode: 'self',
+          bannerText: nextEnabled ? '▶️ **Đã bật lại hồ sơ Tinder!**' : '⏸️ **Đã tạm ẩn hồ sơ Tinder** (và gỡ khỏi công khai).'
+        });
+        return interaction.update(card);
+      }
+      if (subAction === 'erase_confirm') {
+        const row = new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setCustomId('dating:selfphoto:erase_do').setLabel('Xác nhận xoá hẳn').setEmoji('🗑️').setStyle(ButtonStyle.Danger)
+        );
+        return interaction.reply({
+          content: '⚠️ Bạn có chắc muốn xoá **toàn bộ hồ sơ, ảnh và lịch sử Match** không? Hành động này không thể hoàn tác.',
+          components: [row],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+      if (subAction === 'erase_do') {
+        await social.unpublishDatingProfile(interaction.guild, interaction.guildId, interaction.user.id);
+        social.eraseProfile(interaction.guildId, interaction.user.id);
+        return interaction.update({
+          content: '✅ Đã xoá toàn bộ hồ sơ Tinder, ảnh và lịch sử Match của bạn khỏi server.',
+          components: []
         });
       }
       if (subAction === 'publish') {

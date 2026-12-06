@@ -180,12 +180,12 @@ Thêm Scheduled Task mỗi 5 phút chạy `/bin/sh /đường/dẫn/bot/scripts/
 ### Cộng đồng và ghép đôi
 
 - Quản trị viên dùng `/setup social` để chọn kênh confession và Tinder; kênh feedback có thể cấu hình thêm.
-- **`/tinder`**: `/tinder profile` tạo 1 hồ sơ duy nhất cho mỗi tài khoản (18+, khu vực, giới tính, ưu tiên, sở thích, biệt danh duy nhất, ảnh đầu tiên ≤ 8 MB) kèm nút **📢 Công khai hồ sơ**, `/tinder edit` cập nhật thông tin hồ sơ hiện có, `/tinder add-photo` tải lên 1–3 ảnh cùng lúc (`anh-1..3` / link ảnh, tối đa 3 ảnh) gộp chung 1 thẻ kèm nút chuyển ảnh `⬅️ 1/3 ➡️` khi có > 1 ảnh, `/tinder photos|del-photo` xem & xoá ảnh, `/tinder public` xem các hồ sơ đang công khai hoặc chờ công khai, `/tinder discover` lướt thẻ Components V2 + % hợp gu + nút Thích / Super Like / Bỏ qua, `/tinder matches`, `/tinder likes`, `/tinder random`, `/tinder match-chat`, `/tinder reset-passes`, `/tinder pause|erase`, `/tinder panel`.
+- **`/tinder`**: `/tinder profile` tạo 1 hồ sơ duy nhất cho mỗi tài khoản (18+, khu vực, giới tính, ưu tiên, sở thích, biệt danh duy nhất, ảnh đầu tiên ≤ 8 MB) kèm nút **📢 Công khai hồ sơ**, `/tinder my-profile` xem & quản lý riêng thẻ của chính mình (Chỉnh sửa, Công khai/Gỡ, Tạm ẩn, Ai thích mình, Match, Xoá), `/tinder edit` cập nhật nhanh, `/tinder add-photo` tải lên 1–3 ảnh cùng lúc (`anh-1..3` / link ảnh, tối đa 3 ảnh) gộp chung 1 thẻ kèm nút chuyển ảnh `⬅️ 1/3 ➡️` khi có > 1 ảnh, `/tinder photos|del-photo`, `/tinder public` chỉ xem được hồ sơ đã công khai, `/tinder discover` lướt thẻ Components V2 + % hợp gu + nút Thích / Super Like / Bỏ qua, `/tinder matches`, `/tinder likes`, `/tinder random`, `/tinder match-chat`, `/tinder reset-passes`, `/tinder pause|erase`, `/tinder panel` (có nút **📝 Tạo Profile**).
 - **`/confession`**: `/confession send` gửi confession theo chủ đề (ẩn danh hoặc hiện tên, kèm ảnh), tự đánh số `#ID` và gắn nút ❤️ Đồng cảm + 💬 Trả lời ẩn danh trực tiếp trong thread; `/confession reply`, `/confession stats`, `/confession panel`. (`/social` vẫn hoạt động tương thích ngược.)
 
 ### Game và hoạt động
 
-- **Ma Sói:** quản trị viên dùng `/setup werewolf kenh:<kênh>` để đăng bảng lobby. Một ván cần 5–16 người; vai trò và hành động ban đêm được gửi qua DM.
+- **Ma Sói (`/werewolf`):** dùng `/werewolf play` (hoặc `/setup werewolf kenh:<kênh>`) để mở lobby cho 4–16 người. Hỗ trợ xem vai trò & hành động Đêm trực tiếp qua nút bấm trong kênh (không cần mở DM), `/werewolf status`, `/werewolf force` chốt lượt nếu có người AFK và `/werewolf end` huỷ ván. Phe thắng nhận GZW Coin.
 - **Nối Từ:** quản trị viên bật game trong kênh bằng `/noitu-add`, chọn chế độ bot hoặc PvP. Các lệnh `/noitu-new`, `/noitu-hint`, `/noitu-stats`, `/noitu-leaderboard`, `/noitu-mode` và `/noitu-remove` quản lý ván chơi.
 - **Quiz:** `/games play` chơi solo; `/games duel` thách đấu thành viên khác.
 - **Minigame tương tác mới:**
