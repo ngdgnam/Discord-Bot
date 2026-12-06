@@ -5,7 +5,8 @@ const {
 } = require('discord.js');
 const db = require('../database/db');
 
-const DEFAULT_STORE_NAME = 'NOVA STORE';
+const DEFAULT_STORE_NAME = 'GZW STORE';
+const DEFAULT_STORE_CHANNEL_ID = '1579138487339323462';
 const BOX_INNER_WIDTH = 30; // vừa đẹp cả trên điện thoại lẫn desktop
 
 const PAYMENT_BADGES = {
@@ -134,8 +135,8 @@ function getStoreSettings(guildId) {
   return db.prepare('SELECT * FROM store_settings WHERE guildId = ?').get(guildId) || {
     guildId,
     storeName: DEFAULT_STORE_NAME,
-    receiptChannelId: null,
-    feedbackChannelId: null
+    receiptChannelId: DEFAULT_STORE_CHANNEL_ID,
+    feedbackChannelId: DEFAULT_STORE_CHANNEL_ID
   };
 }
 

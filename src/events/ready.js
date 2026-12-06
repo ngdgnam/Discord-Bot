@@ -6,6 +6,7 @@ const { runChecks, format } = require('../services/serverCheck');
 const { logToStaff } = require('../services/modTools');
 const { startVoiceHeartbeat } = require('../database/activity');
 const { startDailyPlanScheduler } = require('../services/dailyPlans');
+const { startCommerceScheduler } = require('../services/commerce');
 
 module.exports = {
   name: 'clientReady',
@@ -22,6 +23,7 @@ module.exports = {
     startBirthdayScheduler(client);
     startVoiceHeartbeat(client);
     startDailyPlanScheduler(client);
+    startCommerceScheduler(client);
     // Kiểm tra cấu hình khi khởi động (không chặn bot nếu lỗi)
     for (const guild of client.guilds.cache.values()) {
       try {

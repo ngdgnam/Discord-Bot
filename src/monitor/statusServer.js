@@ -191,61 +191,20 @@ function snapshot(client, full) {
   };
 }
 
-function readJsonBody(req, maxBytes = 65_536) {
-  return new Promise((resolve, reject) => {
-    let size = 0;
-    const chunks = [];
-    req.on('data', (chunk) => {
-      size += chunk.length;
-      if (size > maxBytes) {
-        reject(new Error('payload_too_large'));
-        req.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on('end', () => {
-      try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'));
-      } catch {
-        reject(new Error('invalid_json'));
-      }
-    });
-    req.on('error', reject);
-  });
-}
-
 function start(client) {
   if (!env.DASHBOARD_ENABLED) {
     log('Dashboard đang tắt (DASHBOARD_ENABLED=false).');
     return null;
   }
 
-  const server = http.createServer(async (req, res) => {
+  const server = http.createServer((req, res) => {
     try {
-      const pathname = (req.url || '/').split('?')[0];
-
-      if (req.method === 'POST' && pathname === '/api/sepay-webhook') {
-        const sepay = require('../services/sepay');
-        const auth = sepay.verifyAuthHeader(req);
-        if (!auth.ok) return sendJson(req, res, auth.status, { success: false, error: auth.error });
-        let body;
-        try {
-          body = await readJsonBody(req);
-        } catch (err) {
-          return sendJson(req, res, err.message === 'payload_too_large' ? 413 : 400, { success: false, error: err.message });
-        }
-        const forwardedByRelay = req.headers['x-relay-forwarded'] === '1';
-        const result = await sepay.processSepayWebhook(body, { forwardedByRelay });
-        if (!result.ok) return sendJson(req, res, result.status || 400, { success: false, error: result.error });
-        return sendJson(req, res, 200, { success: true, duplicate: Boolean(result.duplicate), matchedOrder: result.matchedOrder || null });
-      }
-
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         res.setHeader('Allow', 'GET, HEAD');
         return sendJson(req, res, 405, { error: 'method_not_allowed' });
       }
 
+      const pathname = (req.url || '/').split('?')[0];
       const ip = clientIp(req);
       try { keepAlive.learnFromRequest(req); } catch { /* keep-alive là phần phụ */ }
 

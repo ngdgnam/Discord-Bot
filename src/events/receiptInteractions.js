@@ -20,6 +20,8 @@ const {
   formatVnd
 } = require('../services/receipts');
 
+const DEFAULT_STORE_CHANNEL_ID = '1579138487339323462';
+
 const seenIds = new Set();
 function claimInteraction(id) {
   if (!id || seenIds.has(id)) return false;
@@ -48,14 +50,14 @@ module.exports = {
   name: 'interactionCreate',
   async execute(interaction) {
     try {
-      const guildId = interaction.guildId;
-      if (!guildId) return;
-
-      /* --- 1) Khách hàng bấm nút Gửi Feedback trên hóa đơn --- */
-      if (interaction.isButton() && interaction.customId.startsWith('receipt:fb:')) {
+      /* --- 1) Khách hàng bấm nút Gửi Feedback (trên hóa đơn kênh, DM, hoặc /feedback) --- */
+      if (interaction.isButton() && (interaction.customId.startsWith('receipt:fb:') || interaction.customId.startsWith('feedback:confirm:'))) {
         if (!claimInteraction(interaction.id)) return;
-        const receiptId = Number(interaction.customId.slice('receipt:fb:'.length));
-        const receipt = db.prepare('SELECT * FROM store_receipts WHERE id = ? AND guildId = ?').get(receiptId, guildId);
+        const prefix = interaction.customId.startsWith('feedback:confirm:') ? 'feedback:confirm:' : 'receipt:fb:';
+        const receiptId = Number(interaction.customId.slice(prefix.length));
+        const receipt = interaction.guildId
+          ? db.prepare('SELECT * FROM store_receipts WHERE id = ? AND guildId = ?').get(receiptId, interaction.guildId)
+          : db.prepare('SELECT * FROM store_receipts WHERE id = ?').get(receiptId);
         if (!receipt) {
           return interaction.reply({ content: '❌ Không tìm thấy hóa đơn này.', flags: MessageFlags.Ephemeral }).catch(() => {});
         }
@@ -100,6 +102,87 @@ module.exports = {
         );
         return await interaction.showModal(modal);
       }
+
+      /* --- 2) Modal: Khách hàng gửi Feedback đơn hàng (hỗ trợ cả DM lẫn trong Server) --- */
+      if (interaction.isModalSubmit() && interaction.customId.startsWith('receipt:modal:')) {
+        if (!claimInteraction(interaction.id)) return;
+        const receiptId = Number(interaction.customId.slice('receipt:modal:'.length));
+        const receipt = interaction.guildId
+          ? db.prepare('SELECT * FROM store_receipts WHERE id = ? AND guildId = ?').get(receiptId, interaction.guildId)
+          : db.prepare('SELECT * FROM store_receipts WHERE id = ?').get(receiptId);
+        if (!receipt) {
+          return interaction.reply({ content: '❌ Không tìm thấy hóa đơn này.', flags: MessageFlags.Ephemeral }).catch(() => {});
+        }
+        if (interaction.user.id !== receipt.customerId) {
+          return interaction.reply({ content: '❌ Chỉ khách hàng của đơn mới có thể gửi feedback.', flags: MessageFlags.Ephemeral }).catch(() => {});
+        }
+
+        const rGuildId = receipt.guildId;
+        const ratingRaw = interaction.fields.getTextInputValue('rating').trim();
+        const rating = Number.parseInt(ratingRaw, 10);
+        if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+          return interaction.reply({ content: '❌ Vui lòng nhập số sao từ **1** đến **5**.', flags: MessageFlags.Ephemeral }).catch(() => {});
+        }
+        const comment = interaction.fields.getTextInputValue('comment').trim();
+        const now = Date.now();
+
+        const changed = db.prepare(`
+          UPDATE store_receipts
+          SET feedbackRating = ?, feedbackComment = ?, feedbackAt = ?, updatedAt = ?
+          WHERE id = ? AND feedbackAt IS NULL
+        `).run(rating, comment, now, now, receipt.id).changes;
+
+        if (!changed) {
+          return interaction.reply({ content: '✅ Đơn hàng này đã được đánh giá trước đó.', flags: MessageFlags.Ephemeral }).catch(() => {});
+        }
+
+        writeOrderLog({
+          guildId: rGuildId,
+          receiptId: receipt.id,
+          orderId: receipt.orderId,
+          action: 'FEEDBACK',
+          actorId: interaction.user.id,
+          actorTag: interaction.user.username,
+          detail: `${rating}/5 sao — ${comment}`,
+          nowMs: now
+        });
+        persistAndBackup(`feedback đơn ${receipt.orderId}`);
+
+        const updated = db.prepare('SELECT * FROM store_receipts WHERE id = ?').get(receipt.id);
+        const targetGuild = interaction.guild || await interaction.client.guilds.fetch(rGuildId).catch(() => null);
+        if (targetGuild) {
+          await syncReceiptMessage(targetGuild, updated);
+
+          const storeCfg = getStoreSettings(rGuildId);
+          const fbChannelId = storeCfg?.feedbackChannelId || DEFAULT_STORE_CHANNEL_ID;
+          if (fbChannelId) {
+            const fbChannel = await targetGuild.channels.fetch(fbChannelId).catch(() => null);
+            if (fbChannel?.isTextBased()) {
+              const stars = '⭐'.repeat(rating);
+              const fbEmbed = new EmbedBuilder()
+                .setColor(0x10b981)
+                .setTitle(`⭐ Customer Feedback • ${updated.storeName}`)
+                .setDescription(`${stars} **(${rating}/5)**\n> ${comment}`)
+                .addFields(
+                  { name: '🆔 Order ID', value: `\`${updated.orderId}\``, inline: true },
+                  { name: '👤 Khách hàng', value: `<@${updated.customerId}>`, inline: true },
+                  { name: '💰 Tổng đơn', value: formatVnd(updated.total), inline: true }
+                )
+                .setThumbnail(interaction.user.displayAvatarURL({ size: 256 }))
+                .setTimestamp(now);
+              await fbChannel.send({ embeds: [fbEmbed], allowedMentions: { parse: [] } }).catch(() => {});
+            }
+          }
+        }
+
+        return interaction.reply({
+          content: `✅ Cảm ơn bạn đã đánh giá **${rating}/5⭐** cho đơn **${updated.orderId}**!`,
+          flags: MessageFlags.Ephemeral
+        }).catch(() => {});
+      }
+
+      const guildId = interaction.guildId;
+      if (!guildId) return;
 
       /* --- 2) Dashboard Store: chọn đơn từ Select Menu --- */
       if (interaction.isStringSelectMenu() && interaction.customId === 'receipt:dash:pick') {
@@ -286,78 +369,6 @@ module.exports = {
         return interaction.update(buildOrderManagePayload(guildId, res.receipt));
       }
 
-      /* --- 7) Modal: Khách hàng gửi Feedback đơn hàng --- */
-      if (interaction.isModalSubmit() && interaction.customId.startsWith('receipt:modal:')) {
-        if (!claimInteraction(interaction.id)) return;
-        const receiptId = Number(interaction.customId.slice('receipt:modal:'.length));
-        const receipt = db.prepare('SELECT * FROM store_receipts WHERE id = ? AND guildId = ?').get(receiptId, guildId);
-        if (!receipt) {
-          return interaction.reply({ content: '❌ Không tìm thấy hóa đơn này.', flags: MessageFlags.Ephemeral }).catch(() => {});
-        }
-        if (interaction.user.id !== receipt.customerId) {
-          return interaction.reply({ content: '❌ Chỉ khách hàng của đơn mới có thể gửi feedback.', flags: MessageFlags.Ephemeral }).catch(() => {});
-        }
-
-        const ratingRaw = interaction.fields.getTextInputValue('rating').trim();
-        const rating = Number.parseInt(ratingRaw, 10);
-        if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
-          return interaction.reply({ content: '❌ Vui lòng nhập số sao từ **1** đến **5**.', flags: MessageFlags.Ephemeral }).catch(() => {});
-        }
-        const comment = interaction.fields.getTextInputValue('comment').trim();
-        const now = Date.now();
-
-        const changed = db.prepare(`
-          UPDATE store_receipts
-          SET feedbackRating = ?, feedbackComment = ?, feedbackAt = ?, updatedAt = ?
-          WHERE id = ? AND feedbackAt IS NULL
-        `).run(rating, comment, now, now, receipt.id).changes;
-
-        if (!changed) {
-          return interaction.reply({ content: '✅ Đơn hàng này đã được đánh giá trước đó.', flags: MessageFlags.Ephemeral }).catch(() => {});
-        }
-
-        writeOrderLog({
-          guildId,
-          receiptId: receipt.id,
-          orderId: receipt.orderId,
-          action: 'FEEDBACK',
-          actorId: interaction.user.id,
-          actorTag: interaction.user.username,
-          detail: `${rating}/5 sao — ${comment}`,
-          nowMs: now
-        });
-        persistAndBackup(`feedback đơn ${receipt.orderId}`);
-
-        const updated = db.prepare('SELECT * FROM store_receipts WHERE id = ?').get(receipt.id);
-        await syncReceiptMessage(interaction.guild, updated);
-
-        const storeCfg = getStoreSettings(guildId);
-        const socialCfg = db.prepare('SELECT feedbackChannelId FROM social_settings WHERE guildId = ?').get(guildId);
-        const fbChannelId = storeCfg?.feedbackChannelId || socialCfg?.feedbackChannelId;
-
-        if (fbChannelId && fbChannelId !== updated.channelId) {
-          const fbChannel = await interaction.guild.channels.fetch(fbChannelId).catch(() => null);
-          if (fbChannel?.isTextBased()) {
-            const stars = '⭐'.repeat(rating);
-            const fbEmbed = new EmbedBuilder()
-              .setColor(0x10b981)
-              .setTitle(`⭐ Customer Feedback • ${updated.storeName}`)
-              .setDescription(`${stars} **(${rating}/5)**\n> ${comment}`)
-              .addFields(
-                { name: '🆔 Order ID', value: `\`${updated.orderId}\``, inline: true },
-                { name: '👤 Khách hàng', value: `<@${updated.customerId}>`, inline: true },
-                { name: '💰 Tổng đơn', value: formatVnd(updated.total), inline: true }
-              )
-              .setTimestamp(now);
-            await fbChannel.send({ embeds: [fbEmbed], allowedMentions: { parse: [] } }).catch(() => {});
-          }
-        }
-
-        return interaction.reply({
-          content: `✅ Cảm ơn bạn đã đánh giá **${rating}/5⭐** cho đơn **${updated.orderId}**!`,
-          flags: MessageFlags.Ephemeral
-        });
-      }
     } catch (err) {
       if (isIgnorableDiscordRace(err)) return;
       console.error('⚠️  Lỗi xử lý feedback/store hóa đơn:', err);

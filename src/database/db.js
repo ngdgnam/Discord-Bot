@@ -898,6 +898,84 @@ db.exec(`
     updatedAt INTEGER NOT NULL
   );
 
+  -- ===== Discord Commerce Store (Catalog, Tickets, Orders, Subscriptions) =====
+  CREATE TABLE IF NOT EXISTS commerce_settings (
+    guildId TEXT PRIMARY KEY,
+    storeName TEXT NOT NULL DEFAULT 'GZW STORE',
+    ticketCategoryId TEXT,
+    staffRoleId TEXT,
+    customerRoleId TEXT,
+    salesLogChannelId TEXT,
+    adminLogChannelId TEXT,
+    statsChannelId TEXT,
+    billingDays INTEGER NOT NULL DEFAULT 30,
+    rateLimitMinutes INTEGER NOT NULL DEFAULT 10,
+    updatedAt INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS commerce_products (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    type TEXT NOT NULL,
+    name TEXT NOT NULL,
+    sku TEXT NOT NULL,
+    specJson TEXT NOT NULL DEFAULT '{}',
+    priceVnd INTEGER NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1,
+    createdAt INTEGER NOT NULL,
+    UNIQUE (guildId, sku)
+  );
+  CREATE INDEX IF NOT EXISTS idx_commerce_products_type ON commerce_products (guildId, type, active);
+
+  CREATE TABLE IF NOT EXISTS commerce_orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    orderNo TEXT NOT NULL UNIQUE,
+    userId TEXT NOT NULL,
+    customerName TEXT,
+    customerEmail TEXT,
+    customerNote TEXT,
+    productId INTEGER,
+    planSnapshotJson TEXT NOT NULL DEFAULT '{}',
+    amountVnd INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'DRAFT',
+    paymentProvider TEXT,
+    providerRef TEXT,
+    serverName TEXT,
+    orderNotes TEXT,
+    createdAt INTEGER NOT NULL,
+    updatedAt INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_commerce_orders_guild_status ON commerce_orders (guildId, status, createdAt);
+  CREATE INDEX IF NOT EXISTS idx_commerce_orders_user ON commerce_orders (guildId, userId, createdAt);
+
+  CREATE TABLE IF NOT EXISTS commerce_tickets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    channelId TEXT NOT NULL UNIQUE,
+    orderId INTEGER NOT NULL,
+    userId TEXT NOT NULL,
+    type TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'OPEN',
+    createdAt INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_commerce_tickets_order ON commerce_tickets (guildId, orderId);
+
+  CREATE TABLE IF NOT EXISTS commerce_subscriptions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    productId INTEGER NOT NULL,
+    lastOrderId INTEGER,
+    status TEXT NOT NULL DEFAULT 'ACTIVE',
+    currentPeriodEnd INTEGER NOT NULL,
+    remindedExpiry INTEGER NOT NULL DEFAULT 0,
+    createdAt INTEGER NOT NULL,
+    updatedAt INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_commerce_subs_user ON commerce_subscriptions (guildId, userId, status);
+  CREATE INDEX IF NOT EXISTS idx_commerce_subs_expiry ON commerce_subscriptions (status, remindedExpiry, currentPeriodEnd);
+
   -- ===== Explore & Discovery (Thám hiểm, Cổ vật, Bản đồ kho báu, World Boss) =====
   CREATE TABLE IF NOT EXISTS explore_profiles (
     guildId TEXT NOT NULL,
@@ -984,23 +1062,6 @@ db.exec(`
     lastCaughtAt INTEGER NOT NULL,
     PRIMARY KEY (guildId, userId, fishId)
   );
-
-  CREATE TABLE IF NOT EXISTS bank_transfers (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    sepayId INTEGER UNIQUE,
-    gateway TEXT NOT NULL,
-    accountNumber TEXT,
-    transferType TEXT NOT NULL CHECK (transferType IN ('in', 'out')),
-    transferAmount INTEGER NOT NULL,
-    accumulated INTEGER,
-    code TEXT,
-    content TEXT,
-    referenceCode TEXT,
-    transactionDate TEXT,
-    matchedOrderCode TEXT,
-    createdAt INTEGER NOT NULL
-  );
-  CREATE INDEX IF NOT EXISTS idx_bank_transfers_created ON bank_transfers (createdAt DESC);
 `);
 
 // ===== Migration: store_receipts =====
