@@ -703,8 +703,8 @@ test('welcome-hqmt (view & test) chỉ cho phép chủ sở hữu 10157634889389
   await hqmtCmd.execute(otherView);
   await hqmtCmd.execute(otherTest);
   assert.equal(replies.length, 2);
-  assert.ok(replies[0].content.includes('không có quyền'));
-  assert.ok(replies[1].content.includes('không có quyền'));
+  assert.ok(replies[0].embeds?.[0]?.data?.title?.includes('Không Có Quyền'));
+  assert.ok(replies[1].embeds?.[0]?.data?.title?.includes('Không Có Quyền'));
 });
 
 test('help gửi công khai ra kênh, chia danh mục bằng menu và có link lệnh bấm chạy được </cmd:id>', async () => {

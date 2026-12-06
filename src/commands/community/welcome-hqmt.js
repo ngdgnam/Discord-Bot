@@ -34,9 +34,21 @@ module.exports = {
 
   async execute(interaction) {
     if (interaction.user.id !== WELCOME_OWNER_ID) {
+      const botAvatar = interaction.client?.user?.displayAvatarURL?.({ size: 256 }) || undefined;
+      const deniedEmbed = new EmbedBuilder()
+        .setColor(0xef4444)
+        .setAuthor({ name: 'GZW Security • Quyền Truy Cập Bị Từ Chối', iconURL: botAvatar })
+        .setTitle('🔒 Không Có Quyền Sử Dụng Lệnh')
+        .setDescription(
+          '> Lệnh `/welcome-hqmt` chỉ dành riêng cho **Chủ sở hữu hệ thống**.\n' +
+          `> 👤 **Chủ sở hữu:** <@${WELCOME_OWNER_ID}>`
+        )
+        .setFooter({ text: 'GZW Community • Hệ thống bảo mật lệnh', iconURL: botAvatar })
+        .setTimestamp();
       return interaction.reply({
-        content: '⛔ Lệnh này chỉ dành riêng cho chủ sở hữu được chỉ định (`1015763488938938388`). Bạn không có quyền sử dụng!',
-        flags: MessageFlags.Ephemeral
+        embeds: [deniedEmbed],
+        flags: MessageFlags.Ephemeral,
+        allowedMentions: { parse: [] }
       });
     }
 
