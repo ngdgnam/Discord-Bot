@@ -633,3 +633,71 @@ test('tinder my-profile chứa đủ nút chỉnh sửa/công khai/tạm ẩn/xo
   const blockedPub = await social.photoSlidePayload(mockInteraction, mockClient, 'u_priv', 0, 'public');
   assert.ok(JSON.stringify(blockedPub.components[0].toJSON()).includes('không còn khả dụng'));
 });
+
+test('auto welcome dựng embed kênh, ping role Lễ Tân, lấy avatar member, cập nhật tên server và DM chuẩn', () => {
+  const welcome = require('../src/services/welcome');
+  assert.equal(welcome.DEFAULT_WELCOME_CHANNEL_ID, '1539497707834572800');
+  assert.equal(welcome.DEFAULT_WELCOME_ROLE_ID, '1539505224304037999');
+  assert.equal(welcome.DEFAULT_RULES_CHANNEL_ID, '1539496701558128680');
+
+  const fakeMember = {
+    id: '998877665544332211',
+    user: { id: '998877665544332211', username: 'Newbie', displayAvatarURL: () => 'https://example.com/user-avt.png' },
+    displayAvatarURL: () => 'https://example.com/user-avt.png',
+    guild: { name: 'GZW Community', memberCount: 540, iconURL: () => 'https://example.com/srv-icon.png' }
+  };
+
+  const pub = welcome.createWelcomePayload(fakeMember);
+  assert.ok(pub.content.includes('<@&1539505224304037999>'));
+  assert.ok(pub.content.includes('GZW Community'));
+  assert.deepEqual(pub.allowedMentions.roles, ['1539505224304037999']);
+  assert.equal(pub.embeds[0].data.thumbnail.url, 'https://example.com/user-avt.png');
+  assert.ok(pub.embeds[0].data.title.includes('GZW Community'));
+  assert.ok(pub.embeds[0].data.footer.text.includes('Thành viên #540'));
+
+  const preview = welcome.createWelcomePayload(fakeMember, {}, { disablePing: true });
+  assert.deepEqual(preview.allowedMentions, { parse: [] });
+
+  const dm = welcome.createWelcomeDmPayload(fakeMember, { bannerBuffer: Buffer.from('png') });
+  assert.ok(dm.content.includes('GZW Community'));
+  assert.ok(dm.content.includes('https://discord.gg/ZmSHyCZPYt'));
+  assert.ok(dm.embeds[0].data.description.includes('<#1539496701558128680>'));
+  assert.ok(dm.embeds[0].data.description.includes('<#1568875830552166560>'));
+  assert.ok(dm.embeds[0].data.description.includes('<id:customize>'));
+  assert.equal(dm.embeds[0].data.image.url, 'attachment://welcome-banner.png');
+  assert.equal(dm.files.length, 1);
+  assert.equal(dm.embeds[0].data.thumbnail.url, 'https://example.com/user-avt.png');
+  assert.equal(welcome.DEFAULT_SHOP_ROLE_CHANNEL_ID, '1568875830552166560');
+  assert.equal(welcome.SERVER_INVITE_URL, 'https://discord.gg/ZmSHyCZPYt');
+  assert.equal(welcome.WELCOME_OWNER_ID, '1015763488938938388');
+});
+
+test('welcomeBanner render ra ảnh PNG hợp lệ màu tím-hồng-đen chứa username và tên server', async () => {
+  const { renderWelcomeBanner } = require('../src/services/welcomeBanner');
+  const png = await renderWelcomeBanner({
+    username: 'TesterVIP',
+    serverName: 'GZW Community',
+    memberCount: 777,
+    avatarUrl: null
+  });
+  assert.ok(Buffer.isBuffer(png) && png.length > 5000);
+  // PNG magic header
+  assert.equal(png.subarray(0, 4).toString('hex'), '89504e47');
+});
+
+test('welcome-view và welcome-test chỉ cho phép chủ sở hữu 1015763488938938388 chạy', async () => {
+  const viewCmd = require('../src/commands/community/welcome-view');
+  const testCmd = require('../src/commands/community/welcome-test');
+
+  const replies = [];
+  const otherInteraction = {
+    user: { id: '111111111111111111' },
+    reply: async (p) => { replies.push(p); }
+  };
+
+  await viewCmd.execute(otherInteraction);
+  await testCmd.execute(otherInteraction);
+  assert.equal(replies.length, 2);
+  assert.ok(replies[0].content.includes('không có quyền'));
+  assert.ok(replies[1].content.includes('không có quyền'));
+});

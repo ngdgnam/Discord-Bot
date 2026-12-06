@@ -85,20 +85,26 @@ function build(client) {
         b.lastError ? `⚠️ Lỗi gần nhất: ${clip(b.lastError, 120)}` : null
       ].filter(Boolean).join('\n');
 
+  const avatar = client.user?.displayAvatarURL?.({ size: 256 }) || undefined;
+  const botTag = client.user?.tag || 'GZW Bot';
   const embed = {
     level,
-    title: `📊 Báo cáo ${windowMin} phút · ${verdict}`,
-    description: issueText,
+    avatarUrl: avatar,
+    author: { name: `${botTag} • Báo Cáo Định Kỳ (${windowMin} phút)`, iconUrl: avatar },
+    thumbnail: avatar,
+    title: verdict,
+    description: `> ${issueText.split('\n').join('\n> ')}`,
     fields: [
-      { name: 'Kết nối Discord', value: [`${ready ? '🟢 Đang online' : '🔴 Mất kết nối'}`, `Mất kết nối: ${disconnects} · Tự phục hồi: ${recovered}`, lastDown].filter(Boolean).join('\n'), inline: true },
-      { name: 'Thời gian', value: `Báo cáo lúc <t:${sec(to)}:T> · <t:${sec(to)}:d>\nKhoảng đo: <t:${sec(from)}:t> → <t:${sec(to)}:t>\nBáo cáo kế tiếp: <t:${sec(to + env.REPORT_INTERVAL_MINUTES * 60_000)}:R>`, inline: true },
-      { name: 'Mạng', value: netLines || '–', inline: false },
-      { name: 'Tốc độ bot', value: speed, inline: false },
-      { name: 'Tài nguyên', value: `CPU TB ${m.cpuAvg ?? '–'}% (cao ${m.cpuMax ?? '–'}%)\nRAM ${Math.round(mem.rss / 1048576)} MB · heap ${Math.round(mem.heapUsed / 1048576)} MB\nHệ thống: tải ${os.loadavg()[0].toFixed(2)} · trống ${Math.round(os.freemem() / 1048576)} MB`, inline: true },
-      { name: 'Cơ sở dữ liệu', value: state.dbOk ? '🟢 Bình thường' : '🔴 Lỗi truy vấn', inline: true },
-      { name: 'Online', value: `Phiên này: **${uptime.formatMs(up.processMs)}**\nTổng cộng: **${uptime.hours(up.totalOnlineMs)} giờ** · khởi động ${up.bootCount} lần`, inline: true },
-      { name: 'Backup dữ liệu', value: backupText, inline: false }
-    ]
+      { name: '🔌 Kết nối Discord', value: [`${ready ? '🟢 Đang online' : '🔴 Mất kết nối'}`, `Ngắt: \`${disconnects}\` · Phục hồi: \`${recovered}\``, lastDown].filter(Boolean).join('\n'), inline: true },
+      { name: '🕒 Chu kỳ đo', value: `<t:${sec(from)}:t> → <t:${sec(to)}:t>\nKế tiếp: <t:${sec(to + env.REPORT_INTERVAL_MINUTES * 60_000)}:R>`, inline: true },
+      { name: '🗄️ Cơ sở dữ liệu', value: state.dbOk ? '🟢 Bình thường' : '🔴 Lỗi truy vấn', inline: true },
+      { name: '💻 Tài nguyên', value: `CPU: \`${m.cpuAvg ?? '–'}%\` (max \`${m.cpuMax ?? '–'}%\`)\nRAM: \`${Math.round(mem.rss / 1048576)} MB\` · Heap \`${Math.round(mem.heapUsed / 1048576)} MB\``, inline: true },
+      { name: '⏳ Uptime', value: `Phiên này: **${uptime.formatMs(up.processMs)}**\nTổng: **${uptime.hours(up.totalOnlineMs)} giờ** (#${up.bootCount})`, inline: true },
+      { name: '💾 Backup dữ liệu', value: backupText, inline: true },
+      { name: '🌐 Độ trễ mạng', value: netLines || '–', inline: false },
+      { name: '⚡ Hiệu năng bot', value: speed, inline: false }
+    ],
+    footer: `${botTag} • Hệ thống trống ${Math.round(os.freemem() / 1048576)} MB RAM`
   };
 
   lastReport = {

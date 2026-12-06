@@ -92,10 +92,15 @@ function buildPayload(msg, queuedAt, now = Date.now()) {
 
   const embed = {
     color: COLORS[level],
+    author: msg.author && msg.author.name ? {
+      name: clip(redact(msg.author.name), 256),
+      icon_url: msg.author.iconUrl || undefined
+    } : undefined,
     title: clip(redact(msg.title || '(không có tiêu đề)'), 256),
     description: clip(redact(msg.description || ''), 4000) || undefined,
+    thumbnail: msg.thumbnail ? { url: msg.thumbnail } : undefined,
     fields: fields.length ? fields : undefined,
-    footer: { text: clip(footerParts.join(' · '), 2048) },
+    footer: { text: clip(footerParts.join(' · '), 2048), icon_url: msg.footerIcon || undefined },
     timestamp: new Date(queuedAt).toISOString()
   };
 
@@ -116,6 +121,7 @@ function buildPayload(msg, queuedAt, now = Date.now()) {
   const mentionId = msg.ping && /^\d{5,25}$/.test(env.ALERT_MENTION_USER_ID || '') ? env.ALERT_MENTION_USER_ID : null;
   return {
     username: 'Giám sát bot',
+    avatar_url: msg.avatarUrl || undefined,
     content: mentionId ? `<@${mentionId}>` : undefined,
     embeds: [embed],
     allowed_mentions: { parse: [], users: mentionId ? [mentionId] : [] }

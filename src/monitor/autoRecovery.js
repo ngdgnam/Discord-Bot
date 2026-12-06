@@ -154,19 +154,43 @@ function attach(client, token) {
   function sendStartup() {
     const restarts = Number(process.env.SUPERVISOR_RESTARTS) || 0;
     const mb = Math.round(process.memoryUsage().rss / 1048576);
+    const botTag = client.user?.tag || 'GZW Bot';
+    const avatar = client.user?.displayAvatarURL?.({ size: 256 }) || undefined;
+    const guildsCount = client.guilds?.cache?.size ?? '?';
+    const commandsCount = client.commands?.size ?? '?';
+    const startedSec = Math.floor(Date.now() / 1000);
+    const uptimeLabel = (() => {
+      try {
+        const u = require('./uptime');
+        const info = u.info(client);
+        return `**${u.hours(info.totalOnlineMs)} giờ**\n_(Khởi động lần #${info.bootCount})_`;
+      } catch {
+        return '—';
+      }
+    })();
+
     addIncident({ level: 'info', type: 'system', message: restarts ? `Bot khởi động lại (lần ${restarts}) sau sự cố` : 'Bot đã khởi động' });
     notifier.notify({
       level: restarts ? 'warn' : 'success',
-      title: restarts ? `🔄 Bot đã khởi động lại sau sự cố: ${client.user?.tag ?? ''}` : `🟢 Bot đã khởi động: ${client.user?.tag ?? ''}`,
-      description: restarts ? `Supervisor đã chạy lại bot (lần thứ ${restarts} từ khi bật).` : 'Bot đã đăng nhập và sẵn sàng.',
+      avatarUrl: avatar,
+      author: { name: `${botTag} • Giám Sát Hệ Thống`, iconUrl: avatar },
+      thumbnail: avatar,
+      title: restarts ? '🔄 Bot Đã Khởi Động Lại Sau Sự Cố' : '🟢 Hệ Thống Đã Khởi Động & Sẵn Sàng',
+      description: [
+        restarts
+          ? `> Supervisor vừa khởi chạy lại bot (lần thứ **#${restarts}** trong phiên).`
+          : '> Bot đã kết nối Gateway Discord thành công và sẵn sàng phục vụ.',
+        `> 🕒 **Thời điểm:** <t:${startedSec}:T> (<t:${startedSec}:R>)`
+      ].join('\n'),
       fields: [
-        { name: 'Server', value: String(client.guilds?.cache?.size ?? '?') },
-        { name: 'Lệnh', value: String(client.commands?.size ?? '?') },
-        { name: 'RAM', value: `${mb} MB` },
-        { name: 'Node', value: process.version },
-        { name: 'Tự sửa lỗi', value: env.AUTO_FIX ? 'Bật' : 'Tắt' },
-        { name: 'Tổng giờ online', value: (() => { try { const u = require('./uptime'); return `${u.hours(u.info(client).totalOnlineMs)} giờ (khởi động lần ${u.info(client).bootCount})`; } catch { return '—'; } })() }
+        { name: '🏠 Máy chủ', value: `\`${guildsCount}\` server`, inline: true },
+        { name: '⚡ Lệnh Slash', value: `\`${commandsCount}\` lệnh`, inline: true },
+        { name: '💾 Bộ nhớ (RAM)', value: `\`${mb} MB\``, inline: true },
+        { name: '🧩 Node.js', value: `\`${process.version}\``, inline: true },
+        { name: '🛡️ Tự sửa lỗi', value: env.AUTO_FIX ? '🟢 Đang bật' : '🔴 Đang tắt', inline: true },
+        { name: '⏱️ Thời gian online', value: uptimeLabel, inline: true }
       ],
+      footer: botTag,
       dedupeMs: 0
     });
   }
