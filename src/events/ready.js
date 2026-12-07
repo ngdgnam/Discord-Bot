@@ -41,9 +41,26 @@ module.exports = {
         } catch (err) { console.error('⚠️  Lỗi kiểm tra cấu hình:', err.message); }
       }
     }, 1500).unref();
-    client.user.setPresence({
-      activities: [{ name: `${client.commands.size} lệnh | /help`, type: ActivityType.Watching }],
-      status: 'online'
-    });
+    const updatePresence = (step = 0) => {
+      const totalMembers = client.guilds.cache.reduce((sum, g) => sum + (g.memberCount || 0), 0);
+      const activities = [
+        { name: '🌌 Cộng đồng GZW Community • 24/7', type: ActivityType.Watching },
+        { name: `✨ ${client.commands.size} lệnh • /help`, type: ActivityType.Playing },
+        { name: `👥 ${totalMembers} thành viên • GZW`, type: ActivityType.Watching },
+        { name: '🔗 discord.gg/ZmSHyCZPYt', state: '🔗 Tham gia: discord.gg/ZmSHyCZPYt', type: ActivityType.Custom }
+      ];
+      const current = activities[step % activities.length];
+      client.user.setPresence({
+        activities: [current],
+        status: 'dnd'
+      });
+    };
+
+    let presenceStep = 0;
+    updatePresence(presenceStep);
+    setInterval(() => {
+      presenceStep = (presenceStep + 1) % 4;
+      updatePresence(presenceStep);
+    }, 25_000).unref();
   }
 };

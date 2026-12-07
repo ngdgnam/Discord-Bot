@@ -734,7 +734,7 @@ test('help gửi công khai ra kênh, chia danh mục bằng menu và có link l
 
   assert.ok(sentPayload);
   assert.equal(sentPayload.flags, undefined); // Công khai ra kênh, không Ephemeral
-  assert.equal(sentPayload.components.length, 2); // Select Menu + Quick Buttons
+  assert.equal(sentPayload.components.length, 3); // Select Menu + Quick Buttons + Server Link Button
   assert.ok(JSON.stringify(sentPayload.embeds[0].toJSON()).includes('</caro:111222333>'));
 
   const catPayload = helpCmd.buildHelpPayload(fakeClient, null, 'Minigame');

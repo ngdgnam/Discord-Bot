@@ -97,7 +97,15 @@ function buildHelpComponents(sortedGroups, activeKey) {
     new ButtonBuilder().setCustomId('help:btn:Tiện ích').setLabel('Tiện ích').setEmoji('🛠️').setStyle(activeKey === 'Tiện ích' ? ButtonStyle.Primary : ButtonStyle.Secondary)
   );
 
-  return [selectRow, quickRow];
+  const linkRow = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setLabel('Tham gia GZW Server')
+      .setEmoji('🚀')
+      .setStyle(ButtonStyle.Link)
+      .setURL('https://discord.gg/ZmSHyCZPYt')
+  );
+
+  return [selectRow, quickRow, linkRow];
 }
 
 function buildHelpPayload(client, guild, activeKey = 'overview') {

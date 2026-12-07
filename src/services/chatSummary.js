@@ -351,9 +351,10 @@ function summarizeMessages(messages, { guild = null, guildId, channelId, channel
     : 'Chưa có tin nhắn nội dung dài nổi bật.';
 
   const speakersText = topSpeakers.length
-    ? topSpeakers.map((s) => {
+    ? topSpeakers.map((s, idx) => {
+        const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : '•';
         const pct = Math.round((s.count / Math.max(1, humanItems.length)) * 100);
-        return `• <@${s.id}> — **${s.count}** tin (${pct}%)`;
+        return `${medal} <@${s.id}> — **${s.count}** tin (\`${pct}%\`)`;
       }).join('\n')
     : 'Không có';
 
@@ -365,6 +366,25 @@ function summarizeMessages(messages, { guild = null, guildId, channelId, channel
   if (links.length) extras.push(...links.slice(0, 3).map((u) => `• ${clip(u, 90)}`));
   if (attachmentCount > 0) extras.push(`• 📎 **${attachmentCount}** tệp/ảnh đã được gửi`);
 
+  // Viết 1 đoạn văn ngắn tổng hợp toàn bộ cuộc trò chuyện
+  const activityTone = humanItems.length >= 300 ? 'rất sôi nổi' : humanItems.length >= 60 ? 'khá sôi nổi' : 'nhẹ nhàng';
+  const leadSpeakers = topSpeakers.slice(0, 2).map((s) => `<@${s.id}>`).join(' và ');
+  const topicPhrase = topics.length
+    ? `xoay quanh các chủ đề ${topics.slice(0, 4).map((t) => `\`${t}\``).join(', ')}`
+    : 'với nhiều trao đổi đời thường';
+  const questionNote = questions.length
+    ? `, đồng thời có **${questions.length}** câu hỏi được đặt ra cần chú ý`
+    : '';
+  const mediaNote = attachmentCount > 0 || links.length > 0
+    ? ` (kèm ${attachmentCount > 0 ? `**${attachmentCount}** tệp/ảnh` : ''}${attachmentCount > 0 && links.length > 0 ? ' và ' : ''}${links.length > 0 ? `**${links.length}** liên kết` : ''})`
+    : '';
+
+  const narrativeText = [
+    `Cuộc trò chuyện tại **#${channelName || 'kênh'}** diễn ra ${activityTone} với **${humanItems.length}** tin nhắn từ **${speakerMap.size}** thành viên`,
+    leadSpeakers ? `, nổi bật nhất là ${leadSpeakers}` : '',
+    `. Nội dung chính tập trung ${topicPhrase}${questionNote}${mediaNote}.`
+  ].join('');
+
   return {
     channelName,
     fromMs,
@@ -375,6 +395,7 @@ function summarizeMessages(messages, { guild = null, guildId, channelId, channel
     participantCount: speakerMap.size,
     truncated,
     topics,
+    narrativeText: clip(narrativeText, 900),
     speakersText: clip(speakersText, 1000),
     highlightsText: clip(highlightsText, 1000),
     questionsText: questionsText ? clip(questionsText, 1000) : null,

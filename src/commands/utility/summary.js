@@ -1,10 +1,10 @@
 'use strict';
 
 const {
-  SlashCommandBuilder, EmbedBuilder, ChannelType, PermissionFlagsBits, MessageFlags
+  SlashCommandBuilder, ChannelType, PermissionFlagsBits, MessageFlags
 } = require('discord.js');
-const config = require('../../config/config');
 const { parseTimeStart, summarizeMessages } = require('../../services/chatSummary');
+const { GZW_COLORS, gzwEmbed } = require('../../services/theme');
 
 const MAX_FETCH_BATCHES = 15; // tối đa 1.500 tin nhắn mỗi lần tóm tắt
 
@@ -126,22 +126,29 @@ module.exports = {
       ? result.topics.map((t) => `\`${t}\``).join(' · ')
       : '_Chưa đủ từ khoá lặp lại để gom chủ đề_';
 
-    const embed = new EmbedBuilder()
-      .setColor(config.colors.primary)
-      .setTitle(`📝 Tóm tắt trò chuyện · #${result.channelName}`)
-      .setDescription([
-        `🕒 **Khoảng thời gian:** <t:${fromSec}:f> (<t:${fromSec}:R>) → <t:${toSec}:T>`,
-        `📊 **Thống kê:** **${result.humanMessages}** tin nhắn từ **${result.participantCount}** thành viên`
-          + (result.botMessages ? ` _(+${result.botMessages} tin bot)_` : '')
-          + (result.truncated ? ' · ⚠️ _Giới hạn 1.500 tin gần nhất_' : ''),
+    const embed = gzwEmbed(interaction.client, {
+      color: GZW_COLORS.primary,
+      section: `Tóm Tắt Trò Chuyện • #${result.channelName}`,
+      title: `📝 Bản Tin Tóm Tắt • #${result.channelName}`,
+      thumbnail: true,
+      description: [
+        `> **📖 Tóm tắt nhanh:** ${result.narrativeText}`,
+        '',
         `🏷️ **Chủ đề nổi bật:** ${topicLine}`
-      ].join('\n'))
-      .addFields(
-        { name: '👥 Thành viên tích cực', value: result.speakersText, inline: false },
-        { name: '💬 Nội dung & diễn biến chính', value: result.highlightsText, inline: false }
-      )
-      .setFooter({ text: `Yêu cầu bởi ${interaction.user.username} • Giờ Việt Nam (UTC+7)` })
-      .setTimestamp(nowMs);
+      ].join('\n'),
+      fields: [
+        { name: '🕒 Khoảng thời gian', value: `<t:${fromSec}:f> → <t:${toSec}:T>`, inline: true },
+        {
+          name: '📊 Tổng tin nhắn',
+          value: `**${result.humanMessages}** tin${result.botMessages ? ` *(+${result.botMessages} bot)*` : ''}${result.truncated ? '\n⚠️ *Giới hạn 1.500 tin*' : ''}`,
+          inline: true
+        },
+        { name: '👥 Thành viên', value: `**${result.participantCount}** người`, inline: true },
+        { name: '🏆 Thành viên tích cực', value: result.speakersText, inline: false },
+        { name: '💬 Diễn biến & nội dung chính', value: result.highlightsText, inline: false }
+      ],
+      footer: `Yêu cầu bởi ${interaction.user.username} • Giờ Việt Nam (UTC+7)`
+    });
 
     if (result.questionsText) {
       embed.addFields({ name: '❓ Câu hỏi đáng chú ý', value: result.questionsText, inline: false });
