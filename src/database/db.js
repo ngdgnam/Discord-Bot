@@ -976,6 +976,48 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_commerce_subs_user ON commerce_subscriptions (guildId, userId, status);
   CREATE INDEX IF NOT EXISTS idx_commerce_subs_expiry ON commerce_subscriptions (status, remindedExpiry, currentPeriodEnd);
 
+  -- ===== Anti-Nuke Security (Newtype Architecture) =====
+  CREATE TABLE IF NOT EXISTS antinuke_settings (
+    guildId TEXT PRIMARY KEY,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    mode TEXT NOT NULL DEFAULT 'enforce',
+    logChannelId TEXT,
+    newAccountDays INTEGER NOT NULL DEFAULT 7,
+    newMemberHours INTEGER NOT NULL DEFAULT 24,
+    channelDeleteLimit INTEGER NOT NULL DEFAULT 5,
+    channelCreateLimit INTEGER NOT NULL DEFAULT 5,
+    roleDeleteLimit INTEGER NOT NULL DEFAULT 3,
+    roleCreateLimit INTEGER NOT NULL DEFAULT 3,
+    banLimit INTEGER NOT NULL DEFAULT 5,
+    kickLimit INTEGER NOT NULL DEFAULT 5,
+    webhookCreateLimit INTEGER NOT NULL DEFAULT 3,
+    windowSeconds INTEGER NOT NULL DEFAULT 60,
+    dmOwner INTEGER NOT NULL DEFAULT 1,
+    updatedAt INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS antinuke_whitelist (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    addedBy TEXT NOT NULL,
+    note TEXT,
+    createdAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId)
+  );
+
+  CREATE TABLE IF NOT EXISTS antinuke_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    rule TEXT NOT NULL,
+    executorId TEXT,
+    targetId TEXT,
+    mode TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    actionsText TEXT NOT NULL,
+    createdAt INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_antinuke_logs_guild ON antinuke_logs (guildId, createdAt);
+
   -- ===== Explore & Discovery (Thám hiểm, Cổ vật, Bản đồ kho báu, World Boss) =====
   CREATE TABLE IF NOT EXISTS explore_profiles (
     guildId TEXT NOT NULL,

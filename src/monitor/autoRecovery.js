@@ -169,6 +169,24 @@ function attach(client, token) {
       }
     })();
 
+    const antiNukeStatus = (() => {
+      try {
+        const { ensureAntiNukeEnabledForAllGuilds } = require('../services/antinuke');
+        const res = ensureAntiNukeEnabledForAllGuilds(client);
+        if (res.autoEnabledGuilds.length > 0) {
+          addIncident({
+            level: 'warn',
+            type: 'security',
+            message: `Anti-Nuke chưa bật ở ${res.autoEnabledGuilds.length} server — đã tự động bật chế độ Enforce`
+          });
+          return `🟢 Đã tự động bật (${res.autoEnabledGuilds.length} server)`;
+        }
+        return '🟢 Đang bật (Enforce)';
+      } catch {
+        return '⚠️ Chưa kiểm tra được';
+      }
+    })();
+
     addIncident({ level: 'info', type: 'system', message: restarts ? `Bot khởi động lại (lần ${restarts}) sau sự cố` : 'Bot đã khởi động' });
     notifier.notify({
       level: restarts ? 'warn' : 'success',
@@ -188,6 +206,7 @@ function attach(client, token) {
         { name: '💾 Bộ nhớ (RAM)', value: `\`${mb} MB\``, inline: true },
         { name: '🧩 Node.js', value: `\`${process.version}\``, inline: true },
         { name: '🛡️ Tự sửa lỗi', value: env.AUTO_FIX ? '🟢 Đang bật' : '🔴 Đang tắt', inline: true },
+        { name: '🔒 Anti-Nuke', value: antiNukeStatus, inline: true },
         { name: '⏱️ Thời gian online', value: uptimeLabel, inline: true }
       ],
       footer: botTag,

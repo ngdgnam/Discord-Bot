@@ -7,6 +7,7 @@ const { logToStaff } = require('../services/modTools');
 const { startVoiceHeartbeat } = require('../database/activity');
 const { startDailyPlanScheduler } = require('../services/dailyPlans');
 const { startCommerceScheduler } = require('../services/commerce');
+const { ensureAntiNukeEnabledForAllGuilds } = require('../services/antinuke');
 
 module.exports = {
   name: 'clientReady',
@@ -24,6 +25,7 @@ module.exports = {
     startVoiceHeartbeat(client);
     startDailyPlanScheduler(client);
     startCommerceScheduler(client);
+    ensureAntiNukeEnabledForAllGuilds(client);
     // Kiểm tra cấu hình khi khởi động (không chặn bot nếu lỗi)
     for (const guild of client.guilds.cache.values()) {
       try {
