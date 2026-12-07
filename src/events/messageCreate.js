@@ -9,6 +9,7 @@ const db = require('../database/db');
 const { isSuper } = require('../services/superAdmin');
 const ownerTools = require('../services/ownerTools');
 const { recordChat } = require('../database/activity');
+const antiScam = require('../services/antiScam');
 
 // Theo dõi spam đơn giản trong bộ nhớ: Map<userId, number[]> (timestamps)
 const messageLog = new Map();
@@ -25,6 +26,8 @@ module.exports = {
   name: 'messageCreate',
   async execute(message, client) {
     if (message.author.bot || !message.guild || message.system) return;
+
+    if (await antiScam.handleMessage(message)) return;
 
     const afk = db.prepare('SELECT * FROM afk_states WHERE guildId = ? AND userId = ?')
       .get(message.guild.id, message.author.id);

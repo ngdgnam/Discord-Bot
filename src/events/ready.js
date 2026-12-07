@@ -31,6 +31,12 @@ module.exports = {
       try {
         require('../services/antinuke').snapshotAllGuilds(client);
       } catch { /* bỏ qua */ }
+      try {
+        const { ensureTrapPanel } = require('../services/antiScam');
+        for (const g of client.guilds.cache.values()) {
+          ensureTrapPanel(g).catch(() => {});
+        }
+      } catch { /* bỏ qua */ }
       for (const guild of client.guilds.cache.values()) {
         try {
           const issues = runChecks(guild).filter((x) => x.level === 'error');

@@ -1033,6 +1033,14 @@ db.exec(`
     lockedAt INTEGER
   );
 
+  CREATE TABLE IF NOT EXISTS honeypot_state (
+    guildId TEXT PRIMARY KEY,
+    channelId TEXT NOT NULL,
+    panelMessageId TEXT,
+    bannedCount INTEGER NOT NULL DEFAULT 0,
+    updatedAt INTEGER NOT NULL
+  );
+
   -- ===== Explore & Discovery (Thám hiểm, Cổ vật, Bản đồ kho báu, World Boss) =====
   CREATE TABLE IF NOT EXISTS explore_profiles (
     guildId TEXT NOT NULL,
@@ -1133,6 +1141,13 @@ const boostCols = db.prepare('PRAGMA table_info(boost_events)').all().map((c) =>
 if (!boostCols.includes('source')) db.exec("ALTER TABLE boost_events ADD COLUMN source TEXT NOT NULL DEFAULT 'message'");
 if (!boostCols.includes('linkedTo')) db.exec('ALTER TABLE boost_events ADD COLUMN linkedTo INTEGER');
 db.exec("UPDATE boost_events SET status = 'PENDING' WHERE status = 'REVIEW'");
+
+// ===== Migration: honeypot_state =====
+const honeypotCols = db.prepare('PRAGMA table_info(honeypot_state)').all().map((c) => c.name);
+if (!honeypotCols.includes('channelId')) db.exec("ALTER TABLE honeypot_state ADD COLUMN channelId TEXT NOT NULL DEFAULT '1579526463214846065'");
+if (!honeypotCols.includes('panelMessageId')) db.exec('ALTER TABLE honeypot_state ADD COLUMN panelMessageId TEXT');
+if (!honeypotCols.includes('bannedCount')) db.exec('ALTER TABLE honeypot_state ADD COLUMN bannedCount INTEGER NOT NULL DEFAULT 0');
+if (!honeypotCols.includes('updatedAt')) db.exec('ALTER TABLE honeypot_state ADD COLUMN updatedAt INTEGER NOT NULL DEFAULT 0');
 
 for (const table of ['donation_transactions', 'donation_orders', 'donation_settings', 'payment_events', 'payment_orders', 'tickets']) {
   db.exec(`DROP TABLE IF EXISTS ${table}`);
