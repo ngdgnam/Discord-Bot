@@ -1018,6 +1018,21 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_antinuke_logs_guild ON antinuke_logs (guildId, createdAt);
 
+  CREATE TABLE IF NOT EXISTS antinuke_backups (
+    guildId TEXT PRIMARY KEY,
+    snapshotJson TEXT NOT NULL,
+    createdBy TEXT,
+    createdAt INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS antinuke_lockdowns (
+    guildId TEXT PRIMARY KEY,
+    locked INTEGER NOT NULL DEFAULT 0,
+    previousPerms TEXT,
+    lockedBy TEXT,
+    lockedAt INTEGER
+  );
+
   -- ===== Explore & Discovery (Thám hiểm, Cổ vật, Bản đồ kho báu, World Boss) =====
   CREATE TABLE IF NOT EXISTS explore_profiles (
     guildId TEXT NOT NULL,

@@ -115,3 +115,60 @@ test('ensureAntiNukeEnabledForAllGuilds tự động bật lại nếu server đ
   assert.equal(after.enabled, 1);
   assert.equal(after.mode, 'enforce');
 });
+
+test('antinuke phát hiện leo thang quyền RoleUpdate và sao lưu cấu trúc server', () => {
+  const now = Date.now();
+  const oldUserId = makeSnowflake(now - 30 * 86_400_000);
+  const policy = new antinuke.AntiNukePolicy({
+    selfId: '999999999999999999',
+    serverName: 'GZW Community'
+  });
+
+  const findings = policy.evaluate({
+    action: AuditLogEvent.RoleUpdate,
+    executorId: oldUserId,
+    targetId: '555555555555555555',
+    createdTimestamp: now,
+    changes: [{
+      key: 'permissions',
+      old: PermissionFlagsBits.SendMessages.toString(),
+      new: PermissionFlagsBits.Administrator.toString()
+    }]
+  }, {
+    isBot: () => false,
+    rolePermissions: () => PermissionFlagsBits.Administrator,
+    joinedAt: () => now - 10 * 86_400_000
+  });
+
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].rule, 'permission-escalation');
+  assert.equal(findings[0].actions[0].type, 'quarantine');
+});
+
+test('antinuke miễn trừ các role đặc biệt (không bị ảnh hưởng bởi anti-nuke)', () => {
+  const now = Date.now();
+  const exemptUserId = makeSnowflake(now - 3600_000);
+  const policy = new antinuke.AntiNukePolicy({
+    selfId: '999999999999999999',
+    serverName: 'GZW Community'
+  });
+
+  const findings = policy.evaluate({
+    action: AuditLogEvent.ChannelDelete,
+    executorId: exemptUserId,
+    targetId: 'ch-1',
+    createdTimestamp: now,
+    changes: []
+  }, {
+    isBot: () => false,
+    rolePermissions: () => PermissionFlagsBits.Administrator,
+    joinedAt: () => now - 1000,
+    hasExemptRole: (id) => id === exemptUserId
+  });
+
+  assert.equal(findings.length, 0);
+  assert.ok(antinuke.EXEMPT_ROLE_SET.has('1539504215368663050'));
+  assert.ok(antinuke.EXEMPT_ROLE_SET.has('1539504616184487976'));
+  assert.ok(antinuke.EXEMPT_ROLE_SET.has('1539504835186004018'));
+  assert.ok(antinuke.EXEMPT_ROLE_SET.has('1568627763064082514'));
+});

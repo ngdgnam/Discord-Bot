@@ -10,12 +10,18 @@ const {
   ANTINUKE_OWNER_ID,
   DEFAULT_ANTINUKE_LOG_CHANNEL_ID,
   DEFAULT_ANTINUKE_EXTRA_LOG_CHANNELS,
+  EXEMPT_ROLE_IDS,
   getAntiNukeSettings,
   saveAntiNukeSettings,
   getWhitelist,
   addWhitelist,
   removeWhitelist,
   listAntiNukeLogs,
+  getServerBackup,
+  createServerBackup,
+  restoreMissingFromBackup,
+  getLockdownState,
+  setEmergencyLockdown,
   getExemptPrivilegedRoles
 } = require('../../services/antinuke');
 
@@ -99,7 +105,20 @@ module.exports = {
     .addSubcommand((sub) => sub
       .setName('logs')
       .setDescription('Xem lịch sử các sự cố Anti-Nuke đã ghi nhận gần đây')
-      .addIntegerOption((o) => o.setName('so-luong').setDescription('Số bản ghi muốn xem (mặc định 10)').setMinValue(1).setMaxValue(20))),
+      .addIntegerOption((o) => o.setName('so-luong').setDescription('Số bản ghi muốn xem (mặc định 10)').setMinValue(1).setMaxValue(20)))
+    .addSubcommand((sub) => sub
+      .setName('backup')
+      .setDescription('Sao lưu ngay cấu trúc Roles & Channels của server vào database'))
+    .addSubcommand((sub) => sub
+      .setName('restore')
+      .setDescription('Khôi phục các Roles & Channels bị xoá từ bản sao lưu gần nhất'))
+    .addSubcommand((sub) => sub
+      .setName('emergency')
+      .setDescription('Bật/Tắt chế độ Khoá Khẩn Cấp toàn server (Emergency Lockdown)')
+      .addBooleanOption((o) => o
+        .setName('kich-hoat')
+        .setDescription('true = Khoá khẩn cấp | false = Mở khoá khôi phục quyền')
+        .setRequired(true))),
 
   async execute(interaction) {
     if (interaction.user.id !== ANTINUKE_OWNER_ID) {
@@ -120,20 +139,29 @@ module.exports = {
       const exemptRoles = getExemptPrivilegedRoles(interaction.guild);
       const logChId = s.logChannelId || DEFAULT_ANTINUKE_LOG_CHANNEL_ID;
       const extraLogs = DEFAULT_ANTINUKE_EXTRA_LOG_CHANNELS.map((id) => `<#${id}>`).join(' · ');
+      const backupRow = getServerBackup(guildId);
+      const lockdown = getLockdownState(guildId);
 
       const embed = new EmbedBuilder()
-        .setColor(s.enabled ? (s.mode === 'enforce' ? 0x10b981 : 0xf59e0b) : 0xef4444)
+        .setColor(lockdown.locked ? 0xef4444 : s.enabled ? (s.mode === 'enforce' ? 0x10b981 : 0xf59e0b) : 0xef4444)
         .setAuthor({ name: `GZW Anti-Nuke Security • ${interaction.guild.name}`, iconURL: botAvatar })
         .setThumbnail(botAvatar || null)
-        .setTitle('🛡️ Bảng Điều Khiển Chống Nuke (Newtype Engine)')
+        .setTitle('🛡️ Bảng Điều Khiển Chống Nuke (10-Module Engine)')
         .setDescription(
-          '> Giám sát Audit Log theo thời gian thực · Cắt đứt chuỗi leo thang đặc quyền trước khi thiệt hại xảy ra.'
+          '> Giám sát Audit Log & Join Raid thời gian thực · Tích hợp Backup & Khoá khẩn cấp.'
         )
         .addFields(
           { name: '⚡ Trạng thái', value: s.enabled ? '`🟢 ĐANG BẬT (Tự động)`' : '`🔴 ĐANG TẮT`', inline: true },
           { name: '🛡️ Chế độ', value: s.mode === 'enforce' ? '`ENFORCE (Chặn thật)`' : '`REPORT (Chỉ báo cáo)`', inline: true },
+          { name: '🚨 Lockdown', value: lockdown.locked ? '`🔴 ĐANG KHOÁ KHẨN CẤP`' : '`🟢 Bình thường`', inline: true },
           { name: '📢 Kênh Log chính', value: `<#${logChId}>`, inline: true },
+          { name: '💾 Sao lưu cấu trúc', value: backupRow ? `<t:${Math.floor(backupRow.createdAt / 1000)}:R>` : '`Chưa sao lưu`', inline: true },
           { name: '📜 Kênh Logs bổ sung', value: extraLogs, inline: false },
+          {
+            name: '🧩 10 Module Bảo Vệ Đang Hoạt Động',
+            value: '> `Anti-Nuke` · `Anti-Raid` · `Anti-Bot` · `Anti-Role` · `Anti-Channel`\n> `Anti-Webhook` · `Anti-Permission` · `Backup` · `Emergency` · `Security Logs`',
+            inline: false
+          },
           {
             name: '🆕 Ngưỡng tài khoản mới',
             value: `> • Tuổi tài khoản Discord: **< ${s.newAccountDays} ngày**\n> • Thời gian ở server: **< ${s.newMemberHours} giờ**`,
@@ -152,6 +180,11 @@ module.exports = {
             name: `📋 Whitelist (${wl.length})`,
             value: wl.length ? wl.slice(0, 8).map((w) => `<@${w.userId}>`).join(', ') : '`Chưa có thành viên nào`',
             inline: true
+          },
+          {
+            name: `🛡️ Role miễn trừ Anti-Nuke (${EXEMPT_ROLE_IDS.length})`,
+            value: EXEMPT_ROLE_IDS.map((id) => `<@&${id}>`).join(' · '),
+            inline: false
           },
           {
             name: `⚠️ Role quyền cao xếp trên Bot (${exemptRoles.length})`,
@@ -279,6 +312,43 @@ module.exports = {
           ).join('\n\n').slice(0, 4000)
         );
       return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+    }
+
+    if (sub === 'backup') {
+      const snap = createServerBackup(interaction.guild, interaction.user.id);
+      return interaction.reply({
+        content: `💾 Đã sao lưu cấu trúc **${interaction.guild.name}**: **${snap.roles.length}** roles & **${snap.channels.length}** channels.`,
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    if (sub === 'restore') {
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      const res = await restoreMissingFromBackup(interaction.guild);
+      if (res.error === 'NO_BACKUP') {
+        return interaction.editReply('❌ Server chưa có bản sao lưu nào. Hãy chạy `/antinuke backup` trước!');
+      }
+      if (res.error) {
+        return interaction.editReply('❌ Dữ liệu sao lưu không hợp lệ.');
+      }
+      return interaction.editReply(
+        `♻️ Đã khôi phục từ bản sao lưu (<t:${Math.floor(res.capturedAt / 1000)}:R>): **+${res.rolesRestored}** roles, **+${res.channelsRestored}** channels.`
+      );
+    }
+
+    if (sub === 'emergency') {
+      const lock = interaction.options.getBoolean('kich-hoat', true);
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      try {
+        await setEmergencyLockdown(interaction.guild, lock, interaction.user.id);
+        return interaction.editReply(
+          lock
+            ? '🚨 Đã **KÍCH HOẠT KHOÁ KHẨN CẤP (Emergency Lockdown)** — Đã tạm khoá quyền nhắn tin/kết nối của `@everyone` trên toàn server!'
+            : '🟢 Đã **TẮT KHOÁ KHẨN CẤP** — Đã khôi phục lại quyền `@everyone` về trạng thái trước đó.'
+        );
+      } catch (err) {
+        return interaction.editReply(`❌ Không thể đổi trạng thái khoá khẩn cấp (kiểm tra quyền Manage Roles của bot): ${err.message}`);
+      }
     }
   }
 };

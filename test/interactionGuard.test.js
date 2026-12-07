@@ -32,9 +32,9 @@ test('isEphemeral nhận cả flags số và ephemeral:true', () => {
 
 test('delayFor trừ đi tuổi của interaction, bỏ qua đồng hồ lệch', () => {
   const now = Date.now();
-  assert.equal(delayFor({ createdTimestamp: now - 1000 }, now), 1200);
-  assert.equal(delayFor({ createdTimestamp: now + 5000 }, now), 2200);
-  assert.equal(delayFor({ createdTimestamp: now - 2150 }, now), 150);
+  assert.equal(delayFor({ createdTimestamp: now - 1000 }, now), 400);
+  assert.equal(delayFor({ createdTimestamp: now + 5000 }, now), 1400);
+  assert.equal(delayFor({ createdTimestamp: now - 1350 }, now), 100);
 });
 
 test('lệnh trả lời nhanh: không tự defer', async () => {

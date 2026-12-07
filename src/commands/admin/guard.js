@@ -4,6 +4,7 @@ const config = require('../../config/config');
 const guard = require('../../services/guard');
 const safety = require('../../database/safety');
 const perm = require('../../services/perm');
+const { GZW_COLORS, gzwEmbed } = require('../../services/theme');
 
 module.exports = {
   group: 'Quản trị',
@@ -29,12 +30,18 @@ module.exports = {
       return interaction.reply({ content: `✅ Nhật ký sẽ gửi vào ${ch}. Hãy để kênh này **chỉ staff xem được** vì có nội dung tin nhắn bị xoá/sửa.`, flags: MessageFlags.Ephemeral });
     }
     const a = config.automod, r = config.raid, ch = guard.logChannel(interaction.guild);
-    const embed = new EmbedBuilder().setColor(config.colors.info ?? 0x8b5cf6).setTitle('🛡️ GZW Guard').setDescription([
-      `Kênh nhật ký: ${ch || '**chưa đặt** — dùng `/guard log-channel`'}`,
-      `Automod: ${a.enabled ? 'bật' : 'tắt'} · tag tối đa ${a.maxMentions} · chặn link mời: ${a.blockInvites ? 'có' : 'không'}`,
-      `Timeout sau ${a.strikesBeforeTimeout} vi phạm/${a.strikeWindowMs / 60000} phút (${a.timeoutMinutes} phút)`,
-      `Cảnh báo raid: ${r.joins} người vào trong ${r.windowMs / 1000} giây`
-    ].join('\n'));
+    const embed = gzwEmbed(interaction.client, {
+      color: GZW_COLORS.primary,
+      section: 'Security • GZW Guard',
+      title: '🛡️ Cấu Hình GZW Guard & Anti-Nuke',
+      thumbnail: true,
+      description: [
+        `> 📢 **Kênh nhật ký:** ${ch || '**chưa đặt** — dùng `/guard log-channel`'}`,
+        `> 🤖 **Automod:** ${a.enabled ? '`🟢 Bật`' : '`🔴 Tắt`'} · Tag tối đa \`${a.maxMentions}\` · Chặn link mời: \`${a.blockInvites ? 'Có' : 'Không'}\``,
+        `> ⏳ **Timeout:** Sau \`${a.strikesBeforeTimeout}\` vi phạm / \`${a.strikeWindowMs / 60000}\` phút (\`${a.timeoutMinutes}\` phút)`,
+        `> 🚨 **Cảnh báo raid:** \`${r.joins}\` người vào trong \`${r.windowMs / 1000}\` giây`
+      ].join('\n')
+    });
     await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
   }
 };

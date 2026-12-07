@@ -12,8 +12,8 @@
 
 const { MessageFlags } = require('discord.js');
 
-const DEADLINE_MS = 2200;   // defer trước mốc 3s của Discord, chừa ~0.8s cho mạng
-const MIN_DELAY_MS = 150;
+const DEADLINE_MS = 1400;   // defer sớm trước mốc 3s của Discord, chừa ~1.6s cho mạng/DB khi mới restart
+const MIN_DELAY_MS = 100;
 
 const EPHEMERAL = MessageFlags.Ephemeral;
 const COMPONENTS_V2 = MessageFlags.IsComponentsV2 || 32768;
@@ -67,7 +67,7 @@ function armAutoDefer(interaction, { log = () => {} } = {}) {
     timer = null;
     if (interaction.replied || interaction.deferred) return;
     pending = origDefer()
-      .then(() => { autoDeferred = true; log(`Tự defer /${interaction.commandName} (trả lời chậm hơn 2 giây).`); })
+      .then(() => { autoDeferred = true; log(`Tự defer /${interaction.commandName} (trả lời chậm hơn 1.4 giây).`); })
       .catch(() => { /* interaction đã hết hạn hoặc đã được trả lời */ })
       .finally(() => { pending = null; });
   };
@@ -78,24 +78,36 @@ function armAutoDefer(interaction, { log = () => {} } = {}) {
   interaction.reply = async (options) => {
     if (timer) { clearTimeout(timer); timer = null; }
     if (pending) await pending;
-    if (!autoDeferred) return origReply(options);
+    try {
+      if (!autoDeferred) return await origReply(options);
 
-    const opts = typeof options === 'string' ? { content: options } : options;
-    if (isEphemeral(opts)) {
-      // Tin "đang suy nghĩ" là công khai: xoá nó rồi gửi nội dung dạng ẩn để không lộ thông tin riêng.
-      await interaction.deleteReply().catch(() => {});
-      const clean = stripReplyOnly(opts);
-      const nextFlags = hasComponentsV2(opts) ? (EPHEMERAL | COMPONENTS_V2) : EPHEMERAL;
-      return interaction.followUp({ ...clean, flags: nextFlags });
+      const opts = typeof options === 'string' ? { content: options } : options;
+      if (isEphemeral(opts)) {
+        // Tin "đang suy nghĩ" là công khai: xoá nó rồi gửi nội dung dạng ẩn để không lộ thông tin riêng.
+        await interaction.deleteReply().catch(() => {});
+        const clean = stripReplyOnly(opts);
+        const nextFlags = hasComponentsV2(opts) ? (EPHEMERAL | COMPONENTS_V2) : EPHEMERAL;
+        return await interaction.followUp({ ...clean, flags: nextFlags });
+      }
+      return await interaction.editReply(stripReplyOnly(opts));
+    } catch (err) {
+      const code = Number(err?.code ?? err?.rawError?.code);
+      if (code === 10062 || code === 40060) return undefined;
+      throw err;
     }
-    return interaction.editReply(stripReplyOnly(opts));
   };
 
   interaction.deferReply = async (options) => {
     if (timer) { clearTimeout(timer); timer = null; }
     if (pending) await pending;
     if (autoDeferred || interaction.deferred || interaction.replied) return undefined;
-    return origDefer(options);
+    try {
+      return await origDefer(options);
+    } catch (err) {
+      const code = Number(err?.code ?? err?.rawError?.code);
+      if (code === 10062 || code === 40060) return undefined;
+      throw err;
+    }
   };
 
   return () => { if (timer) { clearTimeout(timer); timer = null; } };

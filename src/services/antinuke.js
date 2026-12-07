@@ -11,6 +11,13 @@ const db = require('../database/db');
 const ANTINUKE_OWNER_ID = '1015763488938938388';
 const DEFAULT_ANTINUKE_LOG_CHANNEL_ID = '1562827078099796028';
 const DEFAULT_ANTINUKE_EXTRA_LOG_CHANNELS = ['1578412172692693002', '1562827148149133313'];
+const EXEMPT_ROLE_IDS = [
+  '1539504215368663050',
+  '1539504616184487976',
+  '1539504835186004018',
+  '1568627763064082514'
+];
+const EXEMPT_ROLE_SET = new Set(EXEMPT_ROLE_IDS);
 const REASON = 'GZW Anti-Nuke Security (Newtype Engine)';
 const REPEAT_SUPPRESS_MS = 60_000;
 const MEMBER_TARGETS = new Set([AuditLogEvent.MemberRoleUpdate, AuditLogEvent.BotAdd]);
@@ -138,7 +145,9 @@ function buildRateLimitsFromSettings(settings) {
     [AuditLogEvent.RoleCreate]: { limit: settings.roleCreateLimit ?? 3, windowMs, label: 'tạo role' },
     [AuditLogEvent.MemberBanAdd]: { limit: settings.banLimit ?? 5, windowMs, label: 'ban thành viên' },
     [AuditLogEvent.MemberKick]: { limit: settings.kickLimit ?? 5, windowMs, label: 'kick thành viên' },
-    [AuditLogEvent.WebhookCreate]: { limit: settings.webhookCreateLimit ?? 3, windowMs, label: 'tạo webhook' }
+    [AuditLogEvent.WebhookCreate]: { limit: settings.webhookCreateLimit ?? 3, windowMs, label: 'tạo webhook' },
+    [AuditLogEvent.EmojiDelete]: { limit: 5, windowMs, label: 'xoá emoji' },
+    [AuditLogEvent.StickerDelete]: { limit: 5, windowMs, label: 'xoá sticker' }
   };
 }
 
@@ -204,7 +213,7 @@ class AntiNukePolicy {
   evaluate(entry, lookup) {
     const findings = [];
     const { executorId, targetId, createdTimestamp: at } = entry;
-    if (!executorId || executorId === this.selfId || this.whitelistedIds.has(executorId)) {
+    if (!executorId || executorId === this.selfId || this.whitelistedIds.has(executorId) || lookup.hasExemptRole?.(executorId)) {
       return findings;
     }
 
@@ -224,12 +233,13 @@ class AntiNukePolicy {
       });
     }
 
-    // 2. Thành viên mới được cấp Role có quyền nguy hiểm -> Gỡ ngay các role đó
-    const targetNew = entry.action === AuditLogEvent.MemberRoleUpdate && targetId && !this.whitelistedIds.has(targetId)
+    // 2. Thành viên mới được cấp Role có quyền nguy hiểm -> Gỡ ngay các role đó (trừ role miễn trừ)
+    const targetNew = entry.action === AuditLogEvent.MemberRoleUpdate && targetId && !this.whitelistedIds.has(targetId) && !lookup.hasExemptRole?.(targetId)
       ? this.whyNew(targetId, at, lookup)
       : null;
     if (targetNew && targetId) {
       const dangerous = addedRoles(entry).filter((r) => {
+        if (EXEMPT_ROLE_SET.has(r.id)) return false;
         const perms = lookup.rolePermissions(r.id);
         return perms != null && isDangerous(perms);
       });
@@ -244,6 +254,38 @@ class AntiNukePolicy {
             message: `🛡️ **[${this.serverName}] Bảo mật Anti-Nuke:** Role **${roleNames}** của bạn đã bị gỡ tự động vì ${targetNew}. Role quyền cao chỉ được giữ khi tài khoản đủ ${this.newAccountDays} ngày tuổi và ở server trên ${this.newMemberHours} giờ.`
           }
         });
+      }
+    }
+
+    // 2.5. Anti-Permission: Sửa role thường thành role có quyền nguy hiểm (Leo thang đặc quyền)
+    if (entry.action === AuditLogEvent.RoleUpdate && targetId && !EXEMPT_ROLE_SET.has(targetId)) {
+      const permChange = (entry.changes || []).find((c) => c.key === 'permissions');
+      if (permChange && permChange.new != null) {
+        const oldDanger = permChange.old != null ? isDangerous(permChange.old) : false;
+        const newDanger = isDangerous(permChange.new);
+        if (!oldDanger && newDanger) {
+          const isBot = lookup.isBot(executorId);
+          findings.push({
+            rule: 'permission-escalation',
+            summary: `<@${executorId}> đã nâng quyền role <@&${targetId}> lên quyền nguy hiểm (Admin/Manage)!`,
+            actions: [isBot ? { type: 'banBot', userId: executorId } : { type: 'quarantine', userId: executorId }]
+          });
+        }
+      }
+    }
+
+    // 2.6. Anti-Server-Config: Thay đổi cấu hình server trái phép (tên, vanity...)
+    if (entry.action === AuditLogEvent.GuildUpdate) {
+      const nameOrVanity = (entry.changes || []).some((c) => c.key === 'name' || c.key === 'vanity_url_code');
+      if (nameOrVanity) {
+        const isBot = lookup.isBot(executorId);
+        if (isBot) {
+          findings.push({
+            rule: 'server-config-tamper',
+            summary: `Bot <@${executorId}> đã tự ý thay đổi Tên hoặc Vanity URL của server!`,
+            actions: [{ type: 'banBot', userId: executorId }]
+          });
+        }
       }
     }
 
@@ -326,7 +368,8 @@ class AntiNukeEngine {
     const lookup = {
       isBot: (id) => guild.client.users.cache.get(id)?.bot ?? false,
       rolePermissions: (id) => guild.roles.cache.get(id)?.permissions.bitfield ?? null,
-      joinedAt: (id) => guild.members.cache.get(id)?.joinedTimestamp ?? null
+      joinedAt: (id) => guild.members.cache.get(id)?.joinedTimestamp ?? null,
+      hasExemptRole: (id) => guild.members.cache.get(id)?.roles?.cache?.some((r) => EXEMPT_ROLE_SET.has(r.id)) ?? false
     };
 
     const enforce = settings.mode !== 'report';
@@ -380,8 +423,8 @@ class AntiNukeEngine {
       if (!member) {
         return { ok: false, text: `⚠️ <@${action.userId}> đã rời khỏi server` };
       }
-      if (member.id === guild.ownerId) {
-        return { ok: false, text: `⚠️ Discord không cho phép bot xử lý Chủ server <@${member.id}>` };
+      if (member.id === guild.ownerId || member.roles?.cache?.some((r) => EXEMPT_ROLE_SET.has(r.id))) {
+        return { ok: false, text: `🛡️ <@${member.id}> nằm trong nhóm Role miễn trừ Anti-Nuke` };
       }
 
       if (action.type === 'kickBot') {
@@ -402,8 +445,8 @@ class AntiNukeEngine {
 
       const roleIds = action.type === 'removeRoles' ? action.roleIds : null;
       const candidates = roleIds
-        ? member.roles.cache.filter((r) => roleIds.includes(r.id))
-        : member.roles.cache.filter((r) => r.id !== guild.id && !r.managed);
+        ? member.roles.cache.filter((r) => roleIds.includes(r.id) && !EXEMPT_ROLE_SET.has(r.id))
+        : member.roles.cache.filter((r) => r.id !== guild.id && !r.managed && !EXEMPT_ROLE_SET.has(r.id));
       const removable = candidates.filter((r) => r.editable);
       const stuck = candidates.filter((r) => !r.editable);
 
@@ -452,6 +495,9 @@ class AntiNukeEngine {
     const ruleLabels = {
       'new-member-bot': 'Thành viên mới thêm Bot',
       'new-member-privileged-role': 'Cấp Role quyền cao cho thành viên mới',
+      'permission-escalation': 'Leo thang đặc quyền Role (Anti-Permission)',
+      'server-config-tamper': 'Thay đổi cấu hình Server trái phép',
+      'anti-raid': 'Phát hiện Raid gia nhập hàng loạt',
       'mass-action': 'Hành động huỷ diệt hàng loạt (Mass-Action)'
     };
 
@@ -514,6 +560,208 @@ function getExemptPrivilegedRoles(guild) {
     .sort((a, b) => b.position - a.position);
 }
 
+function getServerBackup(guildId) {
+  return db.prepare('SELECT * FROM antinuke_backups WHERE guildId = ?').get(guildId) || null;
+}
+
+function createServerBackup(guild, actorId = 'system') {
+  if (!guild) return null;
+  const roles = [...guild.roles.cache.values()]
+    .filter((r) => r.id !== guild.id && !r.managed)
+    .sort((a, b) => a.position - b.position)
+    .map((r) => ({
+      id: r.id,
+      name: r.name,
+      color: r.color,
+      hoist: r.hoist,
+      mentionable: r.mentionable,
+      permissions: r.permissions.bitfield.toString(),
+      position: r.position
+    }));
+
+  const channels = [...guild.channels.cache.values()]
+    .sort((a, b) => (a.rawPosition ?? 0) - (b.rawPosition ?? 0))
+    .map((c) => ({
+      id: c.id,
+      name: c.name,
+      type: c.type,
+      parentId: c.parentId || null,
+      parentName: c.parent?.name || null,
+      topic: c.topic || null,
+      nsfw: Boolean(c.nsfw),
+      rateLimitPerUser: c.rateLimitPerUser || 0,
+      position: c.rawPosition ?? 0
+    }));
+
+  const snapshot = {
+    guildName: guild.name,
+    roles,
+    channels,
+    capturedAt: Date.now()
+  };
+
+  db.prepare(`
+    INSERT INTO antinuke_backups (guildId, snapshotJson, createdBy, createdAt)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(guildId) DO UPDATE SET snapshotJson = excluded.snapshotJson, createdBy = excluded.createdBy, createdAt = excluded.createdAt
+  `).run(guild.id, JSON.stringify(snapshot), actorId, snapshot.capturedAt);
+
+  return snapshot;
+}
+
+async function restoreMissingFromBackup(guild) {
+  const row = getServerBackup(guild.id);
+  if (!row) return { error: 'NO_BACKUP' };
+  let snap;
+  try {
+    snap = JSON.parse(row.snapshotJson);
+  } catch {
+    return { error: 'INVALID_BACKUP' };
+  }
+
+  let rolesRestored = 0;
+  let channelsRestored = 0;
+
+  for (const r of snap.roles || []) {
+    const exists = guild.roles.cache.get(r.id) || guild.roles.cache.find((x) => x.name === r.name);
+    if (exists) continue;
+    await guild.roles.create({
+      name: r.name,
+      color: r.color,
+      hoist: r.hoist,
+      mentionable: r.mentionable,
+      permissions: BigInt(r.permissions || '0'),
+      reason: 'GZW Anti-Nuke Backup Restore'
+    }).then(() => { rolesRestored++; }).catch(() => {});
+  }
+
+  const categoryMap = new Map();
+  for (const c of (snap.channels || []).filter((x) => x.type === 4)) {
+    const existingCat = guild.channels.cache.get(c.id) || guild.channels.cache.find((x) => x.type === 4 && x.name === c.name);
+    if (existingCat) {
+      categoryMap.set(c.id, existingCat.id);
+      continue;
+    }
+    const created = await guild.channels.create({
+      name: c.name,
+      type: 4,
+      reason: 'GZW Anti-Nuke Backup Restore'
+    }).catch(() => null);
+    if (created) {
+      categoryMap.set(c.id, created.id);
+      channelsRestored++;
+    }
+  }
+
+  for (const c of (snap.channels || []).filter((x) => x.type !== 4)) {
+    const exists = guild.channels.cache.get(c.id) || guild.channels.cache.find((x) => x.name === c.name && x.type === c.type);
+    if (exists) continue;
+    const parentId = c.parentId ? (categoryMap.get(c.parentId) || guild.channels.cache.get(c.parentId)?.id) : undefined;
+    await guild.channels.create({
+      name: c.name,
+      type: c.type,
+      parent: parentId || undefined,
+      topic: c.topic || undefined,
+      nsfw: c.nsfw,
+      rateLimitPerUser: c.rateLimitPerUser,
+      reason: 'GZW Anti-Nuke Backup Restore'
+    }).then(() => { channelsRestored++; }).catch(() => {});
+  }
+
+  return { rolesRestored, channelsRestored, capturedAt: row.createdAt };
+}
+
+function snapshotAllGuilds(client) {
+  for (const guild of client?.guilds?.cache?.values?.() || []) {
+    try {
+      const existing = getServerBackup(guild.id);
+      if (!existing || Date.now() - existing.createdAt > 6 * 3_600_000) {
+        createServerBackup(guild, 'auto-boot');
+      }
+    } catch { /* bỏ qua */ }
+  }
+}
+
+function getLockdownState(guildId) {
+  return db.prepare('SELECT * FROM antinuke_lockdowns WHERE guildId = ?').get(guildId) || { guildId, locked: 0 };
+}
+
+async function setEmergencyLockdown(guild, lock, actorId) {
+  const everyone = guild.roles.everyone;
+  const LOCK_BITS = [
+    PermissionFlagsBits.SendMessages,
+    PermissionFlagsBits.SendMessagesInThreads,
+    PermissionFlagsBits.CreatePublicThreads,
+    PermissionFlagsBits.AddReactions,
+    PermissionFlagsBits.Connect
+  ];
+
+  if (lock) {
+    const curBits = everyone.permissions.bitfield;
+    let nextBits = curBits;
+    for (const bit of LOCK_BITS) nextBits &= ~bit;
+
+    db.prepare(`
+      INSERT INTO antinuke_lockdowns (guildId, locked, previousPerms, lockedBy, lockedAt)
+      VALUES (?, 1, ?, ?, ?)
+      ON CONFLICT(guildId) DO UPDATE SET locked = 1, previousPerms = excluded.previousPerms, lockedBy = excluded.lockedBy, lockedAt = excluded.lockedAt
+    `).run(guild.id, curBits.toString(), actorId, Date.now());
+
+    await everyone.setPermissions(nextBits, 'GZW Anti-Nuke Emergency Lockdown');
+    return { locked: true };
+  }
+
+  const state = getLockdownState(guild.id);
+  const restoreBits = state.previousPerms ? BigInt(state.previousPerms) : everyone.permissions.bitfield | PermissionFlagsBits.SendMessages | PermissionFlagsBits.Connect;
+  await everyone.setPermissions(restoreBits, 'GZW Anti-Nuke Unlock');
+  db.prepare('UPDATE antinuke_lockdowns SET locked = 0 WHERE guildId = ?').run(guild.id);
+  return { locked: false };
+}
+
+const raidJoins = new Map();
+const raidCooldown = new Map();
+
+async function handleMemberJoin(member) {
+  const guild = member.guild;
+  const settings = getAntiNukeSettings(guild.id);
+  if (!settings.enabled) return;
+
+  const wl = new Set(getWhitelist(guild.id).map((w) => w.userId));
+  if (wl.has(member.id)) return;
+
+  const now = Date.now();
+  const windowMs = 15_000;
+  const limit = 8;
+  const list = (raidJoins.get(guild.id) || []).filter((t) => now - t < windowMs);
+  list.push(now);
+  raidJoins.set(guild.id, list);
+
+  if (list.length <= limit) return;
+
+  const enforce = settings.mode !== 'report';
+  let actionText = 'Cảnh báo Raid (Report)';
+  if (enforce && member.kickable) {
+    await member.kick('GZW Anti-Raid: Phát hiện gia nhập hàng loạt').catch(() => {});
+    actionText = `✅ Đã Kick tài khoản raid <@${member.id}>`;
+  }
+
+  const lastAlert = raidCooldown.get(guild.id) || 0;
+  if (now - lastAlert < 30_000) return;
+  raidCooldown.set(guild.id, now);
+
+  await engine.sendAlert(
+    guild,
+    settings,
+    {
+      rule: 'anti-raid',
+      summary: `Phát hiện **${list.length} tài khoản** gia nhập liên tiếp trong 15 giây (ngưỡng: ${limit})!`
+    },
+    [{ ok: true, text: actionText }],
+    null,
+    enforce
+  );
+}
+
 function ensureAntiNukeEnabledForAllGuilds(client) {
   const guilds = [...(client?.guilds?.cache?.values?.() || [])];
   const autoEnabledGuilds = [];
@@ -542,6 +790,8 @@ module.exports = {
   ANTINUKE_OWNER_ID,
   DEFAULT_ANTINUKE_LOG_CHANNEL_ID,
   DEFAULT_ANTINUKE_EXTRA_LOG_CHANNELS,
+  EXEMPT_ROLE_IDS,
+  EXEMPT_ROLE_SET,
   DANGEROUS_PERMISSIONS,
   isDangerous,
   getAntiNukeSettings,
@@ -552,6 +802,13 @@ module.exports = {
   removeWhitelist,
   listAntiNukeLogs,
   buildRateLimitsFromSettings,
+  getServerBackup,
+  createServerBackup,
+  restoreMissingFromBackup,
+  snapshotAllGuilds,
+  getLockdownState,
+  setEmergencyLockdown,
+  handleMemberJoin,
   AntiNukePolicy,
   AntiNukeEngine,
   engine,

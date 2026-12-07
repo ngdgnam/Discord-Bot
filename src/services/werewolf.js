@@ -4,6 +4,7 @@ const {
 const db = require('../database/db');
 const core = require('../config/core');
 const eco = require('../database/economy');
+const { GZW_COLORS, gzwEmbed } = require('./theme');
 
 const ROLE_NAMES = {
   wolf: '🐺 Ma Sói',
@@ -15,16 +16,19 @@ const MIN_PLAYERS = 4;
 const MAX_PLAYERS = 16;
 const WIN_REWARD_COINS = 50;
 
-function buildSetupPanel() {
-  const embed = new EmbedBuilder()
-    .setColor(core.brandColor)
-    .setTitle('🐺 Ma Sói (Werewolf)')
-    .setDescription([
-      'Bấm **🐺 Tạo lobby** (hoặc dùng `/werewolf play`) để mở ván mới!',
-      '• Vai trò & hành động ban đêm xem trực tiếp bằng nút **🎭 Vai trò & Hành động** ngay tại kênh (không lo bị khoá DM).',
-      '• Host có thể bấm **⏭️ Chốt lượt** nếu có người AFK để ván không bao giờ bị kẹt.'
-    ].join('\n'))
-    .setFooter({ text: `Từ ${MIN_PLAYERS} đến ${MAX_PLAYERS} người · Thắng nhận +${WIN_REWARD_COINS} ${core.currency.name}` });
+function buildSetupPanel(client = null) {
+  const embed = gzwEmbed(client, {
+    color: GZW_COLORS.primary,
+    section: 'Minigame • Ma Sói',
+    title: '🐺 Đấu Trường Ma Sói (Werewolf)',
+    thumbnail: true,
+    description: [
+      '> Bấm **🐺 Tạo lobby** (hoặc dùng `/werewolf play`) để mở ván mới ngay tại kênh!',
+      '> • **Không cần mở DM:** Xem vai trò & hành động ban đêm qua nút **🎭 Vai trò & Hành động**.',
+      '> • **Chống kẹt lượt:** Host có thể bấm **⏭️ Chốt lượt** nếu có người AFK.'
+    ].join('\n'),
+    footer: `Từ ${MIN_PLAYERS} đến ${MAX_PLAYERS} người · Phe thắng nhận +${WIN_REWARD_COINS} ${core.currency.name}`
+  });
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('werewolf:open').setLabel('Tạo lobby').setEmoji('🐺').setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId('werewolf:rules').setLabel('Luật chơi').setEmoji('📜').setStyle(ButtonStyle.Secondary)
@@ -58,18 +62,28 @@ function getActiveGameInChannel(guildId, channelId) {
 
 async function resolvePlayerNames(client, guild, players) {
   const names = new Map();
-  for (const p of players) {
-    let label = null;
-    if (guild) {
-      const m = guild.members.cache.get(p.userId) || await guild.members.fetch(p.userId).catch(() => null);
-      if (m) label = m.displayName || m.user?.globalName || m.user?.username;
-    }
-    if (!label && client) {
-      const u = client.users.cache.get(p.userId) || await client.users.fetch(p.userId).catch(() => null);
-      if (u) label = u.globalName || u.username;
-    }
-    names.set(p.userId, (label || `Người chơi ${p.userId.slice(-4)}`).slice(0, 80));
-  }
+  await Promise.all(
+    players.map(async (p) => {
+      let label = null;
+      if (guild) {
+        const cached = guild.members.cache.get(p.userId);
+        const m = cached || await Promise.race([
+          guild.members.fetch(p.userId).catch(() => null),
+          new Promise((r) => setTimeout(() => r(null), 1200))
+        ]);
+        if (m) label = m.displayName || m.user?.globalName || m.user?.username;
+      }
+      if (!label && client) {
+        const cachedU = client.users.cache.get(p.userId);
+        const u = cachedU || await Promise.race([
+          client.users.fetch(p.userId).catch(() => null),
+          new Promise((r) => setTimeout(() => r(null), 1000))
+        ]);
+        if (u) label = u.globalName || u.username;
+      }
+      names.set(p.userId, (label || `Người chơi ${p.userId.slice(-4)}`).slice(0, 80));
+    })
+  );
   return names;
 }
 
@@ -210,20 +224,22 @@ async function sendNightActions(client, game) {
   const namesMap = await resolvePlayerNames(client, channel?.guild, players);
   const wolves = players.filter((player) => player.role === 'wolf');
 
-  for (const player of players) {
-    const action = player.role === 'wolf' ? 'kill' : player.role === 'seer' ? 'inspect' : player.role === 'guard' ? 'protect' : null;
-    if (!action) continue;
-    const user = await client.users.fetch(player.userId).catch(() => null);
-    if (!user) continue;
-    const mates = player.role === 'wolf' && wolves.length > 1
-      ? ` · Sói cùng phe: ${wolves.filter((w) => w.userId !== player.userId).map((w) => `<@${w.userId}>`).join(', ')}`
-      : '';
-    await user.send({
-      content: `🌙 **Đêm ${game.round}** · Vai trò: **${ROLE_NAMES[player.role]}**${mates}`,
-      components: [targetMenu(game, player, action, players, namesMap)],
-      allowedMentions: { parse: [] }
-    }).catch(() => {});
-  }
+  await Promise.allSettled(
+    players.map(async (player) => {
+      const action = player.role === 'wolf' ? 'kill' : player.role === 'seer' ? 'inspect' : player.role === 'guard' ? 'protect' : null;
+      if (!action) return;
+      const user = client.users.cache.get(player.userId) || await client.users.fetch(player.userId).catch(() => null);
+      if (!user) return;
+      const mates = player.role === 'wolf' && wolves.length > 1
+        ? ` · Sói cùng phe: ${wolves.filter((w) => w.userId !== player.userId).map((w) => `<@${w.userId}>`).join(', ')}`
+        : '';
+      await user.send({
+        content: `🌙 **Đêm ${game.round}** · Vai trò: **${ROLE_NAMES[player.role]}**${mates}`,
+        components: [targetMenu(game, player, action, players, namesMap)],
+        allowedMentions: { parse: [] }
+      }).catch(() => {});
+    })
+  );
 }
 
 async function sendDayBoard(client, game, introText = null) {
