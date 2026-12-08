@@ -12,13 +12,22 @@ const supervised = process.env.SUPERVISOR_RESTARTS !== undefined;
 const watching = process.execArgv.some((arg) => arg.startsWith('--watch'));
 const inPassenger = Boolean(
   process.env.IN_PASSENGER
+  || process.env.LSNODE_SOCKET
+  || typeof global.PhusionPassenger !== 'undefined'
   || Object.keys(process.env).some((k) => k.startsWith('PASSENGER_'))
 );
 
 if (require.main === module && env.AUTO_SUPERVISE && !supervised && !watching && !inPassenger) {
   require('./supervisor');
 } else {
-  void main();
+  main().catch((err) => {
+    if (err && err.code === 'MODULE_NOT_FOUND') {
+      console.error(`❌ Thiếu hoặc hỏng thư viện trong node_modules (${err.message}). Hãy chạy "npm install --omit=dev" rồi khởi động lại bot.`);
+    } else {
+      console.error('❌ Lỗi nghiêm trọng khi khởi động bot:', err);
+    }
+    process.exitCode = 1;
+  });
 }
 
 async function main() {
@@ -35,6 +44,11 @@ async function main() {
   // Đảm bảo chỉ có 1 tiến trình bot hoạt động trên cùng thư mục dữ liệu (tránh bản cũ chạy song song trên Plesk).
   try { await require('./monitor/instanceLock').acquireInstanceLock(); } catch { /* bỏ qua */ }
 
+  if (typeof process.setMaxListeners === 'function') {
+    const curProcessMax = typeof process.getMaxListeners === 'function' ? process.getMaxListeners() : 10;
+    if (curProcessMax !== 0 && curProcessMax < 30) process.setMaxListeners(30);
+  }
+
   const client = new Client({
     intents: [
       GatewayIntentBits.Guilds,
@@ -48,6 +62,9 @@ async function main() {
     partials: [Partials.Message, Partials.Channel, Partials.Reaction, Partials.GuildMember],
     rest: { timeout: 15_000, retries: 3 }
   });
+
+  // Bot tách nhiều module listener trên cùng event (đặc biệt interactionCreate) => nâng giới hạn để tránh MaxListenersExceededWarning.
+  client.setMaxListeners(50);
 
   client.commands = new Collection();
   client.cooldowns = new Collection();

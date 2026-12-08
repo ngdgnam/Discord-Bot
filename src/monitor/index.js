@@ -69,14 +69,18 @@ async function start(client, token) {
     warn(`Không kiểm tra được trạng thái database: ${err.message}`);
   }
 
-  // 3) Lấy lại dữ liệu từ backup trong kênh webhook TRƯỚC khi bot nhận sự kiện, nhưng không chờ vô hạn.
+  // 3) Lấy lại dữ liệu từ backup trong kênh webhook:
+  //    - Nếu DB cục bộ TRỐNG (fresh): chờ tối đa RESTORE_TIMEOUT_MS để nạp dữ liệu trước khi nhận lệnh.
+  //    - Nếu DB cục bộ đã có sẵn dữ liệu (ổ đĩa bền vững như Plesk): chỉ chờ tối đa 4 giây để bot đăng nhập Discord nhanh, phần kiểm tra backup chạy nền.
   const backup = load('./backup');
   if (backup) {
     try {
+      const db = require('../database/db');
+      const waitMs = typeof backup.isFresh === 'function' && !backup.isFresh(db) ? 4_000 : RESTORE_TIMEOUT_MS;
       const restoring = Promise.resolve(backup.restoreOnBoot());
       restoring.catch((err) => warn(`Khôi phục dữ liệu khi khởi động gặp lỗi: ${err.message}`));
-      const outcome = await Promise.race([restoring.then(() => 'done', () => 'failed'), sleep(RESTORE_TIMEOUT_MS).then(() => 'timeout')]);
-      if (outcome === 'timeout') {
+      const outcome = await Promise.race([restoring.then(() => 'done', () => 'failed'), sleep(waitMs).then(() => 'timeout')]);
+      if (outcome === 'timeout' && waitMs === RESTORE_TIMEOUT_MS) {
         warn(`Đọc backup quá ${RESTORE_TIMEOUT_MS / 1000} giây, bot vẫn đăng nhập; việc khôi phục tiếp tục chạy nền.`);
         addIncident({ level: 'warn', type: 'backup', isPublic: false, message: 'Đọc backup khi khởi động quá lâu, bot đăng nhập trước' });
       }

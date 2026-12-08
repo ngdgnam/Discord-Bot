@@ -29,6 +29,11 @@ module.exports = {
       startDailyPlanScheduler(client);
       startCommerceScheduler(client);
       try {
+        require('../services/werewolf').cleanupStaleGames(client).then((cleaned) => {
+          if (cleaned) console.log(`ℹ️  Đã dọn ${cleaned} ván/phòng Ma Sói dang dở từ lần chạy trước.`);
+        }).catch(() => {});
+      } catch { /* bỏ qua */ }
+      try {
         require('../services/antinuke').snapshotAllGuilds(client);
       } catch { /* bỏ qua */ }
       try {
@@ -36,6 +41,11 @@ module.exports = {
         for (const g of client.guilds.cache.values()) {
           ensureTrapPanel(g).catch(() => {});
         }
+      } catch { /* bỏ qua */ }
+      try {
+        require('../services/updateAnnouncer').checkAndAnnounceUpdate(client).catch((err) => {
+          console.error('⚠️  Lỗi báo cập nhật tự động:', err.message);
+        });
       } catch { /* bỏ qua */ }
       for (const guild of client.guilds.cache.values()) {
         try {
@@ -48,6 +58,7 @@ module.exports = {
       }
     }, 1500).unref();
     const updatePresence = (step = 0) => {
+      if (client.__customPresenceOverride) return;
       const totalMembers = client.guilds.cache.reduce((sum, g) => sum + (g.memberCount || 0), 0);
       const activities = [
         { name: '🌌 Cộng đồng GZW Community • 24/7', type: ActivityType.Watching },

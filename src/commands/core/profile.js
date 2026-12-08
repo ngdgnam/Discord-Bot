@@ -2,6 +2,7 @@ const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require('discord.js'
 const eco = require('../../database/economy');
 const { getUser, xpForNextLevel, getRank } = require('../../database/levels');
 const { coin, colorFor } = require('../../services/coreUi');
+const vndTiers = require('../../services/vndTiers');
 
 module.exports = {
   group: 'GZW CORE',
@@ -17,6 +18,8 @@ module.exports = {
     const gid = interaction.guild.id;
 
     const wallet = eco.getWallet(gid, target.id);
+    const vnd = vndTiers.getVndWallet(gid, target.id);
+    const buyerTier = vndTiers.getTierForAmount(vnd.balanceVnd);
     const lv = getUser(gid, target.id);
     const title = wallet.equippedTitle && eco.findItem(wallet.equippedTitle);
     const inv = eco.getInventory(gid, target.id);
@@ -33,6 +36,7 @@ module.exports = {
       .addFields(
         { name: 'Cấp độ', value: `${lv.level} (${lv.xp}/${xpForNextLevel(lv.level)} XP) · Hạng #${getRank(gid, target.id) || '—'}`, inline: false },
         { name: 'Tiền ảo', value: coin(wallet.balance), inline: true },
+        { name: 'Tích luỹ (vnđ)', value: `${vndTiers.formatVndCurrency(vnd.balanceVnd)}${buyerTier ? `\n${buyerTier.emoji} ${buyerTier.name}` : ''}`, inline: true },
         { name: 'Chuỗi daily', value: `${wallet.streak} ngày`, inline: true },
         { name: 'Vật phẩm', value: `${inv.length}${badges ? ` · ${badges}` : ''}`, inline: true },
         { name: `Thành tích (${ach.length})`, value: ach.length ? ach.map((a) => a.def.name).join(' · ') : 'Chưa có' }

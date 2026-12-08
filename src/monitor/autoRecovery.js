@@ -1,6 +1,7 @@
 'use strict';
 
 
+const crypto = require('crypto');
 const env = require('../config/env');
 const notifier = require('./webhookNotifier');
 const { reportError } = require('./errorReporter');
@@ -11,6 +12,94 @@ const EXIT_CONFIG = 78;
 const EXIT_RESTART = 1;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const SESSION_BUFFER_MS = 10_000;
+const SESSION_FALLBACK_MS = 15 * 60_000;
+
+function tokenFingerprint(token) {
+  return crypto.createHash('sha256').update(String(token || '')).digest('hex').slice(0, 16);
+}
+
+/**
+ * Nhận diện lỗi hết hạn mức 1.000 phiên IDENTIFY/24h của Discord:
+ * "Not enough sessions remaining to spawn 1 shards; only 0 remaining; resets at 2026-12-08T04:36:09.818Z"
+ */
+function parseSessionLimitError(err, nowMs = Date.now()) {
+  const msg = String((err && err.message) || err || '');
+  if (!/not enough sessions remaining|session[_\s]?start[_\s]?limit/i.test(msg)) return null;
+  const m = /resets\s+at\s+([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.+-]+Z?)/i.exec(msg);
+  let parsed = m ? Date.parse(m[1]) : NaN;
+  if (!Number.isFinite(parsed) || parsed <= nowMs) {
+    parsed = nowMs + SESSION_FALLBACK_MS;
+    return { isSessionLimit: true, resetAt: parsed, rawResetAt: null };
+  }
+  return { isSessionLimit: true, resetAt: parsed + SESSION_BUFFER_MS, rawResetAt: parsed };
+}
+
+function getLocalStore() {
+  try {
+    return require('../database/meta').local;
+  } catch {
+    return null;
+  }
+}
+
+function readSessionCooldown(token, nowMs = Date.now()) {
+  const store = getLocalStore();
+  if (!store) return 0;
+  try {
+    const savedHash = store.get('discord_session_token_hash', '');
+    if (!savedHash || savedHash !== tokenFingerprint(token)) return 0;
+    const resetAt = store.getNum('discord_session_reset_at', 0);
+    return resetAt > nowMs ? resetAt : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveSessionCooldown(token, resetAt) {
+  const store = getLocalStore();
+  if (!store) return;
+  try {
+    store.set('discord_session_token_hash', tokenFingerprint(token));
+    store.set('discord_session_reset_at', Math.round(resetAt));
+  } catch { /* bỏ qua */ }
+}
+
+function clearSessionCooldown() {
+  const store = getLocalStore();
+  if (!store) return;
+  try {
+    store.set('discord_session_reset_at', 0);
+  } catch { /* bỏ qua */ }
+}
+
+function shouldAlertSessionLimit(token, resetAt) {
+  const store = getLocalStore();
+  const key = `${tokenFingerprint(token)}:${Math.floor(resetAt / 60_000)}`;
+  if (!store) return true;
+  try {
+    const prev = store.get('discord_session_alerted_key', '');
+    if (prev === key) return false;
+    store.set('discord_session_alerted_key', key);
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+function shouldAlertLoginFail(nowMs = Date.now(), minIntervalMs = 5 * 60_000) {
+  const store = getLocalStore();
+  if (!store) return true;
+  try {
+    const last = store.getNum('discord_login_fail_alert_at', 0);
+    if (nowMs - last < minIntervalMs) return false;
+    store.set('discord_login_fail_alert_at', nowMs);
+    return true;
+  } catch {
+    return true;
+  }
+}
 
 const FATAL_CLOSE = {
   4004: 'Token bot không hợp lệ. Kiểm tra biến DISCORD_TOKEN (token có thể đã bị reset trong Developer Portal).',
@@ -342,8 +431,56 @@ function attach(client, token) {
     }
   }
 
+  function enterSessionCooldown(resetAt, reason) {
+    state.sessionResetAt = resetAt;
+    saveSessionCooldown(token, resetAt);
+    ctl.downSince = null;
+    ctl.downNotified = false;
+    ctl.attempts = 0;
+    ctl.nextAttemptAt = resetAt;
+    state.recoveryAttempts = 0;
+
+    const resetSec = sec(resetAt);
+    const waitText = fmtDuration((resetAt - Date.now()) / 1000);
+    addIncident({
+      level: 'warn',
+      type: 'connection',
+      message: `Hết hạn mức phiên đăng nhập Discord, tạm nghỉ ~${waitText} cho tới ${new Date(resetAt).toISOString()}`
+    });
+    console.warn(`[autoRecovery] Discord session limit (0 remaining). Tạm nghỉ đăng nhập đến ${new Date(resetAt).toISOString()} (~${waitText}).`);
+
+    if (shouldAlertSessionLimit(token, resetAt)) {
+      notifier.notify({
+        level: 'warn',
+        title: '⏳ Discord tạm giới hạn phiên đăng nhập (0/1000 phiên)',
+        description: [
+          `> Token bot đã dùng hết hạn mức **1.000 phiên đăng nhập / 24 giờ** của Discord.`,
+          `> Bot đã **tự động tạm nghỉ** (không spam thử lại / không báo lặp) và sẽ tự đăng nhập lại lúc **<t:${resetSec}:F>** (**<t:${resetSec}:R>**).`,
+          '',
+          '💡 **Cần bot online lại ngay lập tức?**',
+          'Vào **Discord Developer Portal → Bot → Reset Token**, cập nhật biến `DISCORD_TOKEN` mới trên hosting rồi khởi động lại — token mới sẽ có ngay 1.000 phiên và bot sẽ tự nhận token mới để đăng nhập lập tức!',
+          reason ? `\n\`${firstLine(reason, 220)}\`` : null
+        ].filter(Boolean).join('\n'),
+        key: 'sessionLimit',
+        dedupeMs: 30 * 60_000
+      });
+    }
+  }
+
+  async function waitUntilSessionReset() {
+    while (!ctl.exiting && state.sessionResetAt && Date.now() < state.sessionResetAt) {
+      const remaining = state.sessionResetAt - Date.now();
+      await sleep(Math.min(15_000, Math.max(500, remaining)));
+    }
+    if (!ctl.exiting) {
+      state.sessionResetAt = null;
+      clearSessionCooldown();
+    }
+  }
+
   async function hardRecover() {
     if (ctl.recovering || ctl.exiting) return;
+    if (state.sessionResetAt && Date.now() < state.sessionResetAt) return;
     ctl.recovering = true;
     ctl.attempts++;
     state.recoveryAttempts = ctl.attempts;
@@ -382,6 +519,12 @@ function attach(client, token) {
       if (isFatalLoginError(err)) {
         ctl.recovering = false;
         await shutdown(EXIT_CONFIG, { title: '🛑 Bot dừng: không đăng nhập được', description: explainFatal(err), ping: true });
+        return;
+      }
+      const sl = parseSessionLimitError(err);
+      if (sl) {
+        await resetWebSocket();
+        enterSessionCooldown(sl.resetAt, firstLine(err && err.message));
         return;
       }
       addIncident({ level: 'warn', type: 'recovery', message: `Đăng nhập lại thất bại: ${firstLine(err && err.message)}` });
@@ -478,6 +621,14 @@ function attach(client, token) {
   function tick() {
     if (ctl.exiting) return;
     const now = Date.now();
+    if (state.sessionResetAt) {
+      if (now < state.sessionResetAt) {
+        if (++ctl.tickCount % 6 === 0) slowChecks();
+        return;
+      }
+      state.sessionResetAt = null;
+      clearSessionCooldown();
+    }
     const graceMs = env.RECOVERY_GRACE_SECONDS * 1000;
     const gw = gatewayStatus(client);
 
@@ -558,8 +709,19 @@ function attach(client, token) {
     let n = 0;
     for (;;) {
       if (ctl.exiting) return;
+
+      // Kiểm tra hạn mức phiên đã lưu (nếu hosting vừa restart trong lúc Discord chưa reset -> chờ tiếp, không spam login/webhook)
+      const savedReset = state.sessionResetAt || readSessionCooldown(token);
+      if (savedReset > Date.now()) {
+        enterSessionCooldown(savedReset, 'Đang chờ Discord reset hạn mức phiên đăng nhập.');
+        await waitUntilSessionReset();
+        if (ctl.exiting) return;
+      }
+
       try {
         await client.login(token);
+        state.sessionResetAt = null;
+        clearSessionCooldown();
         return;
       } catch (err) {
         if (isFatalLoginError(err)) {
@@ -570,6 +732,14 @@ function attach(client, token) {
           });
           return;
         }
+        const sl = parseSessionLimitError(err);
+        if (sl) {
+          await resetWebSocket();
+          enterSessionCooldown(sl.resetAt, firstLine((err && err.message) || err));
+          await waitUntilSessionReset();
+          n = 0;
+          continue;
+        }
         n++;
         const msg = firstLine((err && err.message) || err);
         addIncident({ level: 'warn', type: 'connection', message: `Đăng nhập thất bại (lần ${n}): ${msg}` });
@@ -577,8 +747,8 @@ function attach(client, token) {
           await shutdown(EXIT_RESTART, { title: '🛑 Đăng nhập thất bại', description: msg });
           return;
         }
-        const wait = Math.min(60_000, 2000 * 2 ** Math.min(n, 5)) + Math.floor(Math.random() * 1000);
-        if (n === 1 || n % 5 === 0) {
+        const wait = Math.min(5 * 60_000, 10_000 * 2 ** Math.min(n - 1, 5)) + Math.floor(Math.random() * 2000);
+        if ((n === 1 || n % 5 === 0) && shouldAlertLoginFail()) {
           notifier.notify({
             level: 'warn',
             title: '⚠️ Chưa đăng nhập được Discord',
@@ -596,4 +766,13 @@ function attach(client, token) {
   return { loginWithRetry, shutdown };
 }
 
-module.exports = { attach, EXIT_CONFIG, EXIT_RESTART };
+module.exports = {
+  attach,
+  EXIT_CONFIG,
+  EXIT_RESTART,
+  parseSessionLimitError,
+  readSessionCooldown,
+  saveSessionCooldown,
+  clearSessionCooldown,
+  shouldAlertSessionLimit
+};

@@ -66,6 +66,10 @@ module.exports = Object.freeze({
   GUILD_ID: str('GUILD_ID'),
   CASH_PRIZE_APPROVER_IDS: list('CASH_PRIZE_APPROVER_IDS'),
 
+  // --- Thông báo cập nhật bot ---
+  UPDATE_CHANNEL_ID: str('UPDATE_CHANNEL_ID', '1579683145006055474'),
+  AUTO_ANNOUNCE_UPDATES: bool('AUTO_ANNOUNCE_UPDATES', true),
+
   // --- Thông báo lỗi qua Discord webhook ---
   ERROR_WEBHOOK_URL: webhookUrl('ERROR_WEBHOOK_URL'),
   ALERT_MENTION_USER_ID: str('ALERT_MENTION_USER_ID'), // ping người này khi có sự cố nghiêm trọng
@@ -93,7 +97,7 @@ module.exports = Object.freeze({
 
   // --- Giữ tiến trình sống trên hosting tắt tiến trình khi rảnh (Passenger/Plesk) ---
   KEEPALIVE_URL: str('KEEPALIVE_URL'),
-  KEEPALIVE_INTERVAL_MINUTES: int('KEEPALIVE_INTERVAL_MINUTES', 1, { min: 1, max: 30 }),
+  KEEPALIVE_INTERVAL_MINUTES: int('KEEPALIVE_INTERVAL_MINUTES', 4, { min: 1, max: 30 }),
   KEEPALIVE_AUTO: bool('KEEPALIVE_AUTO', true), // chạy trong Passenger mà chưa đặt KEEPALIVE_URL: tự học URL công khai từ request
 
   // --- Web báo tình hình ---

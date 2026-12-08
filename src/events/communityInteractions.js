@@ -10,7 +10,17 @@ module.exports = {
     const id = interaction.customId;
 
     if (id.startsWith('dating:')) {
-      return require('../commands/community/social').handleButton(interaction, client);
+      try {
+        return await require('../commands/community/social').handleButton(interaction, client);
+      } catch (err) {
+        const code = Number(err?.code ?? err?.rawError?.code);
+        if (code === 40060 || code === 10062) return;
+        console.error('⚠️  Lỗi xử lý Tinder interaction:', err);
+        if (!interaction.replied && !interaction.deferred) {
+          return interaction.reply({ content: '❌ Không thể xử lý thao tác Tinder lúc này. Hãy thử lại!', flags: MessageFlags.Ephemeral }).catch(() => {});
+        }
+        return;
+      }
     }
 
     if (id.startsWith('gw_join_')) {

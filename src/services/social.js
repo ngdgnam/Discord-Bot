@@ -38,7 +38,98 @@ const CONFESSION_TOPICS = {
 };
 
 function getSocialSettings(guildId) {
-  return db.prepare('SELECT confessionChannelId, tinderChannelId, feedbackChannelId FROM social_settings WHERE guildId = ?').get(guildId) || null;
+  const row = db.prepare(`
+    SELECT confessionChannelId, tinderChannelId, feedbackChannelId,
+           confessionReviewChannelId, confessionApproval, confessionLogChannelId, tinderMatchCategoryId
+    FROM social_settings WHERE guildId = ?
+  `).get(guildId);
+  if (!row) return null;
+  return {
+    confessionChannelId: row.confessionChannelId || null,
+    tinderChannelId: row.tinderChannelId || null,
+    feedbackChannelId: row.feedbackChannelId || null,
+    confessionReviewChannelId: row.confessionReviewChannelId || null,
+    confessionApproval: Boolean(row.confessionApproval),
+    confessionLogChannelId: row.confessionLogChannelId || null,
+    tinderMatchCategoryId: row.tinderMatchCategoryId || null
+  };
+}
+
+function saveSocialSettings(guildId, patch = {}) {
+  const cur = getSocialSettings(guildId) || {};
+  const next = {
+    confessionChannelId: patch.confessionChannelId !== undefined ? (patch.confessionChannelId || '') : (cur.confessionChannelId || ''),
+    tinderChannelId: patch.tinderChannelId !== undefined ? (patch.tinderChannelId || '') : (cur.tinderChannelId || ''),
+    feedbackChannelId: patch.feedbackChannelId !== undefined ? (patch.feedbackChannelId || null) : (cur.feedbackChannelId || null),
+    confessionReviewChannelId: patch.confessionReviewChannelId !== undefined ? (patch.confessionReviewChannelId || null) : (cur.confessionReviewChannelId || null),
+    confessionApproval: patch.confessionApproval !== undefined ? (patch.confessionApproval ? 1 : 0) : (cur.confessionApproval ? 1 : 0),
+    confessionLogChannelId: patch.confessionLogChannelId !== undefined ? (patch.confessionLogChannelId || null) : (cur.confessionLogChannelId || null),
+    tinderMatchCategoryId: patch.tinderMatchCategoryId !== undefined ? (patch.tinderMatchCategoryId || null) : (cur.tinderMatchCategoryId || null)
+  };
+  db.prepare(`
+    INSERT INTO social_settings (
+      guildId, confessionChannelId, tinderChannelId, feedbackChannelId,
+      confessionReviewChannelId, confessionApproval, confessionLogChannelId, tinderMatchCategoryId, updatedAt
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(guildId) DO UPDATE SET
+      confessionChannelId = excluded.confessionChannelId,
+      tinderChannelId = excluded.tinderChannelId,
+      feedbackChannelId = excluded.feedbackChannelId,
+      confessionReviewChannelId = excluded.confessionReviewChannelId,
+      confessionApproval = excluded.confessionApproval,
+      confessionLogChannelId = excluded.confessionLogChannelId,
+      tinderMatchCategoryId = excluded.tinderMatchCategoryId,
+      updatedAt = excluded.updatedAt
+  `).run(
+    guildId,
+    next.confessionChannelId,
+    next.tinderChannelId,
+    next.feedbackChannelId,
+    next.confessionReviewChannelId,
+    next.confessionApproval,
+    next.confessionLogChannelId,
+    next.tinderMatchCategoryId,
+    Date.now()
+  );
+  return getSocialSettings(guildId);
+}
+
+function buildConfessionPanelPayload() {
+  const embed = new EmbedBuilder()
+    .setColor(0x8b5cf6)
+    .setTitle('🕊️ Góc Confession Ẩn Danh • GZW Community')
+    .setDescription([
+      '> Bạn có điều muốn tâm sự, tỏ tình, hỏi đáp hay chia sẻ ẩn danh?',
+      '> Bấm **✉️ Viết Confession** bên dưới (hoặc dùng `/confession send`) — danh tính luôn được bảo mật.',
+      '> Hỗ trợ chọn chủ đề, đính kèm ảnh, thả **❤️ Đồng cảm** và **💬 Trả lời ẩn danh** trong thread riêng!'
+    ].join('\n'))
+    .setFooter({ text: 'Confession 2.0 • An toàn, văn minh & hoàn toàn ẩn danh' });
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('confession:open_modal').setLabel('Viết Confession ẩn danh').setEmoji('✉️').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId('confession:random_btn').setLabel('Đọc ngẫu nhiên').setEmoji('🎲').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('confession:stats_btn').setLabel('Thống kê').setEmoji('📊').setStyle(ButtonStyle.Secondary)
+  );
+  return { embeds: [embed], components: [row] };
+}
+
+function buildTinderPanelPayload() {
+  const embed = new EmbedBuilder()
+    .setColor(0xec4899)
+    .setTitle('💘 Khu Vực Ghép Đôi Tinder 18+ • GZW')
+    .setDescription([
+      '• Bấm **📝 Tạo Profile** (hoặc `/tinder profile`) để tạo thẻ 18+, rồi dùng `/tinder add-photo` thêm tối đa **3 ảnh**.',
+      '• Bấm **🔥 Lướt Tinder ngay** (hoặc `/tinder discover`) để xem % hợp gu, thả **Thích / Super Like**!',
+      '• Khi Match thành công, bot tự mở **phòng chat riêng tư** cho hai bạn trò chuyện.'
+    ].join('\n'))
+    .setFooter({ text: 'Tinder 18+ • Tôn trọng & Văn minh' });
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('dating:create_profile_btn').setLabel('Tạo Profile').setEmoji('📝').setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId('dating:browse_btn').setLabel('Lướt Tinder ngay').setEmoji('🔥').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId('dating:public_btn').setLabel('Hồ sơ công khai').setEmoji('🌐').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('dating:likes_btn').setLabel('Ai đang thích mình?').setEmoji('💖').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('dating:matches_btn').setLabel('Match của tôi').setEmoji('💘').setStyle(ButtonStyle.Secondary)
+  );
+  return { embeds: [embed], components: [row] };
 }
 
 async function resolveConfessionChannel(guild) {
@@ -78,27 +169,58 @@ function buildConfessionComponents(row) {
         .setCustomId(`confession:reply:${row.id}`)
         .setLabel(`Trả lời ẩn danh (${row.repliesCount || 0})`)
         .setEmoji('💬')
-        .setStyle(ButtonStyle.Primary)
+        .setStyle(ButtonStyle.Primary),
+      new ButtonBuilder()
+        .setCustomId(`confession:report:${row.id}`)
+        .setLabel('Báo cáo')
+        .setEmoji('🚨')
+        .setStyle(ButtonStyle.Danger)
     )
   ];
 }
 
-async function postConfession(guild, { content, topic = 'general', anonymous = true, authorUser = null, imageUrl = null }) {
+async function postConfession(guild, { content, topic = 'general', anonymous = true, authorUser = null, imageUrl = null, bypassApproval = false }) {
   const channel = await resolveConfessionChannel(guild);
   if (!channel) return { error: 'NO_CHANNEL' };
 
+  const settings = getSocialSettings(guild.id);
+  const needsApproval = Boolean(!bypassApproval && settings?.confessionApproval && settings?.confessionReviewChannelId);
+  const reviewChannel = needsApproval
+    ? await guild.channels.fetch(settings.confessionReviewChannelId).catch(() => null)
+    : null;
+
   const cleanTopic = CONFESSION_TOPICS[topic] ? topic : 'general';
   const now = Date.now();
+  const status = needsApproval && reviewChannel?.isTextBased() ? 'pending' : 'approved';
+
   const row = db.transaction(() => {
     const maxSeq = db.prepare('SELECT MAX(seq) AS m FROM confessions WHERE guildId = ?').get(guild.id)?.m || 0;
     const seq = maxSeq + 1;
     const authorTag = anonymous || !authorUser ? null : (authorUser.username || authorUser.tag);
     const info = db.prepare(`
-      INSERT INTO confessions (guildId, seq, topic, content, authorTag, channelId, createdAt)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(guild.id, seq, cleanTopic, content.trim(), authorTag, channel.id, now);
+      INSERT INTO confessions (guildId, seq, topic, content, authorTag, channelId, status, imageUrl, createdAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(guild.id, seq, cleanTopic, content.trim(), authorTag, channel.id, status, imageUrl || null, now);
     return db.prepare('SELECT * FROM confessions WHERE id = ?').get(info.lastInsertRowid);
   })();
+
+  if (status === 'pending' && reviewChannel?.isTextBased()) {
+    const topicMeta = CONFESSION_TOPICS[row.topic] || CONFESSION_TOPICS.general;
+    const reviewEmbed = new EmbedBuilder()
+      .setColor(0xf59e0b)
+      .setTitle(`⏳ Chờ Duyệt • Confession #${row.seq} (${topicMeta.name})`)
+      .setDescription(row.content)
+      .setFooter({ text: row.authorTag ? `Hiện tên: ${row.authorTag}` : 'Ẩn danh hoàn toàn' })
+      .setTimestamp(row.createdAt);
+    if (imageUrl) reviewEmbed.setImage(imageUrl);
+    const reviewRow = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`confession:approve:${row.id}`).setLabel('Duyệt & Đăng').setEmoji('✅').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId(`confession:reject:${row.id}`).setLabel('Từ chối').setEmoji('❌').setStyle(ButtonStyle.Danger)
+    );
+    const revMsg = await reviewChannel.send({ embeds: [reviewEmbed], components: [reviewRow], allowedMentions: { parse: [] } });
+    db.prepare('UPDATE confessions SET reviewMessageId = ? WHERE id = ?').run(revMsg.id, row.id);
+    return { pending: true, confession: row, channel, reviewChannel };
+  }
 
   const embed = buildConfessionEmbed(row);
   if (imageUrl) embed.setImage(imageUrl);
@@ -110,6 +232,42 @@ async function postConfession(guild, { content, topic = 'general', anonymous = t
   });
   db.prepare('UPDATE confessions SET messageId = ? WHERE id = ?').run(sent.id, row.id);
   return { confession: db.prepare('SELECT * FROM confessions WHERE id = ?').get(row.id), channel, message: sent };
+}
+
+async function approveConfession(guild, confessionId, reviewerUser) {
+  const row = db.prepare('SELECT * FROM confessions WHERE id = ? AND guildId = ?').get(confessionId, guild.id);
+  if (!row) return { error: 'NOT_FOUND' };
+  if (row.status !== 'pending') return { error: 'ALREADY_DECIDED', status: row.status };
+
+  const channel = await resolveConfessionChannel(guild);
+  if (!channel) return { error: 'NO_CHANNEL' };
+
+  const embed = buildConfessionEmbed(row);
+  if (row.imageUrl) embed.setImage(row.imageUrl);
+  const sent = await channel.send({
+    embeds: [embed],
+    components: buildConfessionComponents(row),
+    allowedMentions: { parse: [] }
+  });
+  db.prepare("UPDATE confessions SET status = 'approved', messageId = ?, channelId = ?, reviewedBy = ? WHERE id = ?")
+    .run(sent.id, channel.id, reviewerUser?.id || null, row.id);
+  return { ok: true, confession: db.prepare('SELECT * FROM confessions WHERE id = ?').get(row.id), channel, message: sent };
+}
+
+function rejectConfession(guildId, confessionId, reviewerUser) {
+  const row = db.prepare('SELECT * FROM confessions WHERE id = ? AND guildId = ?').get(confessionId, guildId);
+  if (!row) return { error: 'NOT_FOUND' };
+  if (row.status !== 'pending') return { error: 'ALREADY_DECIDED', status: row.status };
+  db.prepare("UPDATE confessions SET status = 'rejected', reviewedBy = ? WHERE id = ?").run(reviewerUser?.id || null, row.id);
+  return { ok: true, confession: db.prepare('SELECT * FROM confessions WHERE id = ?').get(row.id) };
+}
+
+function getRandomConfession(guildId) {
+  return db.prepare(`
+    SELECT * FROM confessions
+    WHERE guildId = ? AND COALESCE(status, 'approved') = 'approved'
+    ORDER BY RANDOM() LIMIT 1
+  `).get(guildId) || null;
 }
 
 function toggleConfessionLike(confessionId, userId) {
@@ -171,11 +329,35 @@ async function postConfessionReply(guild, confessionOrSeq, replyContent, { bySeq
 function getConfessionStats(guildId) {
   const summary = db.prepare(`
     SELECT COUNT(*) AS total, COALESCE(SUM(likesCount), 0) AS likes, COALESCE(SUM(repliesCount), 0) AS replies
-    FROM confessions WHERE guildId = ?
+    FROM confessions WHERE guildId = ? AND COALESCE(status, 'approved') = 'approved'
   `).get(guildId);
-  const top = db.prepare('SELECT * FROM confessions WHERE guildId = ? ORDER BY likesCount DESC, repliesCount DESC, id DESC LIMIT 1').get(guildId);
-  const byTopic = db.prepare('SELECT topic, COUNT(*) AS n FROM confessions WHERE guildId = ? GROUP BY topic ORDER BY n DESC').all(guildId);
+  const top = db.prepare("SELECT * FROM confessions WHERE guildId = ? AND COALESCE(status, 'approved') = 'approved' ORDER BY likesCount DESC, repliesCount DESC, id DESC LIMIT 1").get(guildId);
+  const byTopic = db.prepare("SELECT topic, COUNT(*) AS n FROM confessions WHERE guildId = ? AND COALESCE(status, 'approved') = 'approved' GROUP BY topic ORDER BY n DESC").all(guildId);
   return { ...summary, top, byTopic };
+}
+
+function getTinderStats(guildId) {
+  const profiles = db.prepare('SELECT COUNT(*) AS total, SUM(CASE WHEN enabled = 1 THEN 1 ELSE 0 END) AS active, SUM(CASE WHEN COALESCE(isPublished, 0) = 1 THEN 1 ELSE 0 END) AS published FROM dating_profiles WHERE guildId = ?').get(guildId);
+  const matches = db.prepare('SELECT COUNT(*) AS n FROM dating_matches WHERE guildId = ?').get(guildId).n;
+  const swipes = db.prepare("SELECT COUNT(*) AS likes, SUM(CASE WHEN isSuper = 1 THEN 1 ELSE 0 END) AS supers FROM dating_swipes WHERE guildId = ? AND action = 'like'").get(guildId);
+  const topProfiles = db.prepare(`
+    SELECT p.userId, p.nickname, p.profileNo, p.age, COUNT(s.fromUserId) AS likesCount
+    FROM dating_profiles p
+    JOIN dating_swipes s ON s.guildId = p.guildId AND s.toUserId = p.userId AND s.action = 'like'
+    WHERE p.guildId = ? AND p.enabled = 1
+    GROUP BY p.userId
+    ORDER BY likesCount DESC
+    LIMIT 5
+  `).all(guildId);
+  return {
+    totalProfiles: profiles?.total || 0,
+    activeProfiles: profiles?.active || 0,
+    publishedProfiles: profiles?.published || 0,
+    totalMatches: matches || 0,
+    totalLikes: swipes?.likes || 0,
+    totalSuperLikes: swipes?.supers || 0,
+    topProfiles
+  };
 }
 
 /* ================= Tinder / Ghép đôi 18+ ================= */
@@ -833,29 +1015,54 @@ async function createMatchChat(guildId, userId, otherUserId, client) {
   try {
     const guild = await client.guilds.fetch(guildId);
     const settings = getSocialSettings(guildId);
-    const channel = settings
+    const channel = settings?.tinderChannelId
       ? guild.channels.cache.get(settings.tinderChannelId) || await guild.channels.fetch(settings.tinderChannelId).catch(() => null)
       : null;
-    if (!channel?.threads) throw new Error('Kênh Tinder chưa được cấu hình hoặc không hỗ trợ private thread');
-    thread = await channel.threads.create({
-      name: `match-${userA.slice(-4)}-${userB.slice(-4)}`,
-      type: ChannelType.PrivateThread,
-      autoArchiveDuration: 1440,
-      invitable: false,
-      reason: 'Tạo chat riêng sau khi ghép đôi tự nguyện'
+
+    if (channel?.threads) {
+      thread = await channel.threads.create({
+        name: `match-${userA.slice(-4)}-${userB.slice(-4)}`,
+        type: ChannelType.PrivateThread,
+        autoArchiveDuration: 1440,
+        invitable: false,
+        reason: 'Tạo chat riêng sau khi ghép đôi tự nguyện'
+      }).catch(() => null);
+    }
+
+    if (thread) {
+      await thread.members.add(userA);
+      await thread.members.add(userB);
+      await thread.send({ content: `💚 <@${userA}> & <@${userB}> đã match thành công! Hai bạn có thể trò chuyện riêng tư tại đây.`, allowedMentions: { users: [userA, userB] } });
+      db.prepare("UPDATE dating_match_chats SET threadId = ?, status = 'active', updatedAt = ? WHERE guildId = ? AND userA = ? AND userB = ?")
+        .run(thread.id, Date.now(), guildId, userA, userB);
+      return { threadId: thread.id };
+    }
+
+    // Fallback: nếu server chưa đạt Boost Level 2 (không tạo được PrivateThread), tạo kênh text riêng tư cho 2 người!
+    const { PermissionsBitField } = require('discord.js');
+    const me = guild.members.me || await guild.members.fetchMe().catch(() => null);
+    if (!me) throw new Error('Không lấy được thông tin bot trong server');
+    const privCh = await guild.channels.create({
+      name: `💘-match-${userA.slice(-4)}-${userB.slice(-4)}`,
+      type: ChannelType.GuildText,
+      parent: settings?.tinderMatchCategoryId || channel?.parentId || undefined,
+      permissionOverwrites: [
+        { id: guild.roles.everyone.id, deny: [PermissionsBitField.Flags.ViewChannel] },
+        { id: me.id, allow: [PermissionsBitField.Flags.ViewChannel, PermissionsBitField.Flags.SendMessages, PermissionsBitField.Flags.ManageChannels, PermissionsBitField.Flags.ReadMessageHistory] },
+        { id: userA, allow: [PermissionsBitField.Flags.ViewChannel, PermissionsBitField.Flags.SendMessages, PermissionsBitField.Flags.ReadMessageHistory, PermissionsBitField.Flags.AttachFiles] },
+        { id: userB, allow: [PermissionsBitField.Flags.ViewChannel, PermissionsBitField.Flags.SendMessages, PermissionsBitField.Flags.ReadMessageHistory, PermissionsBitField.Flags.AttachFiles] }
+      ]
     });
-    await thread.members.add(userA);
-    await thread.members.add(userB);
-    await thread.send({ content: '💚 Hai bạn đã được ghép đôi và có thể trò chuyện tại đây.', allowedMentions: { parse: [] } });
+    await privCh.send({ content: `💚 <@${userA}> & <@${userB}> đã match thành công! Phòng chat riêng tư này chỉ 2 bạn mới thấy.`, allowedMentions: { users: [userA, userB] } });
     db.prepare("UPDATE dating_match_chats SET threadId = ?, status = 'active', updatedAt = ? WHERE guildId = ? AND userA = ? AND userB = ?")
-      .run(thread.id, Date.now(), guildId, userA, userB);
-    return { threadId: thread.id };
+      .run(privCh.id, Date.now(), guildId, userA, userB);
+    return { threadId: privCh.id };
   } catch (error) {
     if (thread) await thread.delete('Không thể hoàn tất chat sau ghép đôi').catch(() => {});
     db.prepare("UPDATE dating_match_chats SET status = 'failed', updatedAt = ? WHERE guildId = ? AND userA = ? AND userB = ?")
       .run(Date.now(), guildId, userA, userB);
     console.error('Không thể tạo chat sau ghép đôi:', error.message);
-    return { error: 'Không tạo được private chat. Bot cần quyền Create Private Threads, Manage Threads và Send Messages in Threads.' };
+    return { error: 'Không tạo được phòng chat riêng. Hãy cấp quyền Create Private Threads hoặc Manage Channels cho bot.' };
   }
 }
 
@@ -928,13 +1135,20 @@ module.exports = {
   prefLabels,
   CONFESSION_TOPICS,
   getSocialSettings,
+  saveSocialSettings,
+  buildConfessionPanelPayload,
+  buildTinderPanelPayload,
   resolveConfessionChannel,
   buildConfessionEmbed,
   buildConfessionComponents,
   postConfession,
+  approveConfession,
+  rejectConfession,
+  getRandomConfession,
   toggleConfessionLike,
   postConfessionReply,
   getConfessionStats,
+  getTinderStats,
   MAX_DATING_PHOTOS,
   MAX_PHOTO_BYTES,
   getDatingPhotos,

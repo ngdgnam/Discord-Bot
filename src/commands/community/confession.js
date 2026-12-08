@@ -1,8 +1,7 @@
 'use strict';
 
 const {
-  SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle,
-  PermissionFlagsBits, MessageFlags
+  SlashCommandBuilder, EmbedBuilder, PermissionFlagsBits, ChannelType, MessageFlags
 } = require('discord.js');
 const social = require('../../services/social');
 
@@ -11,13 +10,27 @@ const TOPIC_CHOICES = Object.entries(social.CONFESSION_TOPICS).map(([value, meta
   value
 }));
 
+const TEXT_CHANNELS = [
+  ChannelType.GuildText,
+  ChannelType.GuildAnnouncement,
+  ChannelType.PublicThread,
+  ChannelType.PrivateThread
+];
+
 module.exports = {
   group: 'Cộng đồng',
   cooldown: 5,
   data: new SlashCommandBuilder()
     .setName('confession')
-    .setDescription('Gửi confession ẩn danh theo chủ đề, trả lời ẩn danh & thống kê')
+    .setDescription('Hệ thống Confession 2.0: gửi ẩn danh, duyệt bài, trả lời ẩn danh, ngẫu nhiên & thống kê')
     .setDMPermission(false)
+    .addSubcommand((sub) => sub
+      .setName('setup')
+      .setDescription('(Quản trị) Cấu hình kênh Confession, chế độ duyệt bài & tự đăng bảng')
+      .addChannelOption((o) => o.setName('kenh').setDescription('Kênh đăng Confession (mặc định: kênh hiện tại)').addChannelTypes(...TEXT_CHANNELS))
+      .addChannelOption((o) => o.setName('kenh-duyet').setDescription('Kênh Admin duyệt Confession trước khi đăng (tuỳ chọn)').addChannelTypes(...TEXT_CHANNELS))
+      .addBooleanOption((o) => o.setName('che-do-duyet').setDescription('Bật chế độ Admin duyệt trước khi đăng? (mặc định: Tắt)'))
+      .addBooleanOption((o) => o.setName('dang-panel').setDescription('Đăng luôn bảng Viết Confession vào kênh? (mặc định: Có)')))
     .addSubcommand((sub) => sub
       .setName('send')
       .setDescription('Gửi một confession tới kênh confession của server')
@@ -31,11 +44,14 @@ module.exports = {
       .addIntegerOption((o) => o.setName('ma-so').setDescription('Số thứ tự confession (vd: 5)').setRequired(true).setMinValue(1))
       .addStringOption((o) => o.setName('noi-dung').setDescription('Nội dung phản hồi ẩn danh').setRequired(true).setMinLength(2).setMaxLength(1500)))
     .addSubcommand((sub) => sub
+      .setName('random')
+      .setDescription('Đọc ngẫu nhiên một bài confession cũ trong server'))
+    .addSubcommand((sub) => sub
       .setName('stats')
       .setDescription('Xem thống kê confession nổi bật của server'))
     .addSubcommand((sub) => sub
       .setName('panel')
-      .setDescription('(Quản trị) Đăng bảng gửi confession nhanh kèm nút bấm')),
+      .setDescription('(Quản trị) Đăng bảng gửi confession nhanh & tự lưu kênh confession')),
 
   async execute(interaction) {
     const sub = interaction.options.getSubcommand();
@@ -44,6 +60,49 @@ module.exports = {
         ? { content: payload, flags: MessageFlags.Ephemeral }
         : { ...payload, flags: MessageFlags.Ephemeral }
     );
+
+    if (sub === 'setup') {
+      if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
+        return replyPrivate('❌ Bạn cần quyền **Quản lý máy chủ** để cấu hình Confession.');
+      }
+      const targetChannel = interaction.options.getChannel('kenh') || interaction.channel;
+      const reviewChannel = interaction.options.getChannel('kenh-duyet');
+      const approvalOpt = interaction.options.getBoolean('che-do-duyet');
+      const postPanel = interaction.options.getBoolean('dang-panel') ?? true;
+
+      const me = interaction.guild.members.me || await interaction.guild.members.fetchMe().catch(() => null);
+      const hasPerm = (ch) => Boolean(
+        me?.permissions?.has(PermissionFlagsBits.Administrator)
+        || ch?.permissionsFor?.(me)?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks])
+      );
+      if (!hasPerm(targetChannel)) {
+        return replyPrivate(`❌ Bot thiếu quyền **Xem kênh / Gửi tin nhắn / Nhúng liên kết** trong ${targetChannel}.`);
+      }
+      if (reviewChannel && !hasPerm(reviewChannel)) {
+        return replyPrivate(`❌ Bot thiếu quyền **Xem kênh / Gửi tin nhắn / Nhúng liên kết** trong kênh duyệt ${reviewChannel}.`);
+      }
+
+      const patch = { confessionChannelId: targetChannel.id };
+      if (reviewChannel) {
+        patch.confessionReviewChannelId = reviewChannel.id;
+        patch.confessionApproval = approvalOpt ?? true;
+      } else if (approvalOpt !== null) {
+        patch.confessionApproval = approvalOpt;
+      }
+
+      const saved = social.saveSocialSettings(interaction.guildId, patch);
+      let panelPosted = false;
+      if (postPanel) {
+        panelPosted = await targetChannel.send(social.buildConfessionPanelPayload()).then(() => true).catch(() => false);
+      }
+
+      return replyPrivate([
+        `✅ **Đã cấu hình Confession thành công!**`,
+        `• 🕊️ **Kênh đăng:** <#${saved.confessionChannelId}>`,
+        `• 🛡️ **Chế độ duyệt:** ${saved.confessionApproval ? `🟢 Bật (${saved.confessionReviewChannelId ? `<#${saved.confessionReviewChannelId}>` : 'chưa chọn kênh duyệt'})` : '⚪ Tắt (đăng ngay)'}`,
+        panelPosted ? `• 📌 Đã đăng bảng **Viết Confession ẩn danh** tại <#${targetChannel.id}>.` : null
+      ].filter(Boolean).join('\n'));
+    }
 
     if (sub === 'send') {
       const content = interaction.options.getString('noi-dung', true).trim();
@@ -63,7 +122,10 @@ module.exports = {
         imageUrl
       });
       if (res.error === 'NO_CHANNEL') {
-        return replyPrivate('❌ Chưa cấu hình kênh confession. Hãy yêu cầu quản trị viên chạy `/setup social`.');
+        return replyPrivate('❌ Chưa cấu hình kênh confession. Quản trị viên hãy chạy `/confession setup` hoặc `/setup social`.');
+      }
+      if (res.pending) {
+        return replyPrivate(`⏳ **Confession #${res.confession.seq}** đã được gửi vào hàng chờ duyệt của Admin! Bài sẽ xuất hiện tại ${res.channel} ngay khi được duyệt.`);
       }
       return replyPrivate(
         `✅ Đã đăng **Confession #${res.confession.seq}** tại ${res.channel} (${anonymous ? 'ẩn danh hoàn toàn; bot không lưu ID người gửi' : `hiện tên **${interaction.user.username}**`}).`
@@ -77,6 +139,18 @@ module.exports = {
       if (res.error === 'NOT_FOUND') return replyPrivate(`❌ Không tìm thấy Confession **#${seq}**.`);
       if (res.error === 'MESSAGE_MISSING') return replyPrivate(`❌ Tin nhắn gốc của Confession **#${seq}** đã bị xoá hoặc không truy cập được.`);
       return replyPrivate(`✅ Đã gửi phản hồi ẩn danh vào **Confession #${seq}**!`);
+    }
+
+    if (sub === 'random') {
+      const row = social.getRandomConfession(interaction.guildId);
+      if (!row) return replyPrivate('📭 Server chưa có bài confession nào để đọc ngẫu nhiên.');
+      const embed = social.buildConfessionEmbed(row);
+      if (row.imageUrl) embed.setImage(row.imageUrl);
+      const link = row.messageId ? `https://discord.com/channels/${interaction.guildId}/${row.channelId}/${row.messageId}` : null;
+      return interaction.reply({
+        content: link ? `🎲 Confession ngẫu nhiên — [Đi tới bài gốc](${link})` : '🎲 Confession ngẫu nhiên:',
+        embeds: [embed]
+      });
     }
 
     if (sub === 'stats') {
@@ -109,20 +183,11 @@ module.exports = {
       }
       const ch = await social.resolveConfessionChannel(interaction.guild);
       const target = ch || interaction.channel;
-      const embed = new EmbedBuilder()
-        .setColor(0x8b5cf6)
-        .setTitle('🕊️ Góc Confession Ẩn Danh')
-        .setDescription('Bạn có điều muốn tâm sự, tỏ tình, hỏi đáp hay chia sẻ ẩn danh?\nBấm nút **✉️ Viết Confession** bên dưới (hoặc dùng `/confession send`) — danh tính của bạn luôn được giữ bí mật.')
-        .setFooter({ text: 'Hỗ trợ thả ❤️ đồng cảm và trả lời ẩn danh trực tiếp theo từng bài' });
-      const row = new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-          .setCustomId('confession:open_modal')
-          .setLabel('Viết Confession ẩn danh')
-          .setEmoji('✉️')
-          .setStyle(ButtonStyle.Primary)
-      );
-      await target.send({ embeds: [embed], components: [row] });
-      return replyPrivate(`✅ Đã đăng bảng viết confession tại ${target}.`);
+      if (!ch) {
+        social.saveSocialSettings(interaction.guildId, { confessionChannelId: target.id });
+      }
+      await target.send(social.buildConfessionPanelPayload());
+      return replyPrivate(`✅ Đã đăng bảng viết confession tại ${target}${!ch ? ' (và tự lưu làm kênh Confession mặc định)' : ''}.`);
     }
   }
 };

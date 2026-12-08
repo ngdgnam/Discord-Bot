@@ -119,6 +119,28 @@ npm_install() {
   ( cd "$APP_DIR" && npm install --omit=dev --no-audit --no-fund >> "$LOG_FILE" 2>&1 )
 }
 
+deps_broken() {
+  [ ! -d "$APP_DIR/node_modules" ] && return 0
+  [ ! -f "$APP_DIR/node_modules/discord.js/src/structures/TextChannel.js" ] && return 0
+  if command -v node >/dev/null 2>&1; then
+    ( cd "$APP_DIR" && node -e "require('discord.js'); require('better-sqlite3');" >/dev/null 2>&1 ) || return 0
+  fi
+  return 1
+}
+
+repair_deps_if_needed() {
+  deps_broken || return 0
+  log "Phát hiện node_modules bị thiếu/hỏng (ví dụ thiếu file trong discord.js): đang cài lại sạch..."
+  rm -rf "$APP_DIR/node_modules/discord.js" 2>/dev/null || true
+  if npm_install && ! deps_broken; then
+    log "Đã sửa node_modules thành công"
+    return 0
+  fi
+  log "npm install lần 1 chưa sửa được node_modules: thử cài lại toàn bộ"
+  rm -rf "$APP_DIR/node_modules" 2>/dev/null || true
+  npm_install
+}
+
 # ---------------------------------------------------------------------------
 # 1) Tự deploy
 # ---------------------------------------------------------------------------
@@ -147,9 +169,9 @@ deploy() {
 
   git reset --hard "origin/$br" >> "$LOG_FILE" 2>&1 || { log "git reset lỗi"; return 0; }
 
-  if [ "$pkg_changed" = "1" ] || [ ! -d "$APP_DIR/node_modules" ]; then
-    log "package.json đổi hoặc thiếu node_modules: cài thư viện"
-    if ! npm_install; then
+  if [ "$pkg_changed" = "1" ] || deps_broken; then
+    log "package.json đổi hoặc node_modules thiếu/hỏng: cài thư viện"
+    if ! repair_deps_if_needed; then
       log "npm install LỖI: quay lại bản cũ"
       git reset --hard "$old" >> "$LOG_FILE" 2>&1
       printf '%s' "$new" > "$BAD_FILE"
@@ -182,6 +204,13 @@ deploy() {
 }
 
 deploy
+
+if deps_broken; then
+  log "node_modules đang hỏng ngoài lượt deploy: tự sửa và khởi động lại app"
+  if repair_deps_if_needed; then
+    restart_app
+  fi
+fi
 
 # ---------------------------------------------------------------------------
 # 2) + 3) Kiểm tra sức khoẻ và tự bật lại

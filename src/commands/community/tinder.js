@@ -2,7 +2,7 @@
 
 const {
   SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle,
-  PermissionFlagsBits, MessageFlags
+  PermissionFlagsBits, ChannelType, MessageFlags
 } = require('discord.js');
 const db = require('../../database/db');
 const social = require('../../services/social');
@@ -90,8 +90,17 @@ module.exports = {
       .setName('erase')
       .setDescription('Xoá toàn bộ hồ sơ, lượt thích và lịch sử ghép đôi của bạn'))
     .addSubcommand((sub) => sub
+      .setName('setup')
+      .setDescription('(Quản trị) Cấu hình kênh Tinder 18+, danh mục phòng Match & tự đăng bảng')
+      .addChannelOption((o) => o.setName('kenh').setDescription('Kênh Tinder 18+ (mặc định: kênh hiện tại)').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
+      .addChannelOption((o) => o.setName('category-match').setDescription('Category chứa phòng chat Match riêng tư (tuỳ chọn)').addChannelTypes(ChannelType.GuildCategory))
+      .addBooleanOption((o) => o.setName('dang-panel').setDescription('Đăng luôn bảng Tinder vào kênh? (mặc định: Có)')))
+    .addSubcommand((sub) => sub
+      .setName('stats')
+      .setDescription('Xem thống kê Tinder 18+ & Top hồ sơ được yêu thích nhất'))
+    .addSubcommand((sub) => sub
       .setName('panel')
-      .setDescription('(Quản trị) Đăng bảng giới thiệu & nút lướt Tinder nhanh trong kênh')),
+      .setDescription('(Quản trị) Đăng bảng giới thiệu & nút lướt Tinder nhanh (tự lưu kênh Tinder)')),
 
   async execute(interaction, client) {
     const guildId = interaction.guildId;
@@ -400,6 +409,58 @@ module.exports = {
       return replyPrivate(changed ? '✅ Hồ sơ, ảnh, lượt thích/bỏ qua và bài công khai đã được xoá khỏi server này.' : 'Bạn chưa có hồ sơ Tinder.');
     }
 
+    if (sub === 'setup') {
+      if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
+        return replyPrivate('❌ Bạn cần quyền **Quản lý máy chủ** để cấu hình Tinder.');
+      }
+      const targetChannel = interaction.options.getChannel('kenh') || interaction.channel;
+      const matchCat = interaction.options.getChannel('category-match');
+      const postPanel = interaction.options.getBoolean('dang-panel') ?? true;
+
+      const me = interaction.guild.members.me || await interaction.guild.members.fetchMe().catch(() => null);
+      const hasPerm = Boolean(
+        me?.permissions?.has(PermissionFlagsBits.Administrator)
+        || targetChannel?.permissionsFor?.(me)?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks])
+      );
+      if (!hasPerm) {
+        return replyPrivate(`❌ Bot thiếu quyền **Xem kênh / Gửi tin nhắn / Nhúng liên kết** trong ${targetChannel}.`);
+      }
+
+      const patch = { tinderChannelId: targetChannel.id };
+      if (matchCat) patch.tinderMatchCategoryId = matchCat.id;
+      const saved = social.saveSocialSettings(interaction.guildId, patch);
+
+      let panelPosted = false;
+      if (postPanel) {
+        panelPosted = await targetChannel.send(social.buildTinderPanelPayload()).then(() => true).catch(() => false);
+      }
+
+      return replyPrivate([
+        '✅ **Đã cấu hình Tinder 18+ thành công!**',
+        `• 💘 **Kênh Tinder:** <#${saved.tinderChannelId}>`,
+        saved.tinderMatchCategoryId ? `• 📁 **Danh mục phòng Match:** <#${saved.tinderMatchCategoryId}>` : null,
+        panelPosted ? `• 📌 Đã đăng bảng Tinder 18+ tại <#${targetChannel.id}>.` : null
+      ].filter(Boolean).join('\n'));
+    }
+
+    if (sub === 'stats') {
+      const st = social.getTinderStats(guildId);
+      const topLines = st.topProfiles.length
+        ? st.topProfiles.map((p, i) => `${i + 1}. **#${p.profileNo || '?'} ${p.nickname || `<@${p.userId}>`}** (${p.age}t) — 💖 **${p.likesCount}** thích`).join('\n')
+        : '_Chưa có lượt thích nào._';
+      const embed = new EmbedBuilder()
+        .setColor(0xec4899)
+        .setTitle('💘 Thống Kê Tinder 18+ Server')
+        .addFields(
+          { name: '🪪 Tổng hồ sơ', value: `**${st.totalProfiles}** (${st.activeProfiles} đang bật · ${st.publishedProfiles} công khai)`, inline: false },
+          { name: '💚 Tổng Match', value: `**${st.totalMatches}** cặp`, inline: true },
+          { name: '💖 Tổng lượt thích', value: `**${st.totalLikes}** (⭐ ${st.totalSuperLikes} Super Like)`, inline: true },
+          { name: '🏆 Hồ sơ hot nhất', value: topLines, inline: false }
+        )
+        .setTimestamp();
+      return interaction.reply({ embeds: [embed], allowedMentions: { parse: [] } });
+    }
+
     if (sub === 'panel') {
       if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
         return replyPrivate('❌ Bạn cần quyền **Quản lý máy chủ** để đăng bảng Tinder.');
@@ -408,22 +469,11 @@ module.exports = {
       const target = settings?.tinderChannelId
         ? (await interaction.guild.channels.fetch(settings.tinderChannelId).catch(() => null)) || interaction.channel
         : interaction.channel;
-      const embed = new EmbedBuilder()
-        .setColor(0xec4899)
-        .setTitle('💘 Khu Vực Ghép Đôi Tinder 18+')
-        .setDescription([
-          '• Bấm **📝 Tạo Profile** (hoặc `/tinder profile`) để tạo thẻ 18+, rồi dùng `/tinder add-photo` thêm 1–3 ảnh.',
-          '• Bấm **🔥 Lướt Tinder ngay** bên dưới (hoặc `/tinder discover`) để lướt album ảnh, xem % hợp gu, Thích / Super Like!',
-          '• Dùng **🌐 Hồ sơ công khai** (`/tinder public`), `/tinder matches` và `/tinder likes` để xem kết nối của bạn.'
-        ].join('\n'));
-      const row = new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId('dating:create_profile_btn').setLabel('Tạo Profile').setEmoji('📝').setStyle(ButtonStyle.Success),
-        new ButtonBuilder().setCustomId('dating:browse_btn').setLabel('Lướt Tinder ngay').setEmoji('🔥').setStyle(ButtonStyle.Primary),
-        new ButtonBuilder().setCustomId('dating:public_btn').setLabel('Hồ sơ công khai').setEmoji('🌐').setStyle(ButtonStyle.Secondary),
-        new ButtonBuilder().setCustomId('dating:likes_btn').setLabel('Ai đang thích mình?').setEmoji('💖').setStyle(ButtonStyle.Secondary)
-      );
-      await target.send({ embeds: [embed], components: [row] });
-      return replyPrivate(`✅ Đã đăng bảng Tinder tại ${target}.`);
+      if (!settings?.tinderChannelId) {
+        social.saveSocialSettings(guildId, { tinderChannelId: target.id });
+      }
+      await target.send(social.buildTinderPanelPayload());
+      return replyPrivate(`✅ Đã đăng bảng Tinder tại ${target}${!settings?.tinderChannelId ? ' (và tự lưu làm kênh Tinder mặc định)' : ''}.`);
     }
   }
 };

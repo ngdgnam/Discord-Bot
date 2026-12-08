@@ -8,6 +8,15 @@ function loadEvents(client) {
   const eventsPath = path.join(__dirname, '..', 'events');
   const files = fs.readdirSync(eventsPath).filter(f => f.endsWith('.js'));
 
+  // Tự động nâng maxListeners đủ cho toàn bộ module event (tránh MaxListenersExceededWarning khi có >10 listener interactionCreate).
+  if (typeof client?.setMaxListeners === 'function') {
+    const current = typeof client.getMaxListeners === 'function' ? client.getMaxListeners() : 10;
+    const desired = Math.max(current, files.length + 20, 50);
+    if (current !== 0 && current < desired) {
+      client.setMaxListeners(desired);
+    }
+  }
+
   for (const file of files) {
     const filePath = path.join(eventsPath, file);
     delete require.cache[require.resolve(filePath)];

@@ -1,6 +1,5 @@
 'use strict';
 
-
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -12,15 +11,32 @@ const metrics = require('./metrics');
 const uptime = require('./uptime');
 const periodicReport = require('./periodicReport');
 const keepAlive = require('../services/keepAlive');
+const panelAuth = require('./panelAuth');
+const panelApi = require('./panelApi');
 
-// Trang chính là index.html nằm cùng cấp package.json; script của trang ở monitor/public/app.js
+// Trang chính & tài nguyên tìm lần lượt ở thư mục gốc, src/monitor/public/, cwd, public/, httpdocs/
 const ROOT_DIR = path.join(__dirname, '..', '..');
 const PUBLIC_DIR = path.join(__dirname, 'public');
+
+const assetCandidates = (name, extra = []) => [
+  path.join(ROOT_DIR, name),
+  path.join(PUBLIC_DIR, name),
+  path.join(process.cwd(), name),
+  path.join(process.cwd(), 'src', 'monitor', 'public', name),
+  path.join(ROOT_DIR, 'public', name),
+  path.join(ROOT_DIR, 'httpdocs', name),
+  ...extra
+];
+
 const ROUTES = {
-  '/': [path.join(ROOT_DIR, 'index.html'), 'text/html; charset=utf-8'],
-  '/index.html': [path.join(ROOT_DIR, 'index.html'), 'text/html; charset=utf-8'],
-  '/app.js': [path.join(PUBLIC_DIR, 'app.js'), 'text/javascript; charset=utf-8']
+  '/': [assetCandidates('index.html'), 'text/html; charset=utf-8'],
+  '/index.html': [assetCandidates('index.html'), 'text/html; charset=utf-8'],
+  '/styles.css': [assetCandidates('styles.css'), 'text/css; charset=utf-8'],
+  '/app.js': [assetCandidates('app.js'), 'text/javascript; charset=utf-8'],
+  '/panel.js': [assetCandidates('panel.js'), 'text/javascript; charset=utf-8'],
+  '/title-effect.js': [assetCandidates('title-effect.js'), 'text/javascript; charset=utf-8']
 };
+
 const SHARD_STATUS = ['Ready', 'Connecting', 'Reconnecting', 'Idle', 'Nearly', 'Disconnected', 'WaitingForGuilds', 'Identifying', 'Resuming'];
 
 const SECURITY_HEADERS = {
@@ -29,7 +45,7 @@ const SECURITY_HEADERS = {
   'Referrer-Policy': 'no-referrer',
   'Cache-Control': 'no-store',
   'Content-Security-Policy':
-    "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' https: data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; connect-src 'self'; img-src 'self' https: data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 };
 
 const log = (msg) => process.stderr.write(`[dashboard] ${msg}\n`);
@@ -43,9 +59,20 @@ const safe = (fn, fallback) => {
 const FALLBACK_PAGE = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tình hình bot</title>'
   + '<body style="font-family:system-ui;padding:24px"><h1>Tình hình bot</h1><p>Không tìm thấy giao diện web (index.html). Dữ liệu vẫn có ở <a href="/api/status">/api/status</a> và <a href="/health">/health</a>.</p></body>';
 
-function readPublic(file) {
-  if (!fileCache.has(file)) fileCache.set(file, fs.readFileSync(file));
-  return fileCache.get(file);
+function readPublic(candidates) {
+  const list = Array.isArray(candidates) ? candidates : [candidates];
+  let lastErr = null;
+  for (const file of list) {
+    if (fileCache.has(file)) return fileCache.get(file);
+    try {
+      const buf = fs.readFileSync(file);
+      fileCache.set(file, buf);
+      return buf;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr || new Error('File not found');
 }
 
 function send(req, res, code, body, type) {
@@ -54,7 +81,6 @@ function send(req, res, code, body, type) {
   res.end(req.method === 'HEAD' ? undefined : buf);
 }
 const sendJson = (req, res, code, obj) => send(req, res, code, JSON.stringify(obj), 'application/json; charset=utf-8');
-
 
 const hits = new Map();
 function limited(key, max, windowMs) {
@@ -81,14 +107,14 @@ function safeEqual(a, b) {
 
 function authorized(req) {
   if (!env.DASHBOARD_TOKEN) return true;
-  const header = String(req.headers.authorization || '');
-  const supplied = header.startsWith('Bearer ') ? header.slice(7) : String(req.headers['x-dashboard-token'] || '');
-  return supplied.length > 0 && safeEqual(supplied, env.DASHBOARD_TOKEN);
+  return Boolean(panelAuth.resolveAdmin(req));
 }
-
 
 function computeStatus(client) {
   const now = Date.now();
+  if (state.sessionResetAt && now < state.sessionResetAt) {
+    return 'rate_limited';
+  }
   if (gatewayStatus(client).ok) {
     const ping = client.ws.ping;
     return !state.dbOk || ping > env.HIGH_PING_MS ? 'degraded' : 'online';
@@ -98,31 +124,106 @@ function computeStatus(client) {
   return downFor > env.RECOVERY_GRACE_SECONDS * 1000 ? 'offline' : 'reconnecting';
 }
 
+function countTableRows(db, table) {
+  try {
+    const row = db.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get();
+    return Number(row?.c || 0);
+  } catch {
+    return 0;
+  }
+}
+
+let cachedLiveStats = { at: 0, data: null };
+function readLiveStats() {
+  const now = Date.now();
+  if (cachedLiveStats.data && now - cachedLiveStats.at < 30_000) {
+    return cachedLiveStats.data;
+  }
+  const db = require('../database/db');
+  const data = {
+    membersTracked: countTableRows(db, 'levels'),
+    werewolfGames: countTableRows(db, 'werewolf_games'),
+    tarotReadings: countTableRows(db, 'tarot_readings'),
+    petsAdopted: countTableRows(db, 'pet_collection'),
+    storeOrders: countTableRows(db, 'store_receipts') + countTableRows(db, 'commerce_orders'),
+    confessions: countTableRows(db, 'confessions'),
+    tinderProfiles: countTableRows(db, 'dating_profiles'),
+    explorers: countTableRows(db, 'explore_profiles')
+  };
+  cachedLiveStats = { at: now, data };
+  return data;
+}
+
+function readChangelogData() {
+  const upd = require('../services/updateAnnouncer');
+  const releases = upd.loadChangelog().slice(0, 6);
+  const pkgVer = safe(() => require('../../package.json').version, '2.4.0');
+  return {
+    version: releases[0]?.version || `v${pkgVer}`,
+    updateChannelId: upd.getUpdateChannelId(),
+    releases
+  };
+}
+
 function snapshot(client, full) {
   const mem = process.memoryUsage();
   const ready = gatewayStatus(client).ok;
   const ping = ready && client.ws.ping >= 0 ? client.ws.ping : null;
   let members = 0;
-  for (const guild of client.guilds.cache.values()) members += guild.memberCount || 0;
+  let channels = 0;
+  let roles = 0;
+  for (const guild of client.guilds.cache.values()) {
+    members += guild.memberCount || 0;
+    channels += guild.channels?.cache?.size || 0;
+    roles += guild.roles?.cache?.size || 0;
+  }
 
   const commandCatalog = client.commands
     ? [...client.commands.values()].map((c) => {
         const json = c.data && typeof c.data.toJSON === 'function' ? c.data.toJSON() : {};
-        const subs = Array.isArray(json.options)
-          ? json.options.filter((o) => o.type === 1).map((o) => o.name)
+        const subObjs = Array.isArray(json.options)
+          ? json.options.filter((o) => o.type === 1).map((o) => ({ name: o.name, description: o.description || '' }))
           : [];
+        const hasAdminPerm = Boolean(json.default_member_permissions)
+          || /quản trị/i.test(String(c.group || ''));
         return {
           name: json.name || c.data?.name || '',
           description: json.description || c.data?.description || '',
           group: c.group || 'Tiện ích',
-          subcommands: subs
+          permission: hasAdminPerm ? 'Quản trị' : 'Mọi người',
+          cooldown: Number(c.cooldown || 0),
+          subcommands: subObjs.map((s) => s.name),
+          subcommandDetails: subObjs
         };
       }).sort((a, b) => a.name.localeCompare(b.name))
     : [];
 
+  const botId = client.user?.id || env.CLIENT_ID || '';
+  const inviteUrl = botId
+    ? `https://discord.com/oauth2/authorize?client_id=${botId}&permissions=8&scope=bot%20applications.commands`
+    : 'https://discord.gg/ZmSHyCZPYt';
+
+  const changelogInfo = safe(readChangelogData, { version: 'v2.4.0', updateChannelId: '1579683145006055474', releases: [] });
+
   return {
     status: computeStatus(client),
-    bot: client.user ? { tag: client.user.tag, avatar: client.user.displayAvatarURL?.({ size: 256 }) || null } : null,
+    version: changelogInfo.version,
+    bot: client.user
+      ? {
+          id: client.user.id,
+          tag: client.user.tag,
+          username: client.user.username,
+          avatar: client.user.displayAvatarURL?.({ size: 256 }) || null,
+          inviteUrl
+        }
+      : { id: botId || null, tag: 'GZW Bot', username: 'GZW Bot', avatar: null, inviteUrl },
+    community: {
+      name: 'GZW Community',
+      inviteUrl: 'https://discord.gg/ZmSHyCZPYt',
+      githubUrl: 'https://github.com/HQMTGaming/Discord-bot',
+      channels,
+      roles
+    },
     ping,
     uptime: safe(() => {
       const u = uptime.info(client);
@@ -160,6 +261,9 @@ function snapshot(client, full) {
     members,
     commands: client.commands ? client.commands.size : 0,
     commandCatalog,
+    liveStats: safe(readLiveStats, {}),
+    changelog: changelogInfo.releases,
+    updateChannelId: changelogInfo.updateChannelId,
     shards: [...client.ws.shards.values()].map((s) => ({ id: s.id, status: SHARD_STATUS[s.status] || String(s.status) })),
     memory: { rssMB: Math.round(mem.rss / 1048576), heapUsedMB: Math.round(mem.heapUsed / 1048576) },
     node: process.version,
@@ -168,7 +272,8 @@ function snapshot(client, full) {
       autoFix: env.AUTO_FIX,
       recoveries: state.recoveries,
       attempts: state.recoveryAttempts,
-      lastRecoveryAt: state.lastRecoveryAt
+      lastRecoveryAt: state.lastRecoveryAt,
+      sessionResetAt: state.sessionResetAt
     },
     alerts: safe(() => ({
       webhookConfigured: notifier.isConfigured(),
@@ -197,30 +302,46 @@ function start(client) {
     return null;
   }
 
-  const server = http.createServer((req, res) => {
+  const server = http.createServer(async (req, res) => {
     try {
-      if (req.method !== 'GET' && req.method !== 'HEAD') {
+      const pathname = (req.url || '/').split('?')[0];
+      const isManageRoute = pathname.startsWith('/api/manage');
+
+      if (!isManageRoute && req.method !== 'GET' && req.method !== 'HEAD') {
         res.setHeader('Allow', 'GET, HEAD');
         return sendJson(req, res, 405, { error: 'method_not_allowed' });
       }
+      if (isManageRoute && !['GET', 'HEAD', 'POST'].includes(req.method)) {
+        res.setHeader('Allow', 'GET, HEAD, POST');
+        return sendJson(req, res, 405, { error: 'method_not_allowed' });
+      }
 
-      const pathname = (req.url || '/').split('?')[0];
       const ip = clientIp(req);
       try { keepAlive.learnFromRequest(req); } catch { /* keep-alive là phần phụ */ }
 
+      if (isManageRoute) {
+        if (limited(`manage:${ip}`, 90, 60_000)) return sendJson(req, res, 429, { ok: false, error: 'too_many_requests', message: 'Gửi quá nhiều yêu cầu, thử lại sau ít giây.' });
+        const handled = await panelApi.handleManageRequest(req, res, pathname, client, sendJson);
+        if (handled) return;
+      }
+
       if (ROUTES[pathname]) {
-        const [file, type] = ROUTES[pathname];
+        const [candidates, type] = ROUTES[pathname];
         let body;
-        try { body = readPublic(file); } catch (err) {
-          log(`Không đọc được ${path.basename(file)}: ${err.message}`);
-          return pathname === '/app.js' ? send(req, res, 404, '', type) : send(req, res, 200, FALLBACK_PAGE, 'text/html; charset=utf-8');
+        try { body = readPublic(candidates); } catch (err) {
+          log(`Không đọc được ${pathname}: ${err.message}`);
+          return (pathname === '/' || pathname === '/index.html')
+            ? send(req, res, 200, FALLBACK_PAGE, 'text/html; charset=utf-8')
+            : send(req, res, 404, '', type);
         }
         return send(req, res, 200, body, type);
       }
 
       if (pathname === '/health') {
         const status = computeStatus(client);
-        return sendJson(req, res, status === 'offline' ? 503 : 200, { ok: status !== 'offline', status });
+        const body = { ok: status !== 'offline', status };
+        if (status === 'rate_limited' && state.sessionResetAt) body.sessionResetAt = state.sessionResetAt;
+        return sendJson(req, res, status === 'offline' ? 503 : 200, body);
       }
 
       if (pathname === '/api/status') {
@@ -229,7 +350,11 @@ function start(client) {
           if (limited(`fail:${ip}`, 10, 60_000)) return sendJson(req, res, 429, { error: 'too_many_requests' });
           return sendJson(req, res, 401, { error: 'unauthorized', tokenRequired: true });
         }
-        return sendJson(req, res, 200, snapshot(client, Boolean(env.DASHBOARD_TOKEN)));
+        const admin = panelAuth.resolveAdmin(req);
+        const data = snapshot(client, Boolean(admin));
+        data.canManage = Boolean(admin);
+        data.adminUser = admin ? { username: admin.username, mode: admin.mode, isSuperAdmin: admin.isSuperAdmin } : null;
+        return sendJson(req, res, 200, data);
       }
 
       return sendJson(req, res, 404, { error: 'not_found' });
@@ -242,8 +367,6 @@ function start(client) {
   server.requestTimeout = 10_000;
   server.headersTimeout = 10_000;
 
-  // Cổng đang bận (bot cũ chưa tắt hẳn, hosting chưa nhả cổng...): thử mở lại thay vì bỏ cuộc,
-  // bot vẫn chạy bình thường trong lúc chờ.
   let retryTimer = null;
   const listen = () => server.listen(env.PORT, env.HOST);
   server.on('error', (err) => {
@@ -266,4 +389,4 @@ function start(client) {
   return server;
 }
 
-module.exports = { start };
+module.exports = { start, snapshot, computeStatus };

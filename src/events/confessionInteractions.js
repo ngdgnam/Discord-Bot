@@ -1,8 +1,9 @@
 'use strict';
 
 const {
-  ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, MessageFlags
+  ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, EmbedBuilder, PermissionFlagsBits, MessageFlags
 } = require('discord.js');
+const db = require('../database/db');
 const social = require('../services/social');
 
 const isIgnorableRace = (err) => Boolean(err && (err.code === 40060 || err.code === 10062));
@@ -35,7 +36,7 @@ module.exports = {
           new ActionRowBuilder().addComponents(
             new TextInputBuilder()
               .setCustomId('topic')
-              .setLabel('Chủ đề (tâm sự / tình cảm / hài hước / hỏi)')
+              .setLabel('Chủ đề (tâm sự / tình cảm / học tập / hài / hỏi)')
               .setStyle(TextInputStyle.Short)
               .setValue('Tâm sự')
               .setRequired(false)
@@ -43,6 +44,100 @@ module.exports = {
           )
         );
         return await interaction.showModal(modal);
+      }
+
+      if (interaction.isButton() && id === 'confession:random_btn') {
+        const row = social.getRandomConfession(interaction.guildId);
+        if (!row) {
+          return interaction.reply({ content: '📭 Server chưa có bài confession nào.', flags: MessageFlags.Ephemeral });
+        }
+        const embed = social.buildConfessionEmbed(row);
+        if (row.imageUrl) embed.setImage(row.imageUrl);
+        const link = row.messageId ? `https://discord.com/channels/${interaction.guildId}/${row.channelId}/${row.messageId}` : null;
+        return interaction.reply({
+          content: link ? `🎲 Confession ngẫu nhiên — [Đi tới bài gốc](${link})` : '🎲 Confession ngẫu nhiên:',
+          embeds: [embed],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      if (interaction.isButton() && id === 'confession:stats_btn') {
+        const st = social.getConfessionStats(interaction.guildId);
+        const topicLines = st.byTopic.length
+          ? st.byTopic.map((t) => `${social.CONFESSION_TOPICS[t.topic]?.name || t.topic}: **${t.n}**`).join(' · ')
+          : '_Chưa có bài viết_';
+        const embed = new EmbedBuilder()
+          .setColor(0x8b5cf6)
+          .setTitle('🕊️ Thống kê Confession Server')
+          .addFields(
+            { name: '📝 Tổng số bài', value: `**${st.total}**`, inline: true },
+            { name: '❤️ Tổng đồng cảm', value: `**${st.likes}**`, inline: true },
+            { name: '💬 Tổng phản hồi', value: `**${st.replies}**`, inline: true },
+            { name: '🏷️ Theo chủ đề', value: topicLines, inline: false }
+          );
+        return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
+      }
+
+      if (interaction.isButton() && id.startsWith('confession:approve:')) {
+        if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageMessages) && !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
+          return interaction.reply({ content: '❌ Chỉ Quản trị viên / Mod mới được duyệt Confession.', flags: MessageFlags.Ephemeral });
+        }
+        const confessionId = Number(id.slice('confession:approve:'.length));
+        const res = await social.approveConfession(interaction.guild, confessionId, interaction.user);
+        if (res.error) {
+          return interaction.reply({
+            content: res.error === 'ALREADY_DECIDED' ? `ℹ️ Confession này đã được xử lý (${res.status}).` : '❌ Không thể duyệt Confession này.',
+            flags: MessageFlags.Ephemeral
+          });
+        }
+        return interaction.update({
+          content: `✅ Đã duyệt và đăng **Confession #${res.confession.seq}** tới ${res.channel} bởi <@${interaction.user.id}>.`,
+          components: []
+        });
+      }
+
+      if (interaction.isButton() && id.startsWith('confession:reject:')) {
+        if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageMessages) && !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
+          return interaction.reply({ content: '❌ Chỉ Quản trị viên / Mod mới được từ chối Confession.', flags: MessageFlags.Ephemeral });
+        }
+        const confessionId = Number(id.slice('confession:reject:'.length));
+        const res = social.rejectConfession(interaction.guildId, confessionId, interaction.user);
+        if (res.error) {
+          return interaction.reply({
+            content: res.error === 'ALREADY_DECIDED' ? `ℹ️ Confession này đã được xử lý (${res.status}).` : '❌ Không tìm thấy Confession này.',
+            flags: MessageFlags.Ephemeral
+          });
+        }
+        return interaction.update({
+          content: `❌ Đã từ chối **Confession #${res.confession.seq}** bởi <@${interaction.user.id}>.`,
+          components: []
+        });
+      }
+
+      if (interaction.isButton() && id.startsWith('confession:report:')) {
+        const confessionId = Number(id.slice('confession:report:'.length));
+        const row = db.prepare('SELECT * FROM confessions WHERE id = ? AND guildId = ?').get(confessionId, interaction.guildId);
+        if (!row) {
+          return interaction.reply({ content: '❌ Không tìm thấy confession này.', flags: MessageFlags.Ephemeral });
+        }
+        const settings = social.getSocialSettings(interaction.guildId);
+        const logChId = settings?.confessionReviewChannelId || settings?.confessionLogChannelId;
+        if (logChId) {
+          const logCh = await interaction.guild.channels.fetch(logChId).catch(() => null);
+          if (logCh?.isTextBased()) {
+            const link = row.messageId ? `https://discord.com/channels/${interaction.guildId}/${row.channelId}/${row.messageId}` : '';
+            const repEmbed = new EmbedBuilder()
+              .setColor(0xef4444)
+              .setTitle(`🚨 Báo Cáo Confession #${row.seq}`)
+              .setDescription(`Người báo cáo: <@${interaction.user.id}>${link ? `\n[Đi tới bài viết](${link})` : ''}\n\n> ${row.content.slice(0, 500)}`)
+              .setTimestamp();
+            await logCh.send({ embeds: [repEmbed], allowedMentions: { parse: [] } }).catch(() => {});
+          }
+        }
+        return interaction.reply({
+          content: `🚨 Đã ghi nhận báo cáo cho **Confession #${row.seq}** và gửi tới đội ngũ kiểm duyệt!`,
+          flags: MessageFlags.Ephemeral
+        });
       }
 
       if (interaction.isButton() && id.startsWith('confession:like:')) {
@@ -91,7 +186,13 @@ module.exports = {
           anonymous: true
         });
         if (res.error === 'NO_CHANNEL') {
-          return interaction.reply({ content: '❌ Chưa cấu hình kênh confession.', flags: MessageFlags.Ephemeral });
+          return interaction.reply({ content: '❌ Chưa cấu hình kênh confession. Quản trị viên hãy chạy `/confession setup`.', flags: MessageFlags.Ephemeral });
+        }
+        if (res.pending) {
+          return interaction.reply({
+            content: `⏳ **Confession #${res.confession.seq}** đã gửi vào hàng chờ duyệt của Admin!`,
+            flags: MessageFlags.Ephemeral
+          });
         }
         return interaction.reply({
           content: `✅ Đã đăng **Confession #${res.confession.seq}** ẩn danh hoàn toàn tại ${res.channel}!`,

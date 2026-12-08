@@ -133,11 +133,14 @@ db.exec(`
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     guildId TEXT NOT NULL,
     channelId TEXT NOT NULL,
+    gameChannelId TEXT,
     hostId TEXT NOT NULL,
     lobbyMessageId TEXT,
     phase TEXT NOT NULL DEFAULT 'lobby' CHECK (phase IN ('lobby', 'night', 'day', 'finished')),
     status TEXT NOT NULL DEFAULT 'lobby' CHECK (status IN ('lobby', 'active', 'finished', 'cancelled')),
     round INTEGER NOT NULL DEFAULT 0,
+    phaseEndsAt INTEGER,
+    lastEventText TEXT,
     createdAt INTEGER NOT NULL,
     startedAt INTEGER,
     updatedAt INTEGER NOT NULL
@@ -149,6 +152,9 @@ db.exec(`
     userId TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'pending',
     alive INTEGER NOT NULL DEFAULT 1,
+    witchSaveUsed INTEGER NOT NULL DEFAULT 0,
+    witchPoisonUsed INTEGER NOT NULL DEFAULT 0,
+    hunterTargetId TEXT,
     joinedAt INTEGER NOT NULL,
     PRIMARY KEY (gameId, userId)
   );
@@ -157,7 +163,7 @@ db.exec(`
     round INTEGER NOT NULL,
     phase TEXT NOT NULL CHECK (phase IN ('night', 'day')),
     userId TEXT NOT NULL,
-    action TEXT NOT NULL CHECK (action IN ('kill', 'inspect', 'protect', 'vote')),
+    action TEXT NOT NULL CHECK (action IN ('kill', 'inspect', 'protect', 'vote', 'save', 'poison', 'aim', 'skip')),
     targetId TEXT NOT NULL,
     createdAt INTEGER NOT NULL,
     PRIMARY KEY (gameId, round, phase, userId)
@@ -1134,6 +1140,182 @@ const receiptCols = db.prepare('PRAGMA table_info(store_receipts)').all().map((c
 if (!receiptCols.includes('updatedAt')) db.exec('ALTER TABLE store_receipts ADD COLUMN updatedAt INTEGER');
 if (!receiptCols.includes('updatedBy')) db.exec('ALTER TABLE store_receipts ADD COLUMN updatedBy TEXT');
 if (!receiptCols.includes('updatedByTag')) db.exec('ALTER TABLE store_receipts ADD COLUMN updatedByTag TEXT');
+if (!receiptCols.includes('claimedBy')) db.exec('ALTER TABLE store_receipts ADD COLUMN claimedBy TEXT');
+if (!receiptCols.includes('claimedByTag')) db.exec('ALTER TABLE store_receipts ADD COLUMN claimedByTag TEXT');
+
+// ===== Migration: werewolf upgraded columns & actions CHECK =====
+const wwGameCols = db.prepare('PRAGMA table_info(werewolf_games)').all().map((c) => c.name);
+if (!wwGameCols.includes('gameChannelId')) db.exec('ALTER TABLE werewolf_games ADD COLUMN gameChannelId TEXT');
+if (!wwGameCols.includes('phaseEndsAt')) db.exec('ALTER TABLE werewolf_games ADD COLUMN phaseEndsAt INTEGER');
+if (!wwGameCols.includes('lastEventText')) db.exec('ALTER TABLE werewolf_games ADD COLUMN lastEventText TEXT');
+
+const wwPlayerCols = db.prepare('PRAGMA table_info(werewolf_players)').all().map((c) => c.name);
+if (!wwPlayerCols.includes('witchSaveUsed')) db.exec('ALTER TABLE werewolf_players ADD COLUMN witchSaveUsed INTEGER NOT NULL DEFAULT 0');
+if (!wwPlayerCols.includes('witchPoisonUsed')) db.exec('ALTER TABLE werewolf_players ADD COLUMN witchPoisonUsed INTEGER NOT NULL DEFAULT 0');
+if (!wwPlayerCols.includes('hunterTargetId')) db.exec('ALTER TABLE werewolf_players ADD COLUMN hunterTargetId TEXT');
+
+const wwActionsSchema = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'werewolf_actions'").get()?.sql || '';
+if (wwActionsSchema && !wwActionsSchema.includes("'poison'")) {
+  db.transaction(() => {
+    db.exec(`
+      CREATE TABLE werewolf_actions_v2 (
+        gameId INTEGER NOT NULL,
+        round INTEGER NOT NULL,
+        phase TEXT NOT NULL CHECK (phase IN ('night', 'day')),
+        userId TEXT NOT NULL,
+        action TEXT NOT NULL CHECK (action IN ('kill', 'inspect', 'protect', 'vote', 'save', 'poison', 'aim', 'skip')),
+        targetId TEXT NOT NULL,
+        createdAt INTEGER NOT NULL,
+        PRIMARY KEY (gameId, round, phase, userId)
+      );
+      INSERT INTO werewolf_actions_v2 (gameId, round, phase, userId, action, targetId, createdAt)
+        SELECT gameId, round, phase, userId, action, targetId, createdAt FROM werewolf_actions;
+      DROP TABLE werewolf_actions;
+      ALTER TABLE werewolf_actions_v2 RENAME TO werewolf_actions;
+    `);
+  })();
+}
+
+// ===== Migration: commerce claiming & VNĐ Buyer Tiers =====
+const commerceSettingsCols = db.prepare('PRAGMA table_info(commerce_settings)').all().map((c) => c.name);
+if (!commerceSettingsCols.includes('stackBuyerRoles')) db.exec('ALTER TABLE commerce_settings ADD COLUMN stackBuyerRoles INTEGER NOT NULL DEFAULT 0');
+
+const commerceOrdersCols = db.prepare('PRAGMA table_info(commerce_orders)').all().map((c) => c.name);
+if (!commerceOrdersCols.includes('claimedBy')) db.exec('ALTER TABLE commerce_orders ADD COLUMN claimedBy TEXT');
+if (!commerceOrdersCols.includes('claimedByTag')) db.exec('ALTER TABLE commerce_orders ADD COLUMN claimedByTag TEXT');
+if (!commerceOrdersCols.includes('claimedAt')) db.exec('ALTER TABLE commerce_orders ADD COLUMN claimedAt INTEGER');
+
+const commerceTicketsCols = db.prepare('PRAGMA table_info(commerce_tickets)').all().map((c) => c.name);
+if (!commerceTicketsCols.includes('claimedBy')) db.exec('ALTER TABLE commerce_tickets ADD COLUMN claimedBy TEXT');
+if (!commerceTicketsCols.includes('claimedAt')) db.exec('ALTER TABLE commerce_tickets ADD COLUMN claimedAt INTEGER');
+
+db.exec(`
+  -- ===== Hệ thống tiền tệ VNĐ & Role Buyer theo mốc chi tiêu =====
+  CREATE TABLE IF NOT EXISTS vnd_wallets (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    balanceVnd INTEGER NOT NULL DEFAULT 0 CHECK (balanceVnd >= 0),
+    totalSpentVnd INTEGER NOT NULL DEFAULT 0 CHECK (totalSpentVnd >= 0),
+    orderCount INTEGER NOT NULL DEFAULT 0,
+    currentTierId TEXT,
+    updatedAt INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guildId, userId)
+  );
+  CREATE INDEX IF NOT EXISTS idx_vnd_wallets_top ON vnd_wallets (guildId, balanceVnd DESC);
+
+  CREATE TABLE IF NOT EXISTS vnd_ledger (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    amountVnd INTEGER NOT NULL,
+    balanceAfter INTEGER NOT NULL,
+    source TEXT NOT NULL,
+    orderId TEXT,
+    serviceName TEXT,
+    staffId TEXT,
+    staffTag TEXT,
+    note TEXT,
+    refId TEXT,
+    createdAt INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_vnd_ledger_user ON vnd_ledger (guildId, userId, createdAt DESC);
+  CREATE UNIQUE INDEX IF NOT EXISTS uq_vnd_ledger_ref ON vnd_ledger (guildId, refId) WHERE refId IS NOT NULL;
+
+  CREATE TABLE IF NOT EXISTS buyer_tier_roles (
+    guildId TEXT NOT NULL,
+    tierId TEXT NOT NULL,
+    roleId TEXT NOT NULL,
+    updatedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, tierId)
+  );
+
+  -- ===== Hệ thống Tarot 78 lá & Nhật ký xem bài =====
+  CREATE TABLE IF NOT EXISTS tarot_readings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    spread TEXT NOT NULL,
+    question TEXT,
+    cardsJson TEXT NOT NULL,
+    createdAt INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_tarot_readings_user ON tarot_readings (guildId, userId, createdAt DESC);
+
+  CREATE TABLE IF NOT EXISTS tarot_daily (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    dayKey TEXT NOT NULL,
+    cardId INTEGER NOT NULL,
+    reversed INTEGER NOT NULL DEFAULT 0,
+    createdAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId, dayKey)
+  );
+
+  -- ===== Hệ thống Pet Nâng Cấp (Collection, Inventory, Dex) =====
+  CREATE TABLE IF NOT EXISTS pet_collection (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    species TEXT NOT NULL,
+    name TEXT NOT NULL,
+    rarity TEXT NOT NULL DEFAULT 'common',
+    shiny INTEGER NOT NULL DEFAULT 0,
+    stage INTEGER NOT NULL DEFAULT 1,
+    level INTEGER NOT NULL DEFAULT 1,
+    xp INTEGER NOT NULL DEFAULT 0,
+    atk INTEGER NOT NULL DEFAULT 12,
+    def INTEGER NOT NULL DEFAULT 10,
+    spd INTEGER NOT NULL DEFAULT 10,
+    bond INTEGER NOT NULL DEFAULT 10,
+    wins INTEGER NOT NULL DEFAULT 0,
+    losses INTEGER NOT NULL DEFAULT 0,
+    isActive INTEGER NOT NULL DEFAULT 0,
+    createdAt INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_pet_collection_user ON pet_collection (guildId, userId, isActive DESC, level DESC);
+
+  CREATE TABLE IF NOT EXISTS pet_items (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    itemId TEXT NOT NULL,
+    qty INTEGER NOT NULL DEFAULT 0,
+    updatedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId, itemId)
+  );
+`);
+
+// ===== Migration: social_settings & confessions =====
+const socialSettingsCols = db.prepare('PRAGMA table_info(social_settings)').all().map((c) => c.name);
+if (!socialSettingsCols.includes('confessionReviewChannelId')) db.exec('ALTER TABLE social_settings ADD COLUMN confessionReviewChannelId TEXT');
+if (!socialSettingsCols.includes('confessionApproval')) db.exec('ALTER TABLE social_settings ADD COLUMN confessionApproval INTEGER NOT NULL DEFAULT 0');
+if (!socialSettingsCols.includes('confessionLogChannelId')) db.exec('ALTER TABLE social_settings ADD COLUMN confessionLogChannelId TEXT');
+if (!socialSettingsCols.includes('tinderMatchCategoryId')) db.exec('ALTER TABLE social_settings ADD COLUMN tinderMatchCategoryId TEXT');
+
+const confessionCols = db.prepare('PRAGMA table_info(confessions)').all().map((c) => c.name);
+if (!confessionCols.includes('status')) db.exec("ALTER TABLE confessions ADD COLUMN status TEXT NOT NULL DEFAULT 'approved'");
+if (!confessionCols.includes('imageUrl')) db.exec('ALTER TABLE confessions ADD COLUMN imageUrl TEXT');
+if (!confessionCols.includes('reviewMessageId')) db.exec('ALTER TABLE confessions ADD COLUMN reviewMessageId TEXT');
+if (!confessionCols.includes('reviewedBy')) db.exec('ALTER TABLE confessions ADD COLUMN reviewedBy TEXT');
+
+// ===== Migration: pets upgraded Tamagotchi + RPG columns =====
+const petCols = db.prepare('PRAGMA table_info(pets)').all().map((c) => c.name);
+if (!petCols.includes('energy')) db.exec('ALTER TABLE pets ADD COLUMN energy INTEGER NOT NULL DEFAULT 100');
+if (!petCols.includes('hygiene')) db.exec('ALTER TABLE pets ADD COLUMN hygiene INTEGER NOT NULL DEFAULT 100');
+if (!petCols.includes('health')) db.exec('ALTER TABLE pets ADD COLUMN health INTEGER NOT NULL DEFAULT 100');
+if (!petCols.includes('bond')) db.exec('ALTER TABLE pets ADD COLUMN bond INTEGER NOT NULL DEFAULT 10');
+if (!petCols.includes('rarity')) db.exec("ALTER TABLE pets ADD COLUMN rarity TEXT NOT NULL DEFAULT 'common'");
+if (!petCols.includes('shiny')) db.exec('ALTER TABLE pets ADD COLUMN shiny INTEGER NOT NULL DEFAULT 0');
+if (!petCols.includes('stage')) db.exec('ALTER TABLE pets ADD COLUMN stage INTEGER NOT NULL DEFAULT 1');
+if (!petCols.includes('atk')) db.exec('ALTER TABLE pets ADD COLUMN atk INTEGER NOT NULL DEFAULT 12');
+if (!petCols.includes('def')) db.exec('ALTER TABLE pets ADD COLUMN def INTEGER NOT NULL DEFAULT 10');
+if (!petCols.includes('spd')) db.exec('ALTER TABLE pets ADD COLUMN spd INTEGER NOT NULL DEFAULT 10');
+if (!petCols.includes('wins')) db.exec('ALTER TABLE pets ADD COLUMN wins INTEGER NOT NULL DEFAULT 0');
+if (!petCols.includes('losses')) db.exec('ALTER TABLE pets ADD COLUMN losses INTEGER NOT NULL DEFAULT 0');
+if (!petCols.includes('kicks')) db.exec('ALTER TABLE pets ADD COLUMN kicks INTEGER NOT NULL DEFAULT 0');
+if (!petCols.includes('lastWalkAt')) db.exec('ALTER TABLE pets ADD COLUMN lastWalkAt INTEGER NOT NULL DEFAULT 0');
+if (!petCols.includes('lastTrainAt')) db.exec('ALTER TABLE pets ADD COLUMN lastTrainAt INTEGER NOT NULL DEFAULT 0');
+if (!petCols.includes('lastBattleAt')) db.exec('ALTER TABLE pets ADD COLUMN lastBattleAt INTEGER NOT NULL DEFAULT 0');
+if (!petCols.includes('collectionId')) db.exec('ALTER TABLE pets ADD COLUMN collectionId INTEGER');
 
 // ===== Migration: boost_events (v10) =====
 const boostCols = db.prepare('PRAGMA table_info(boost_events)').all().map((c) => c.name);

@@ -19,6 +19,7 @@ const {
   persistAndBackup,
   formatVnd
 } = require('../services/receipts');
+const vndTiers = require('../services/vndTiers');
 
 const DEFAULT_STORE_CHANNEL_ID = '1579138487339323462';
 
@@ -50,7 +51,7 @@ module.exports = {
   name: 'interactionCreate',
   async execute(interaction) {
     try {
-      /* --- 1) Khách hàng bấm nút Gửi Feedback (trên hóa đơn kênh, DM, hoặc /feedback) --- */
+      /* --- 1) Khách hàng bấm nút Gửi Feedback (trên hóa đơn kênh, DM, hoặc /store feedback) --- */
       if (interaction.isButton() && (interaction.customId.startsWith('receipt:fb:') || interaction.customId.startsWith('feedback:confirm:'))) {
         if (!claimInteraction(interaction.id)) return;
         const prefix = interaction.customId.startsWith('feedback:confirm:') ? 'feedback:confirm:' : 'receipt:fb:';
@@ -264,6 +265,37 @@ module.exports = {
               : { orderStatus: 'CANCELLED', paymentStatus: 'REFUNDED' };
           const res = updateReceipt(guildId, receipt.orderId, patch, actor);
           await syncReceiptMessage(interaction.guild, res.receipt);
+
+          // Tự động cộng hoặc hoàn tiền ảo vnđ & đồng bộ Role Buyer khi trạng thái thanh toán đổi
+          if (action === 'paid' && res.receipt.total > 0) {
+            let items = [];
+            try { items = JSON.parse(res.receipt.itemsJson || '[]'); } catch { items = []; }
+            const serviceName = items.map((i) => `${i.name}${i.qty > 1 ? ` ×${i.qty}` : ''}`).join(', ') || 'Dịch vụ Store';
+            const vndRes = vndTiers.addVnd(guildId, res.receipt.customerId, res.receipt.total, {
+              source: 'receipt',
+              orderId: res.receipt.orderId,
+              serviceName,
+              staffId: res.receipt.claimedBy || res.receipt.sellerId || actor.id,
+              staffTag: res.receipt.claimedByTag || res.receipt.sellerTag || actor.tag,
+              refId: `order:${String(res.receipt.orderId).toUpperCase()}`
+            });
+            if (vndRes.ok) {
+              await vndTiers.syncBuyerRoles(interaction.guild, res.receipt.customerId, vndRes.wallet.balanceVnd);
+            }
+          } else if (action === 'cancel' && receipt.paymentStatus === 'PAID' && receipt.orderStatus !== 'CANCELLED' && receipt.total > 0) {
+            const refundRes = vndTiers.deductVnd(guildId, receipt.customerId, receipt.total, {
+              source: 'refund',
+              orderId: receipt.orderId,
+              serviceName: `Hoàn/huỷ đơn ${receipt.orderId}`,
+              staffId: actor.id,
+              staffTag: actor.tag,
+              refId: `refund:${String(receipt.orderId).toUpperCase()}`
+            });
+            if (refundRes.ok) {
+              await vndTiers.syncBuyerRoles(interaction.guild, receipt.customerId, refundRes.wallet.balanceVnd);
+            }
+          }
+
           return interaction.update(buildOrderManagePayload(guildId, res.receipt));
         }
 

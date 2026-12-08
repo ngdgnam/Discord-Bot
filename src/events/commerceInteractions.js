@@ -32,6 +32,8 @@ const {
   updateOrderDetails,
   markOrderPaid,
   markOrderRejected,
+  claimOrder,
+  unclaimOrder,
   attachTicket,
   getTicketByChannel,
   getTicketByOrder,
@@ -41,6 +43,7 @@ const {
   fetchOrderQrAttachment,
   buildPlanSelectPayload,
   buildReviewAndPayPayload,
+  buildClaimCardPayload,
   buildStaffControlsRow,
   buildTicketControlsRow,
   buildSalesLogEmbed,
@@ -48,6 +51,7 @@ const {
   createTicketChannel,
   sendGuildLog
 } = require('../services/commerce');
+const vndTiers = require('../services/vndTiers');
 
 const seenIds = new Set();
 function claimInteraction(id) {
@@ -62,6 +66,38 @@ function isStaff(member, settings) {
   if (member.permissions?.has(PermissionFlagsBits.ManageGuild)) return true;
   if (settings?.staffRoleId && member.roles?.cache?.has(settings.staffRoleId)) return true;
   return false;
+}
+
+function checkOrderExclusiveAccess(interaction, order, settings) {
+  if (!isStaff(interaction.member, settings)) {
+    return { ok: false, message: '❌ Chỉ Staff / Quản trị mới được thao tác nút này.' };
+  }
+  if (!order) {
+    return { ok: false, message: '❌ Không tìm thấy đơn hàng.' };
+  }
+  if (!order.claimedBy) {
+    return {
+      ok: false,
+      unclaimed: true,
+      message: `⚠️ Đơn **\`${order.orderNo}\`** chưa có Staff nhận! Hãy bấm nút **🙋 Nhận đơn** bên dưới để tiếp nhận toàn quyền quản lý đơn này.`,
+      components: [
+        new ActionRowBuilder().addComponents(
+          new ButtonBuilder()
+            .setCustomId(`store:claim:${order.id}`)
+            .setLabel('Nhận đơn ngay')
+            .setEmoji('🙋')
+            .setStyle(ButtonStyle.Success)
+        )
+      ]
+    };
+  }
+  if (order.claimedBy !== interaction.user.id) {
+    return {
+      ok: false,
+      message: `🔒 Đơn **\`${order.orderNo}\`** thuộc **toàn quyền quản lý** của <@${order.claimedBy}>. Chỉ nhân viên nhận đơn mới có thể thực hiện thao tác này!`
+    };
+  }
+  return { ok: true };
 }
 
 function buildCustomerModal(type) {
@@ -136,6 +172,8 @@ module.exports = {
         const channel = await createTicketChannel(guild, interaction.user, 'RENEW', order.orderNo, settings);
         attachTicket({ guildId: sub.guildId, channelId: channel.id, orderId: order.id, userId: interaction.user.id, type: 'RENEW' });
 
+        await channel.send(buildClaimCardPayload(order, settings));
+
         const prod = getProductById(sub.productId);
         const reviewPayload = buildReviewAndPayPayload(order, prod, settings, client);
         await channel.send({
@@ -164,7 +202,7 @@ module.exports = {
         return interaction.showModal(buildCustomerModal(type));
       }
 
-      /* --- 3) Submit Modal Thông tin khách hàng -> Tạo Ticket --- */
+      /* --- 3) Submit Modal Thông tin khách hàng -> Tạo Ticket + Thẻ Staff Nhận Đơn --- */
       if (interaction.isModalSubmit() && customId.startsWith('store:modal_start:')) {
         if (!claimInteraction(interaction.id)) return;
         const type = customId.slice('store:modal_start:'.length);
@@ -186,8 +224,10 @@ module.exports = {
         attachTicket({ guildId, channelId: channel.id, orderId: order.id, userId: interaction.user.id, type });
         markTicketOpened(interaction.user.id);
 
+        // Đăng thẻ Staff nhận đơn (Staff nhanh nhất bấm sẽ toàn quyền quản lý đơn này)
+        await channel.send(buildClaimCardPayload(order, settings));
+
         if (type === 'CONTACT') {
-          const staffPing = settings.staffRoleId ? `<@&${settings.staffRoleId}> ` : '';
           const embed = new EmbedBuilder()
             .setColor(0x5865f2)
             .setTitle(`💬 Ticket Tư Vấn • ${order.orderNo}`)
@@ -198,7 +238,7 @@ module.exports = {
             )
             .setTimestamp();
           await channel.send({
-            content: `${staffPing}<@${interaction.user.id}> đã mở Ticket tư vấn!`,
+            content: `<@${interaction.user.id}> đã mở Ticket tư vấn!`,
             embeds: [embed],
             components: [buildTicketControlsRow(order.id, false)]
           });
@@ -206,7 +246,7 @@ module.exports = {
           const products = listProducts(guildId, { type, activeOnly: true });
           if (!products.length) {
             await channel.send({
-              content: `⚠️ Hiện chưa có gói **${type}** nào đang mở bán. Nhân viên sẽ hỗ trợ <@${interaction.user.id}> ngay!`,
+              content: `⚠️ Hiện chưa có gói **${type}** nào đang mở bán. Nhân viên nhận đơn sẽ hỗ trợ <@${interaction.user.id}> ngay!`,
               components: [buildTicketControlsRow(order.id, false)]
             });
           } else {
@@ -220,6 +260,109 @@ module.exports = {
         return interaction.editReply({ content: `✅ Đã tạo Ticket riêng tư của bạn tại <#${channel.id}>!` });
       }
 
+      /* --- 3.5) Staff bấm Nhận đơn (nhanh nhất toàn quyền quản lý) --- */
+      if (interaction.isButton() && customId.startsWith('store:claim:')) {
+        if (!claimInteraction(interaction.id)) return;
+        if (!isStaff(interaction.member, settings)) {
+          return interaction.reply({ content: '❌ Chỉ Staff / Quản trị mới được nhận đơn hàng.', flags: MessageFlags.Ephemeral }).catch(() => {});
+        }
+        const orderId = Number(customId.slice('store:claim:'.length));
+        const staffName = interaction.member?.displayName || interaction.user.globalName || interaction.user.username;
+        const res = claimOrder(orderId, interaction.user.id, staffName);
+
+        if (!res.ok) {
+          if (res.reason === 'ALREADY_CLAIMED') {
+            return interaction.reply({
+              content: `⚠️ Đơn **\`${res.order?.orderNo || orderId}\`** đã được <@${res.claimedBy}> nhận trước mất rồi!`,
+              flags: MessageFlags.Ephemeral
+            }).catch(() => {});
+          }
+          return interaction.reply({ content: '❌ Không tìm thấy đơn hàng để nhận.', flags: MessageFlags.Ephemeral }).catch(() => {});
+        }
+
+        const claimedOrder = res.order;
+
+        // Cập nhật quyền kênh Ticket: trao toàn quyền chat/quản lý cho Staff nhận đơn, Staff khác chỉ xem
+        if (interaction.channel?.permissionOverwrites) {
+          if (settings.staffRoleId) {
+            await interaction.channel.permissionOverwrites.edit(settings.staffRoleId, {
+              ViewChannel: true,
+              SendMessages: false,
+              ReadMessageHistory: true
+            }).catch(() => {});
+          }
+          await interaction.channel.permissionOverwrites.edit(interaction.user.id, {
+            ViewChannel: true,
+            SendMessages: true,
+            ManageMessages: true,
+            AttachFiles: true,
+            ReadMessageHistory: true
+          }).catch(() => {});
+        }
+
+        const isClaimCard = Boolean(interaction.message?.embeds?.[0]?.title?.includes('Đơn Hàng Mới'));
+        if (isClaimCard) {
+          await interaction.update(buildClaimCardPayload(claimedOrder, settings)).catch(() => {});
+        } else {
+          // Bấm nút "Nhận đơn trước" từ thanh duyệt thanh toán hoặc nhắc nhở ẩn
+          await interaction.update({
+            content: `🛡️ <@${interaction.user.id}> đã nhận toàn quyền quản lý đơn **\`${claimedOrder.orderNo}\`** (**${formatVnd(claimedOrder.amountVnd)}**). Vui lòng kiểm tra và thao tác bên dưới:`,
+            components: [buildStaffControlsRow(claimedOrder.id, claimedOrder.claimedBy)]
+          }).catch(() => {});
+          if (interaction.channel?.send) {
+            await interaction.channel.send({
+              content: `🙋 <@${interaction.user.id}> đã tiếp nhận **toàn quyền quản lý** đơn hàng **\`${claimedOrder.orderNo}\`**!`
+            }).catch(() => {});
+          }
+        }
+
+        const logEmbed = new EmbedBuilder()
+          .setColor(0x3b82f6)
+          .setTitle(`🙋 Staff Nhận Đơn • ${claimedOrder.orderNo}`)
+          .setDescription(
+            `Nhân viên <@${interaction.user.id}> đã nhận toàn quyền quản lý đơn của <@${claimedOrder.userId}>.\n` +
+            `Kênh Ticket: <#${interaction.channelId}>`
+          )
+          .setTimestamp();
+        await sendGuildLog(client, settings.adminLogChannelId, logEmbed);
+        return;
+      }
+
+      /* --- 3.6) Nhường đơn (chỉ Staff đang nhận hoặc Administrator mới dùng được) --- */
+      if (interaction.isButton() && customId.startsWith('store:unclaim:')) {
+        if (!claimInteraction(interaction.id)) return;
+        const orderId = Number(customId.slice('store:unclaim:'.length));
+        const order = getOrderById(orderId);
+        if (!order) {
+          return interaction.reply({ content: '❌ Không tìm thấy đơn hàng.', flags: MessageFlags.Ephemeral }).catch(() => {});
+        }
+        const isOwnerAdmin = interaction.memberPermissions?.has(PermissionFlagsBits.Administrator);
+        if (order.claimedBy !== interaction.user.id && !isOwnerAdmin) {
+          return interaction.reply({
+            content: `🔒 Chỉ <@${order.claimedBy}> (người đang nhận đơn) hoặc Administrator mới có thể nhường đơn này.`,
+            flags: MessageFlags.Ephemeral
+          }).catch(() => {});
+        }
+        const prevClaimer = order.claimedBy;
+        const updated = unclaimOrder(order.id);
+
+        if (interaction.channel?.permissionOverwrites) {
+          if (settings.staffRoleId) {
+            await interaction.channel.permissionOverwrites.edit(settings.staffRoleId, {
+              ViewChannel: true,
+              SendMessages: true,
+              ReadMessageHistory: true
+            }).catch(() => {});
+          }
+          if (prevClaimer) {
+            await interaction.channel.permissionOverwrites.delete(prevClaimer).catch(() => {});
+          }
+        }
+
+        await interaction.update(buildClaimCardPayload(updated, settings)).catch(() => {});
+        return;
+      }
+
       /* --- 4) Chọn gói dịch vụ trong Ticket -> Hiện Modal chi tiết --- */
       if (interaction.isStringSelectMenu() && customId.startsWith('store:plan:')) {
         if (!claimInteraction(interaction.id)) return;
@@ -228,7 +371,7 @@ module.exports = {
         if (!order) {
           return interaction.reply({ content: '❌ Không tìm thấy đơn hàng.', flags: MessageFlags.Ephemeral }).catch(() => {});
         }
-        if (interaction.user.id !== order.userId && !isStaff(interaction.member, settings)) {
+        if (interaction.user.id !== order.userId && interaction.user.id !== order.claimedBy && !isStaff(interaction.member, settings)) {
           return interaction.reply({ content: '❌ Chỉ chủ Ticket mới có thể chọn gói.', flags: MessageFlags.Ephemeral }).catch(() => {});
         }
         const prodId = Number(interaction.values[0]);
@@ -306,7 +449,7 @@ module.exports = {
         });
       }
 
-      /* --- 7) Khách bấm Tôi đã chuyển khoản -> Ping Staff + Hiện nút duyệt --- */
+      /* --- 7) Khách bấm Tôi đã chuyển khoản -> Ping Staff nhận đơn (hoặc @Staff) + Hiện nút duyệt --- */
       if (interaction.isButton() && customId.startsWith('store:i_paid:')) {
         if (!claimInteraction(interaction.id)) return;
         const orderId = Number(customId.slice('store:i_paid:'.length));
@@ -317,24 +460,27 @@ module.exports = {
         if (order.status === 'PAID') {
           return interaction.reply({ content: '✅ Đơn hàng này đã được xác nhận thanh toán trước đó!', flags: MessageFlags.Ephemeral }).catch(() => {});
         }
-        const staffPing = settings.staffRoleId ? `<@&${settings.staffRoleId}> ` : '';
+        const pingTarget = order.claimedBy
+          ? `<@${order.claimedBy}> `
+          : (settings.staffRoleId ? `<@&${settings.staffRoleId}> ` : '');
+        const claimHint = order.claimedBy
+          ? `Chỉ <@${order.claimedBy}> (Staff phụ trách) có quyền xác nhận đơn này:`
+          : 'Staff vui lòng bấm **🙋 Nhận đơn trước** rồi kiểm tra & xác nhận bên dưới:';
         return interaction.reply({
-          content: `${staffPing}🔔 Khách hàng <@${order.userId}> báo **đã thanh toán** đơn **\`${order.orderNo}\`** (**${formatVnd(order.amountVnd)}**). Staff vui lòng kiểm tra và xác nhận bên dưới:`,
-          components: [buildStaffControlsRow(order.id)]
+          content: `${pingTarget}🔔 Khách hàng <@${order.userId}> báo **đã thanh toán** đơn **\`${order.orderNo}\`** (**${formatVnd(order.amountVnd)}**). ${claimHint}`,
+          components: [buildStaffControlsRow(order.id, order.claimedBy)]
         });
       }
 
-      /* --- 8) Staff duyệt / từ chối đơn --- */
+      /* --- 8) Staff duyệt / từ chối đơn (toàn quyền thuộc Staff đã nhận đơn) --- */
       if (interaction.isButton() && (customId.startsWith('store:staff_paid:') || customId.startsWith('store:staff_reject:'))) {
         if (!claimInteraction(interaction.id)) return;
-        if (!isStaff(interaction.member, settings)) {
-          return interaction.reply({ content: '❌ Chỉ Staff / Quản trị mới được thao tác nút này.', flags: MessageFlags.Ephemeral }).catch(() => {});
-        }
         const isApprove = customId.startsWith('store:staff_paid:');
         const orderId = Number(customId.slice(isApprove ? 'store:staff_paid:'.length : 'store:staff_reject:'.length));
         const order = getOrderById(orderId);
-        if (!order) {
-          return interaction.reply({ content: '❌ Không tìm thấy đơn hàng.', flags: MessageFlags.Ephemeral }).catch(() => {});
+        const access = checkOrderExclusiveAccess(interaction, order, settings);
+        if (!access.ok) {
+          return interaction.reply({ content: access.message, components: access.components || [], flags: MessageFlags.Ephemeral }).catch(() => {});
         }
 
         if (!isApprove) {
@@ -364,7 +510,25 @@ module.exports = {
         const prod = getProductById(paidOrder.productId);
         const ticket = getTicketByOrder(paidOrder.id);
 
-        // Tạo hoá đơn chính thức trong hệ thống /receipt để gắn nút Feedback
+        // Cộng tiền ảo đơn vị "vnđ" & tự động cấp Role Buyer tương ứng
+        const serviceName = prod?.name || 'Dịch vụ Store';
+        const vndRes = vndTiers.addVnd(guildId, paidOrder.userId, paidOrder.amountVnd, {
+          source: 'order',
+          orderId: paidOrder.orderNo,
+          serviceName,
+          staffId: paidOrder.claimedBy || interaction.user.id,
+          staffTag: paidOrder.claimedByTag || interaction.user.username,
+          refId: `order:${paidOrder.orderNo.toUpperCase()}`
+        });
+        const roleSync = await vndTiers.syncBuyerRoles(interaction.guild, paidOrder.userId, vndRes.wallet?.balanceVnd);
+        const tierLine = roleSync.tier
+          ? `${roleSync.tier.emoji} **${roleSync.tier.name}**${roleSync.addedRoles?.length ? ` (vừa nâng hạng 🎉)` : ''}`
+          : 'Chưa đạt mốc 50.000 vnđ';
+        const vndSummaryText = vndRes.ok
+          ? `Đã cộng **+${vndTiers.formatVndCurrency(paidOrder.amountVnd)}** (Tổng tích luỹ: **${vndTiers.formatVndCurrency(vndRes.wallet.balanceVnd)}** · Hạng: ${tierLine})`
+          : null;
+
+        // Tạo hoá đơn chính thức trong hệ thống store_receipts để gắn nút Feedback
         const buyerUser = await client.users.fetch(paidOrder.userId).catch(() => null);
         const receiptCfg = getStoreSettings(guildId);
         const receiptChannelId = receiptCfg.receiptChannelId || settings.salesLogChannelId || '1579138487339323462';
@@ -377,8 +541,10 @@ module.exports = {
             customerTag: buyerUser?.tag || paidOrder.customerName || paidOrder.userId,
             sellerId: interaction.user.id,
             sellerTag: interaction.user.tag,
+            claimedBy: paidOrder.claimedBy || interaction.user.id,
+            claimedByTag: paidOrder.claimedByTag || interaction.user.username,
             channelId: receiptChannelId,
-            items: [{ name: prod?.name || 'Dịch vụ Store', qty: 1, price: paidOrder.amountVnd }],
+            items: [{ name: serviceName, qty: 1, price: paidOrder.amountVnd }],
             paymentStatus: 'PAID',
             orderStatus: 'COMPLETED',
             customOrderId: paidOrder.orderNo,
@@ -414,11 +580,14 @@ module.exports = {
         }
 
         await interaction.update({
-          content: `✅ Đã xác nhận **ĐÃ THANH TOÁN** đơn **\`${paidOrder.orderNo}\`** bởi <@${interaction.user.id}>!`,
+          content: [
+            `✅ Đã xác nhận **ĐÃ THANH TOÁN** đơn **\`${paidOrder.orderNo}\`** bởi <@${interaction.user.id}>!`,
+            vndSummaryText ? `💎 ${vndSummaryText}` : null
+          ].filter(Boolean).join('\n'),
           components: ticketRows
         });
 
-        // Cấp role khách hàng nếu có cấu hình
+        // Cấp role khách hàng cơ bản nếu có cấu hình
         if (settings.customerRoleId) {
           const buyerMember = await interaction.guild.members.fetch(paidOrder.userId).catch(() => null);
           if (buyerMember) {
@@ -426,9 +595,9 @@ module.exports = {
           }
         }
 
-        // Gửi hóa đơn DM cho khách kèm nút mở form Feedback trực tiếp
+        // Gửi hóa đơn DM cho khách kèm nút mở form Feedback trực tiếp & thông tin VNĐ
         if (buyerUser) {
-          const dmPayload = buildReceiptDmEmbed(paidOrder, prod, sub, settings, client, createdReceiptId);
+          const dmPayload = buildReceiptDmEmbed(paidOrder, prod, sub, settings, client, createdReceiptId, vndSummaryText);
           await buyerUser.send(dmPayload).catch(() => {});
         }
 
@@ -441,22 +610,27 @@ module.exports = {
         const adminEmbed = new EmbedBuilder()
           .setColor(0x10b981)
           .setTitle(`✅ Duyệt Đơn Thành Công • ${paidOrder.orderNo}`)
-          .setDescription(`Nhân viên <@${interaction.user.id}> đã duyệt đơn của <@${paidOrder.userId}> (**${formatVnd(paidOrder.amountVnd)}**).`)
+          .setDescription(
+            `Nhân viên <@${interaction.user.id}> đã duyệt đơn của <@${paidOrder.userId}> (**${formatVnd(paidOrder.amountVnd)}**).\n` +
+            (vndSummaryText ? `💎 ${vndSummaryText}` : '')
+          )
           .setTimestamp();
         await sendGuildLog(client, settings.adminLogChannelId, adminEmbed);
         return;
       }
 
-      /* --- 9) Đóng / Mở lại Ticket --- */
+      /* --- 9) Đóng / Mở lại Ticket (chỉ Staff đã nhận đơn) --- */
       if (interaction.isButton() && (customId.startsWith('store:ticket_close:') || customId.startsWith('store:ticket_reopen:'))) {
         if (!claimInteraction(interaction.id)) return;
-        if (!isStaff(interaction.member, settings)) {
-          return interaction.reply({ content: '❌ Chỉ Staff / Quản trị mới được đóng hoặc mở lại Ticket.', flags: MessageFlags.Ephemeral }).catch(() => {});
-        }
         const isClose = customId.startsWith('store:ticket_close:');
         const orderId = Number(customId.slice(isClose ? 'store:ticket_close:'.length : 'store:ticket_reopen:'.length));
+        const order = getOrderById(orderId);
+        const access = checkOrderExclusiveAccess(interaction, order, settings);
+        if (!access.ok) {
+          return interaction.reply({ content: access.message, components: access.components || [], flags: MessageFlags.Ephemeral }).catch(() => {});
+        }
         const ticket = getTicketByChannel(interaction.channelId) || getTicketByOrder(orderId);
-        const buyerId = ticket?.userId;
+        const buyerId = ticket?.userId || order.userId;
 
         if (buyerId) {
           await interaction.channel.permissionOverwrites.edit(buyerId, {
@@ -484,11 +658,14 @@ module.exports = {
         return;
       }
 
-      /* --- 10) Xoá hẳn kênh Ticket --- */
+      /* --- 10) Xoá hẳn kênh Ticket (chỉ Staff đã nhận đơn) --- */
       if (interaction.isButton() && customId.startsWith('store:ticket_delete:')) {
         if (!claimInteraction(interaction.id)) return;
-        if (!isStaff(interaction.member, settings)) {
-          return interaction.reply({ content: '❌ Chỉ Staff / Quản trị mới được xoá Ticket.', flags: MessageFlags.Ephemeral }).catch(() => {});
+        const orderId = Number(customId.slice('store:ticket_delete:'.length));
+        const order = getOrderById(orderId);
+        const access = checkOrderExclusiveAccess(interaction, order, settings);
+        if (!access.ok) {
+          return interaction.reply({ content: access.message, components: access.components || [], flags: MessageFlags.Ephemeral }).catch(() => {});
         }
         const ticket = getTicketByChannel(interaction.channelId);
         const channelName = interaction.channel?.name || interaction.channelId;

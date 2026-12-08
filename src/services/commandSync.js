@@ -20,8 +20,8 @@ const sha256 = (text) => crypto.createHash('sha256').update(text).digest('hex');
 
 let syncedInProcess = false;
 
-async function syncCommands(client) {
-  if (!env.AUTO_DEPLOY_COMMANDS) {
+async function syncCommands(client, { force = false } = {}) {
+  if (!force && !env.AUTO_DEPLOY_COMMANDS) {
     syncedInProcess = true;
     return { status: 'disabled' };
   }
@@ -31,7 +31,7 @@ async function syncCommands(client) {
   const hash = sha256(JSON.stringify({ scope: guildId || 'global', body }));
 
   const { local } = require('../database/meta'); // bảng backup_state: không bị backup/khôi phục nhầm sang máy khác
-  if (local.get(HASH_KEY) === hash) {
+  if (!force && local.get(HASH_KEY) === hash) {
     syncedInProcess = true;
     return { status: 'unchanged', count: body.length };
   }

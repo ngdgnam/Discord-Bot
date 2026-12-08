@@ -1,0 +1,144 @@
+# 1. Bật tính năng Server Side Includes (SSI) để chạy file .shtml
+AddType text/html .shtml
+AddOutputFilter INCLUDES .shtml
+Options +Includes
+
+RewriteEngine On
+
+# --- CHẶN FILE / THƯ MỤC NHẠY CẢM -> hiện trang 404 (đặt đầu tiên để chạy trước mọi rule khác) ---
+# File ẩn (.env, .git, .gitignore...) - trừ .well-known (Let's Encrypt/SSL cần truy cập)
+RewriteRule (^|/)\.(?!well-known(/|$)) - [R=404,L]
+# Mã nguồn server, dữ liệu bot & cấu hình nội bộ
+RewriteRule ^(src|data|scripts|test|node_modules|\.git)(/|$) - [R=404,L]
+RewriteRule ^(server|config|google-sheets|geo|ip-access)\.js$ - [R=404,L]
+# File JSON hệ thống (package, cấu hình, khóa...)
+RewriteRule ^(package|package-lock|courses|iu-diemdanh-[^/]*)\.json$ - [R=404,L]
+# Thư viện, log, cơ sở dữ liệu SQLite, bản sao lưu
+RewriteRule \.(env|log|db|sqlite|sqlite-wal|sqlite-shm|bak|sql|sh|ya?ml|lock|cjs)$ - [NC,R=404,L]
+
+# 2. Trang lỗi: vào sai link / file không tồn tại -> chạy 404.shtml (nếu tĩnh)
+# 403 (file bị cấm, hotlink...) cũng hiện trang 404 để không lộ file có tồn tại hay không
+ErrorDocument 404 /404.shtml
+ErrorDocument 403 /404.shtml
+# Lưu ý: link sai do ứng dụng Node xử lý đã có phản hồi riêng trong statusServer.js,
+# KHÔNG bật PassengerErrorOverride/ProxyErrorOverride vì sẽ che mất phản hồi JSON (400/401/403) của các API.
+
+# Vô hiệu hóa liệt kê thư mục
+Options -Indexes
+
+# --- REWRITE RULES ---
+
+# Không can thiệp các endpoint API & Health của Node.js
+RewriteCond %{REQUEST_URI} ^/(api|health)(/|$) [NC]
+RewriteRule ^ - [L]
+
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteCond %{REQUEST_FILENAME}\.html -f
+RewriteRule ^([^/]+)/?$ $1.html [L]
+
+# Quy tắc cho QR Code (nếu có)
+RewriteRule ^qr-code$ qr-code.php [L]
+
+# --- SECURITY & PERMISSIONS ---
+
+# Bảo vệ file .htaccess (không cho tải về)
+<Files ".htaccess">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order Allow,Deny
+        Deny from all
+    </IfModule>
+</Files>
+
+# Cho phép các tài nguyên giao diện chính của GZW Dashboard
+<FilesMatch "^(index|app|panel|styles|title-effect|contact|donate|donateqr|myapp|404)\.(js|css)$">
+    <IfModule mod_authz_core.c>
+        Require all granted
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order Allow,Deny
+        Allow from all
+    </IfModule>
+</FilesMatch>
+
+# Cho phép truy cập file HTML
+<FilesMatch "\.(html|shtml)$">
+    <IfModule mod_authz_core.c>
+        Require all granted
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order Allow,Deny
+        Allow from all
+    </IfModule>
+</FilesMatch>
+
+# --- PERFORMANCE ---
+
+# Nén Gzip
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE text/html text/plain text/xml text/css text/javascript application/javascript application/json application/xml image/svg+xml
+    BrowserMatch ^Mozilla/4 gzip-only-text/html
+    BrowserMatch ^Mozilla/4\.0[678] no-gzip
+    BrowserMatch \bMSIE !no-gzip !gzip-only-text/html
+</IfModule>
+
+# Cache
+<IfModule mod_expires.c>
+    ExpiresActive On
+
+    # 1. Mặc định cho các file tĩnh khác: 2 ngày
+    ExpiresDefault "access plus 2 days"
+
+    # 2. HTML: Cache 1 giờ để luôn nhận bản cập nhật dashboard mới nhất
+    ExpiresByType text/html "access plus 1 hour"
+
+    # 3. Code (CSS & JS): Cache 1 tháng
+    ExpiresByType text/css "access plus 1 month"
+    ExpiresByType text/javascript "access plus 1 month"
+    ExpiresByType application/javascript "access plus 1 month"
+    ExpiresByType application/x-javascript "access plus 1 month"
+
+    # 4. Media (Ảnh, Video, Icon): Cache 1 năm
+    ExpiresByType image/jpg "access plus 1 year"
+    ExpiresByType image/jpeg "access plus 1 year"
+    ExpiresByType image/gif "access plus 1 year"
+    ExpiresByType image/png "access plus 1 year"
+    ExpiresByType image/webp "access plus 1 year"
+    ExpiresByType image/svg+xml "access plus 1 year"
+    ExpiresByType image/x-icon "access plus 1 year"
+    ExpiresByType video/mp4 "access plus 1 year"
+
+    # 5. Tài liệu (PDF): 1 tháng
+    ExpiresByType application/pdf "access plus 1 month"
+</IfModule>
+
+# Cache-Control & Security Headers
+<IfModule mod_headers.c>
+    <FilesMatch "\.(ico|pdf|flv|jpg|jpeg|png|gif|webp|svg|js|css|swf)$">
+        Header set Cache-Control "max-age=2592000, public"
+    </FilesMatch>
+    <FilesMatch "\.(html|htm)$">
+        Header set Cache-Control "max-age=3600, public"
+    </FilesMatch>
+    Header unset ETag
+    FileETag None
+</IfModule>
+
+RewriteBase /
+
+# Buộc HTTPS cho www
+RewriteCond %{HTTPS} off
+RewriteCond %{HTTP_HOST} ^www\.(.*)$ [NC]
+RewriteRule ^(.*)$ https://%1/$1 [R=301,L]
+
+# Buộc HTTPS cho non-www & subdomain (gzw.hqmt.io.vn)
+RewriteCond %{HTTPS} off
+RewriteCond %{HTTP_HOST} ^(?!www\.)(.*)$ [NC]
+RewriteRule ^(.*)$ https://%1/$1 [R=301,L]
+
+# 4. Chặn Hotlink (cho phép domain chính & mọi subdomain hqmt.io.vn)
+RewriteCond %{HTTP_REFERER} !^$
+RewriteCond %{HTTP_REFERER} !^https?://([a-z0-9-]+\.)?hqmt\.io\.vn [NC]
+RewriteRule \.(jpg|jpeg|png|gif|webp)$ - [NC,F,L]

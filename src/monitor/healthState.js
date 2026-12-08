@@ -11,6 +11,7 @@ const state = {
   lastGatewayEventAt: 0,
   lastDisconnectAt: null,
   lastDisconnectReason: null,
+  sessionResetAt: null,
   recoveries: 0,
   recoveryAttempts: 0,  
   lastRecoveryAt: null,

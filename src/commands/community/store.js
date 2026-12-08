@@ -41,6 +41,7 @@ const {
   buildOrderManagePayload,
   syncReceiptMessage
 } = require('../../services/receipts');
+const vndTiers = require('../../services/vndTiers');
 
 const DEFAULT_STORE_CHANNEL_ID = '1579138487339323462';
 
@@ -56,6 +57,13 @@ const STATUS_CHOICES = [
   { name: 'DELIVERED (Đã giao)', value: 'DELIVERED' },
   { name: 'PROCESSING (Đang xử lý)', value: 'PROCESSING' },
   { name: 'CANCELLED (Đã huỷ)', value: 'CANCELLED' }
+];
+
+const VND_ACTION_CHOICES = [
+  { name: 'Cộng tiền vnđ (tích luỹ dịch vụ)', value: 'add' },
+  { name: 'Trừ tiền vnđ', value: 'sub' },
+  { name: 'Đặt số dư vnđ cố định', value: 'set' },
+  { name: 'Đồng bộ lại Role Buyer', value: 'sync' }
 ];
 
 function parseDateKey(input) {
@@ -83,7 +91,7 @@ module.exports = {
   cooldown: 3,
   data: new SlashCommandBuilder()
     .setName('store')
-    .setDescription('Hệ thống Store tổng hợp: gian hàng, tạo/quản lý đơn, hóa đơn DM & feedback')
+    .setDescription('Hệ thống Store tổng hợp: gian hàng, số dư vnđ, hạng Buyer, đơn hàng & feedback')
     .setDMPermission(false)
     .addSubcommand((sub) => sub
       .setName('open')
@@ -92,8 +100,23 @@ module.exports = {
       .setName('subscriptions')
       .setDescription('Xem các gói dịch vụ đang hoạt động của bạn'))
     .addSubcommand((sub) => sub
+      .setName('my-stats')
+      .setDescription('Xem số dư vnđ, hạng Buyer, dịch vụ đã dùng & Staff phụ trách')
+      .addUserOption((o) => o.setName('khach-hang').setDescription('Xem thống kê của thành viên khác (tuỳ chọn)')))
+    .addSubcommand((sub) => sub
+      .setName('tiers')
+      .setDescription('Xem bảng mốc Role Buyer theo số dư vnđ & Top VIP Buyer'))
+    .addSubcommand((sub) => sub
+      .setName('feedback')
+      .setDescription('Nhập mã đơn hàng để xác nhận và mở form gửi Feedback')
+      .addStringOption((o) => o
+        .setName('ma-don')
+        .setDescription('Mã đơn hàng (vd: GZW-399D94 hoặc NV-20261206-0001)')
+        .setRequired(true)
+        .setAutocomplete(true)))
+    .addSubcommand((sub) => sub
       .setName('create')
-      .setDescription('[Quản trị] Tạo đơn hàng & gửi hóa đơn qua DM + kênh kèm link feedback')
+      .setDescription('[Quản trị] Tạo đơn hàng, xuất hóa đơn, cộng vnđ & cấp Role Buyer')
       .addUserOption((o) => o.setName('khach-hang').setDescription('Khách hàng nhận hóa đơn (@user)').setRequired(true))
       .addStringOption((o) => o.setName('san-pham').setDescription('Tên sản phẩm (vd: Premium)').setRequired(true).setMaxLength(60))
       .addStringOption((o) => o.setName('gia').setDescription('Đơn giá (vd: 150.000, 150000, 150k)').setRequired(true))
@@ -104,7 +127,7 @@ module.exports = {
       .addStringOption((o) => o.setName('status').setDescription('Trạng thái đơn hàng (mặc định COMPLETED)').addChoices(...STATUS_CHOICES))
       .addStringOption((o) => o.setName('cua-hang').setDescription('Tên cửa hàng (mặc định GZW STORE)').setMaxLength(28))
       .addStringOption((o) => o.setName('ghi-chu').setDescription('Ghi chú thêm trên hóa đơn').setMaxLength(300))
-      .addChannelOption((o) => o.setName('kenh').setDescription('Kênh xuất hóa đơn (bỏ trống = kênh mặc định <#1579138487339323462>)')
+      .addChannelOption((o) => o.setName('kenh').setDescription('Kênh xuất hóa đơn (bỏ trống = kênh mặc định)')
         .addChannelTypes(ChannelType.GuildText, ChannelType.PublicThread, ChannelType.PrivateThread)))
     .addSubcommand((sub) => sub
       .setName('manage')
@@ -129,7 +152,7 @@ module.exports = {
       .addStringOption((o) => o.setName('ghi-chu').setDescription('Cập nhật ghi chú (nhập "-" để xoá)').setMaxLength(300)))
     .addSubcommand((sub) => sub
       .setName('orders')
-      .setDescription('[Quản trị] Xem danh sách đơn đặt từ Ticket gần đây'))
+      .setDescription('[Quản trị] Xem danh sách đơn đặt từ Ticket gần đây & Staff phụ trách'))
     .addSubcommand((sub) => sub
       .setName('stats')
       .setDescription('[Quản trị] Xem hoặc đăng thống kê doanh thu')
@@ -143,6 +166,25 @@ module.exports = {
           { name: 'Đăng thống kê 7 ngày qua', value: 'weekly' },
           { name: 'Đăng thống kê 30 ngày qua', value: 'monthly' }
         )))
+    .addSubcommand((sub) => sub
+      .setName('vnd')
+      .setDescription('[Quản trị] Cộng/trừ/đặt số dư vnđ dịch vụ & tự động cấp Role Buyer')
+      .addStringOption((o) => o.setName('hanh-dong').setDescription('Thao tác trên ví vnđ').setRequired(true).addChoices(...VND_ACTION_CHOICES))
+      .addUserOption((o) => o.setName('khach-hang').setDescription('Khách hàng (@user)').setRequired(true))
+      .addStringOption((o) => o.setName('so-tien').setDescription('Số tiền vnđ (vd: 50k, 100.000, 500000; bỏ trống nếu chọn sync)'))
+      .addStringOption((o) => o.setName('dich-vu').setDescription('Tên dịch vụ khách sử dụng (vd: Thuê Bot, Mua VPS)').setMaxLength(100))
+      .addStringOption((o) => o.setName('ghi-chu').setDescription('Ghi chú bổ sung (tuỳ chọn)').setMaxLength(200)))
+    .addSubcommand((sub) => sub
+      .setName('setup-tiers')
+      .setDescription('[Quản trị] Liên kết hoặc tạo tự động 6 Role Buyer theo thứ tự mốc vnđ')
+      .addRoleOption((o) => o.setName('starlight').setDescription('1. Starlight Buyer (50.000đ)'))
+      .addRoleOption((o) => o.setName('nova').setDescription('2. Nova Buyer (100.000đ)'))
+      .addRoleOption((o) => o.setName('nebula').setDescription('3. Nebula Buyer (500.000đ)'))
+      .addRoleOption((o) => o.setName('supernova').setDescription('4. Supernova Buyer (1.000.000đ)'))
+      .addRoleOption((o) => o.setName('galactic').setDescription('5. Galactic Buyer (1.500.000đ)'))
+      .addRoleOption((o) => o.setName('cosmic').setDescription('6. Cosmic Buyer (2.000.000đ)'))
+      .addBooleanOption((o) => o.setName('giu-role-cu').setDescription('true = giữ mọi role thấp hơn, false = chỉ giữ role hạng cao nhất'))
+      .addBooleanOption((o) => o.setName('tao-role-tu-dong').setDescription('true = tự động tạo các Role Buyer còn thiếu trong server')))
     .addSubcommand((sub) => sub
       .setName('add-product')
       .setDescription('[Quản trị] Thêm sản phẩm mới vào Store')
@@ -171,8 +213,8 @@ module.exports = {
       .addChannelOption((o) => o.setName('category-ticket').setDescription('Danh mục (Category) chứa kênh Ticket').addChannelTypes(ChannelType.GuildCategory))
       .addRoleOption((o) => o.setName('role-staff').setDescription('Role nhân viên duyệt đơn & hỗ trợ'))
       .addRoleOption((o) => o.setName('role-khach').setDescription('Role tự động cấp cho khách sau khi thanh toán'))
-      .addChannelOption((o) => o.setName('kenh-hoa-don').setDescription('Kênh xuất hóa đơn & nhận feedback (mặc định <#1579138487339323462>)').addChannelTypes(ChannelType.GuildText, ChannelType.PublicThread, ChannelType.PrivateThread))
-      .addChannelOption((o) => o.setName('kenh-feedback').setDescription('Kênh nhận thẻ Feedback (mặc định <#1579138487339323462>)').addChannelTypes(ChannelType.GuildText, ChannelType.PublicThread, ChannelType.PrivateThread))
+      .addChannelOption((o) => o.setName('kenh-hoa-don').setDescription('Kênh xuất hóa đơn & nhận feedback').addChannelTypes(ChannelType.GuildText, ChannelType.PublicThread, ChannelType.PrivateThread))
+      .addChannelOption((o) => o.setName('kenh-feedback').setDescription('Kênh nhận thẻ Feedback').addChannelTypes(ChannelType.GuildText, ChannelType.PublicThread, ChannelType.PrivateThread))
       .addChannelOption((o) => o.setName('kenh-admin-log').setDescription('Kênh log thao tác nhân viên (duyệt/huỷ/đóng ticket)').addChannelTypes(ChannelType.GuildText))
       .addChannelOption((o) => o.setName('kenh-stats').setDescription('Kênh đăng báo cáo doanh thu').addChannelTypes(ChannelType.GuildText))
       .addIntegerOption((o) => o.setName('chu-ky-ngay').setDescription('Số ngày chu kỳ gói gia hạn (mặc định 30)').setMinValue(1).setMaxValue(365))
@@ -227,10 +269,207 @@ module.exports = {
       return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
     }
 
+    if (sub === 'my-stats') {
+      const targetUser = interaction.options.getUser('khach-hang') || interaction.user;
+      const embed = vndTiers.buildCustomerStatsEmbed(interaction.guild, targetUser, guildId);
+      return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
+    }
+
+    if (sub === 'tiers') {
+      const embed = vndTiers.buildBuyerTiersEmbed(interaction.guild, guildId);
+      return interaction.reply({ embeds: [embed] });
+    }
+
+    if (sub === 'feedback') {
+      const rawOrderId = interaction.options.getString('ma-don', true).trim();
+      const receipt = getReceiptByOrderId(guildId, rawOrderId);
+
+      if (!receipt) {
+        return interaction.reply({
+          content: `❌ Không tìm thấy đơn hàng có mã \`${rawOrderId.toUpperCase()}\` trong hệ thống. Vui lòng kiểm tra lại mã đơn trong hoá đơn DM của bạn!`,
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      let items = [];
+      try { items = JSON.parse(receipt.itemsJson || '[]'); } catch { items = []; }
+      const itemLines = items.length
+        ? items.map((it) => `▸ **${it.name}** × ${it.qty} (\`${formatVnd(it.price * it.qty)}\`)`).join('\n')
+        : '–';
+
+      const rated = Boolean(receipt.feedbackAt);
+      const cancelled = receipt.orderStatus === 'CANCELLED';
+
+      const embed = new EmbedBuilder()
+        .setColor(rated ? 0x10b981 : cancelled ? 0xef4444 : 0x7c3aed)
+        .setTitle(`🧾 Kiểm Tra Đơn Hàng • ${receipt.orderId}`)
+        .setDescription(
+          rated
+            ? `✅ Đơn hàng này đã được đánh giá **${receipt.feedbackRating}/5★**.\n> ${receipt.feedbackComment || ''}`
+            : cancelled
+              ? '⛔ Đơn hàng này đã bị huỷ nên không thể gửi feedback.'
+              : 'Vui lòng kiểm tra thông tin đơn hàng bên dưới, sau đó bấm **Xác nhận & Mở Form Feedback**.'
+        )
+        .addFields(
+          { name: '🏪 Cửa hàng', value: `\`${receipt.storeName}\``, inline: true },
+          { name: '👤 Khách hàng', value: `<@${receipt.customerId}>`, inline: true },
+          { name: '💰 Tổng thanh toán', value: `**\`${formatVnd(receipt.total)}\`**`, inline: true },
+          { name: '📦 Sản phẩm', value: itemLines, inline: false },
+          { name: '📅 Ngày tạo', value: `<t:${Math.floor(receipt.createdAt / 1000)}:F>`, inline: true }
+        )
+        .setFooter({ text: `ID lưu trữ #${receipt.id} • Hoạt động ổn định sau khi bot khởi động lại` });
+
+      const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`feedback:confirm:${receipt.id}`)
+          .setLabel(rated ? `Đã đánh giá (${receipt.feedbackRating}/5★)` : cancelled ? 'Đơn đã huỷ' : 'Xác nhận đúng đơn & Gửi Feedback')
+          .setEmoji(rated ? '✅' : cancelled ? '⛔' : '⭐')
+          .setStyle(rated ? ButtonStyle.Success : cancelled ? ButtonStyle.Secondary : ButtonStyle.Primary)
+          .setDisabled(rated || cancelled)
+      );
+
+      return interaction.reply({
+        embeds: [embed],
+        components: [row]
+      });
+    }
+
     if (!hasStaffAccess(interaction.member, settings)) {
       return interaction.reply({
         content: '❌ Bạn cần quyền **Quản lý Server / Tin nhắn** hoặc role Staff đã cấu hình để dùng lệnh quản trị Store.',
         flags: MessageFlags.Ephemeral
+      });
+    }
+
+    if (sub === 'vnd') {
+      const action = interaction.options.getString('hanh-dong', true);
+      const targetUser = interaction.options.getUser('khach-hang', true);
+      const amountRaw = interaction.options.getString('so-tien');
+      const serviceName = interaction.options.getString('dich-vu')?.trim() || null;
+      const note = interaction.options.getString('ghi-chu')?.trim() || null;
+
+      if (action === 'sync') {
+        const wallet = vndTiers.getVndWallet(guildId, targetUser.id);
+        const sync = await vndTiers.syncBuyerRoles(interaction.guild, targetUser.id, wallet.balanceVnd);
+        return interaction.reply({
+          content: [
+            `✅ Đã đồng bộ Role Buyer cho <@${targetUser.id}>!`,
+            `💵 Số dư tích luỹ: **${vndTiers.formatVndCurrency(wallet.balanceVnd)}**`,
+            `👑 Hạng hiện tại: ${sync.tier ? `${sync.tier.emoji} **${sync.tier.name}**` : '`Chưa đạt mốc 50.000 vnđ`'}`,
+            sync.addedRoles.length ? `➕ Đã cấp role: ${sync.addedRoles.map((r) => `<@&${r.id}>`).join(', ')}` : null,
+            sync.removedRoles.length ? `➖ Đã gỡ role cũ: ${sync.removedRoles.map((r) => `<@&${r.id}>`).join(', ')}` : null,
+            sync.missingRoleName ? `⚠️ Chưa tìm thấy role **${sync.missingRoleName}** trong server — hãy dùng \`/store setup-tiers\` để liên kết hoặc tạo tự động.` : null
+          ].filter(Boolean).join('\n'),
+          flags: MessageFlags.Ephemeral,
+          allowedMentions: { parse: [] }
+        });
+      }
+
+      const amountVnd = parseVndAmount(amountRaw);
+      if (amountVnd === null || (action !== 'set' && amountVnd <= 0)) {
+        return interaction.reply({
+          content: '❌ Số tiền không hợp lệ. Ví dụ hợp lệ: `50k`, `100.000`, `500000`.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      let res;
+      if (action === 'add') {
+        res = vndTiers.addVnd(guildId, targetUser.id, amountVnd, {
+          source: 'manual_add',
+          serviceName: serviceName || 'Sử dụng dịch vụ Server',
+          staffId: interaction.user.id,
+          staffTag: interaction.user.username,
+          note
+        });
+      } else if (action === 'sub') {
+        res = vndTiers.deductVnd(guildId, targetUser.id, amountVnd, {
+          source: 'manual_sub',
+          serviceName: serviceName || 'Điều chỉnh trừ vnđ',
+          staffId: interaction.user.id,
+          staffTag: interaction.user.username,
+          note
+        });
+      } else {
+        res = vndTiers.setVndBalance(guildId, targetUser.id, amountVnd, {
+          serviceName: serviceName || 'Đặt lại số dư vnđ',
+          staffId: interaction.user.id,
+          staffTag: interaction.user.username,
+          note
+        });
+      }
+
+      const sync = await vndTiers.syncBuyerRoles(interaction.guild, targetUser.id, res.wallet.balanceVnd);
+      const verb = action === 'add' ? `Đã cộng **+${vndTiers.formatVndCurrency(amountVnd)}**`
+        : action === 'sub' ? `Đã trừ **-${vndTiers.formatVndCurrency(amountVnd)}**`
+          : `Đã đặt số dư thành **${vndTiers.formatVndCurrency(amountVnd)}**`;
+
+      return interaction.reply({
+        content: [
+          `✅ ${verb} cho <@${targetUser.id}>!`,
+          `💵 Số dư mới: **${vndTiers.formatVndCurrency(res.wallet.balanceVnd)}**`,
+          serviceName ? `🛍️ Dịch vụ ghi nhận: **${serviceName}**` : null,
+          `👑 Hạng Buyer: ${sync.tier ? `${sync.tier.emoji} **${sync.tier.name}**` : '`Chưa đạt mốc 50.000 vnđ`'}`,
+          sync.addedRoles.length ? `🎉 Tự động cấp role: ${sync.addedRoles.map((r) => `<@&${r.id}>`).join(', ')}` : null,
+          sync.removedRoles.length ? `🔄 Đã cập nhật gỡ role cũ: ${sync.removedRoles.map((r) => `<@&${r.id}>`).join(', ')}` : null,
+          sync.missingRoleName ? `⚠️ Server chưa có role **${sync.missingRoleName}** — dùng \`/store setup-tiers tao-role-tu-dong:true\` để tạo nhanh!` : null
+        ].filter(Boolean).join('\n'),
+        flags: MessageFlags.Ephemeral,
+        allowedMentions: { parse: [] }
+      });
+    }
+
+    if (sub === 'setup-tiers') {
+      if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageRoles) && !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
+        return interaction.reply({ content: '❌ Bạn cần quyền **Quản lý Role / Quản lý Server** để cấu hình Role Buyer.', flags: MessageFlags.Ephemeral });
+      }
+      const stackOpt = interaction.options.getBoolean('giu-role-cu');
+      const autoCreate = interaction.options.getBoolean('tao-role-tu-dong') || false;
+
+      if (stackOpt !== null) {
+        saveCommerceSettings(guildId, { stackBuyerRoles: stackOpt ? 1 : 0 });
+      }
+
+      const linked = [];
+      for (const tier of vndTiers.BUYER_TIERS) {
+        const pickedRole = interaction.options.getRole(tier.id);
+        if (pickedRole) {
+          vndTiers.setTierRole(guildId, tier.id, pickedRole.id);
+          linked.push(`• **${tier.rank}. ${tier.name}** (${vndTiers.formatVndShort(tier.minVnd)}) → <@&${pickedRole.id}>`);
+        } else if (autoCreate) {
+          const existing = vndTiers.resolveTierRoleInGuild(interaction.guild, tier, vndTiers.getTierRolesConfig(guildId)[tier.id]);
+          if (existing) {
+            vndTiers.setTierRole(guildId, tier.id, existing.id);
+            linked.push(`• **${tier.rank}. ${tier.name}** → Đã khớp sẵn <@&${existing.id}>`);
+          } else {
+            const created = await interaction.guild.roles.create({
+              name: tier.name,
+              color: tier.color,
+              reason: 'Tự động tạo Role Buyer theo mốc chi tiêu vnđ'
+            }).catch(() => null);
+            if (created) {
+              vndTiers.setTierRole(guildId, tier.id, created.id);
+              linked.push(`• **${tier.rank}. ${tier.name}** → ✨ Đã tạo mới <@&${created.id}>`);
+            } else {
+              linked.push(`• **${tier.rank}. ${tier.name}** → ❌ Không thể tạo (kiểm tra quyền Manage Roles của bot)`);
+            }
+          }
+        }
+      }
+
+      const updatedCfg = getCommerceSettings(guildId);
+      const embed = vndTiers.buildBuyerTiersEmbed(interaction.guild, guildId);
+      embed.addFields({
+        name: '⚙️ Chế độ Role Buyer',
+        value: updatedCfg.stackBuyerRoles ? 'Giữ tất cả role các mốc đã đạt (Stack)' : 'Chỉ giữ role hạng cao nhất hiện tại (Nâng cấp thay thế)',
+        inline: false
+      });
+
+      return interaction.reply({
+        content: linked.length ? `✅ Đã cập nhật cấu hình Role Buyer:\n${linked.join('\n')}` : '✅ Đã lưu cấu hình Role Buyer hiện tại:',
+        embeds: [embed],
+        flags: MessageFlags.Ephemeral,
+        allowedMentions: { parse: [] }
       });
     }
 
@@ -294,6 +533,8 @@ module.exports = {
           customerTag,
           sellerId: interaction.user.id,
           sellerTag: interaction.user.username,
+          claimedBy: interaction.user.id,
+          claimedByTag: interaction.user.username,
           channelId: targetChannel.id,
           items: [{ name: productName, qty, price: unitPrice }],
           voucher,
@@ -312,6 +553,24 @@ module.exports = {
         });
       }
 
+      // Tự động cộng tiền ảo vnđ & cập nhật Role Buyer nếu đơn đã PAID và chưa CANCELLED
+      let vndNote = null;
+      if (receipt.paymentStatus === 'PAID' && receipt.orderStatus !== 'CANCELLED' && receipt.total > 0) {
+        const vndRes = vndTiers.addVnd(guildId, customer.id, receipt.total, {
+          source: 'receipt',
+          orderId: receipt.orderId,
+          serviceName: qty > 1 ? `${productName} ×${qty}` : productName,
+          staffId: interaction.user.id,
+          staffTag: interaction.user.username,
+          refId: `order:${String(receipt.orderId).toUpperCase()}`
+        });
+        if (vndRes.ok) {
+          const sync = await vndTiers.syncBuyerRoles(interaction.guild, customer.id, vndRes.wallet.balanceVnd);
+          const tierStr = sync.tier ? `${sync.tier.emoji} **${sync.tier.name}**` : 'Chưa đạt mốc 50.000 vnđ';
+          vndNote = `💎 **Số dư vnđ:** +${vndTiers.formatVndCurrency(receipt.total)} → Tổng **${vndTiers.formatVndCurrency(vndRes.wallet.balanceVnd)}** (${tierStr})`;
+        }
+      }
+
       const receiptEmbed = buildReceiptEmbed(receipt, interaction.guild);
       const payload = {
         content: `🧾 Hóa đơn **${receipt.orderId}** cho <@${customer.id}>`,
@@ -324,7 +583,6 @@ module.exports = {
       db.prepare('UPDATE store_receipts SET messageId = ? WHERE id = ?').run(sent.id, receipt.id);
       const receiptUrl = `https://discord.com/channels/${guildId}/${targetChannel.id}/${sent.id}`;
 
-      // Gửi hóa đơn qua DM cho khách hàng kèm nút mở form Feedback trực tiếp
       const dmRow = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
           .setCustomId(`feedback:confirm:${receipt.id}`)
@@ -333,7 +591,11 @@ module.exports = {
           .setStyle(ButtonStyle.Primary)
       );
       const dmSent = await customer.send({
-        content: `🧾 Hoá đơn đơn hàng **\`${receipt.orderId}\`** của bạn từ **${storeName}**!\n💡 Bạn có thể bấm nút bên dưới hoặc dùng \`/feedback ${receipt.orderId}\` để đánh giá đơn hàng.`,
+        content: [
+          `🧾 Hoá đơn đơn hàng **\`${receipt.orderId}\`** của bạn từ **${storeName}**!`,
+          vndNote,
+          `💡 Bạn có thể bấm nút bên dưới hoặc dùng \`/store feedback ma-don:${receipt.orderId}\` để đánh giá đơn hàng.`
+        ].filter(Boolean).join('\n'),
         embeds: [receiptEmbed],
         components: [dmRow]
       }).then(() => true).catch(() => false);
@@ -341,9 +603,10 @@ module.exports = {
       return interaction.reply({
         content: [
           `✅ Đã tạo đơn **\`${receipt.orderId}\`** và xuất hóa đơn tới ${targetChannel}!`,
+          vndNote,
           `🔗 **Link Feedback cho khách:** ${receiptUrl}`,
           `📩 **Gửi DM cho <@${customer.id}>:** ${dmSent ? 'Đã gửi thành công' : 'Không gửi được (khách đang khoá DM)'}`
-        ].join('\n'),
+        ].filter(Boolean).join('\n'),
         flags: MessageFlags.Ephemeral
       });
     }
@@ -379,6 +642,7 @@ module.exports = {
 
     if (sub === 'update') {
       const orderId = interaction.options.getString('ma-don', true);
+      const beforeReceipt = getReceiptByOrderId(guildId, orderId);
       const customer = interaction.options.getUser('khach-hang');
       const productName = interaction.options.getString('san-pham');
       const priceRaw = interaction.options.getString('gia');
@@ -437,6 +701,37 @@ module.exports = {
         });
       }
 
+      // Đồng bộ ví vnđ nếu đơn chuyển sang PAID hoặc sang CANCELLED/REFUNDED
+      const r = res.receipt;
+      if (r.paymentStatus === 'PAID' && r.orderStatus !== 'CANCELLED' && r.total > 0) {
+        let items = [];
+        try { items = JSON.parse(r.itemsJson || '[]'); } catch { items = []; }
+        const svc = items.map((i) => `${i.name}${i.qty > 1 ? ` ×${i.qty}` : ''}`).join(', ') || 'Dịch vụ Store';
+        const vndRes = vndTiers.addVnd(guildId, r.customerId, r.total, {
+          source: 'receipt',
+          orderId: r.orderId,
+          serviceName: svc,
+          staffId: r.claimedBy || r.sellerId || interaction.user.id,
+          staffTag: r.claimedByTag || r.sellerTag || interaction.user.username,
+          refId: `order:${String(r.orderId).toUpperCase()}`
+        });
+        if (vndRes.ok) {
+          await vndTiers.syncBuyerRoles(interaction.guild, r.customerId, vndRes.wallet.balanceVnd);
+        }
+      } else if (beforeReceipt && beforeReceipt.paymentStatus === 'PAID' && beforeReceipt.orderStatus !== 'CANCELLED' && (r.orderStatus === 'CANCELLED' || r.paymentStatus === 'REFUNDED') && beforeReceipt.total > 0) {
+        const refRes = vndTiers.deductVnd(guildId, r.customerId, beforeReceipt.total, {
+          source: 'refund',
+          orderId: r.orderId,
+          serviceName: `Hoàn/huỷ đơn ${r.orderId}`,
+          staffId: interaction.user.id,
+          staffTag: interaction.user.username,
+          refId: `refund:${String(r.orderId).toUpperCase()}`
+        });
+        if (refRes.ok) {
+          await vndTiers.syncBuyerRoles(interaction.guild, r.customerId, refRes.wallet.balanceVnd);
+        }
+      }
+
       const sync = await syncReceiptMessage(interaction.guild, res.receipt);
       return interaction.reply({
         content: [
@@ -457,9 +752,10 @@ module.exports = {
         .setColor(0x5865f2)
         .setTitle(`📋 ${orders.length} Đơn Hàng Ticket Gần Nhất`)
         .setDescription(
-          orders.map((o) =>
-            `• **\`${o.orderNo}\`** | \`${o.status}\` | **${formatVnd(o.amountVnd)}** | <@${o.userId}> — <t:${Math.floor(o.createdAt / 1000)}:R>`
-          ).join('\n')
+          orders.map((o) => {
+            const staffInfo = o.claimedBy ? `🧑‍💼 <@${o.claimedBy}>` : '⏳ Chưa nhận';
+            return `• **\`${o.orderNo}\`** | \`${o.status}\` | **${formatVnd(o.amountVnd)}** | Khách: <@${o.userId}> | ${staffInfo} — <t:${Math.floor(o.createdAt / 1000)}:R>`;
+          }).join('\n')
         );
       return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
     }

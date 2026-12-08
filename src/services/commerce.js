@@ -126,6 +126,7 @@ function getCommerceSettings(guildId) {
     statsChannelId: null,
     billingDays: 30,
     rateLimitMinutes: 10,
+    stackBuyerRoles: 0,
     updatedAt: 0
   };
 }
@@ -136,8 +137,8 @@ function saveCommerceSettings(guildId, patch) {
   db.prepare(`
     INSERT INTO commerce_settings (
       guildId, storeName, ticketCategoryId, staffRoleId, customerRoleId,
-      salesLogChannelId, adminLogChannelId, statsChannelId, billingDays, rateLimitMinutes, updatedAt
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      salesLogChannelId, adminLogChannelId, statsChannelId, billingDays, rateLimitMinutes, stackBuyerRoles, updatedAt
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(guildId) DO UPDATE SET
       storeName = excluded.storeName,
       ticketCategoryId = excluded.ticketCategoryId,
@@ -148,6 +149,7 @@ function saveCommerceSettings(guildId, patch) {
       statsChannelId = excluded.statsChannelId,
       billingDays = excluded.billingDays,
       rateLimitMinutes = excluded.rateLimitMinutes,
+      stackBuyerRoles = excluded.stackBuyerRoles,
       updatedAt = excluded.updatedAt
   `).run(
     next.guildId,
@@ -160,6 +162,7 @@ function saveCommerceSettings(guildId, patch) {
     next.statsChannelId,
     next.billingDays,
     next.rateLimitMinutes,
+    next.stackBuyerRoles ? 1 : 0,
     next.updatedAt
   );
   return next;
@@ -301,6 +304,51 @@ function markOrderRejected(orderId) {
   db.prepare(`UPDATE commerce_orders SET status = 'REJECTED', updatedAt = ? WHERE id = ?`).run(Date.now(), orderId);
   return getOrderById(orderId);
 }
+
+const claimOrder = db.transaction((orderId, staffId, staffTag) => {
+  const existing = getOrderById(orderId);
+  if (!existing) return { ok: false, reason: 'NOT_FOUND' };
+  if (existing.claimedBy) {
+    return {
+      ok: false,
+      reason: 'ALREADY_CLAIMED',
+      claimedBy: existing.claimedBy,
+      claimedByTag: existing.claimedByTag,
+      order: existing
+    };
+  }
+  const now = Date.now();
+  const changed = db.prepare(`
+    UPDATE commerce_orders
+    SET claimedBy = ?, claimedByTag = ?, claimedAt = ?, updatedAt = ?
+    WHERE id = ? AND claimedBy IS NULL
+  `).run(staffId, staffTag || staffId, now, now, orderId).changes;
+
+  if (!changed) {
+    const cur = getOrderById(orderId);
+    return {
+      ok: false,
+      reason: 'ALREADY_CLAIMED',
+      claimedBy: cur?.claimedBy || null,
+      claimedByTag: cur?.claimedByTag || null,
+      order: cur
+    };
+  }
+
+  db.prepare('UPDATE commerce_tickets SET claimedBy = ?, claimedAt = ? WHERE orderId = ?')
+    .run(staffId, now, orderId);
+  return { ok: true, order: getOrderById(orderId) };
+});
+
+const unclaimOrder = db.transaction((orderId) => {
+  const existing = getOrderById(orderId);
+  if (!existing) return null;
+  db.prepare('UPDATE commerce_orders SET claimedBy = NULL, claimedByTag = NULL, claimedAt = NULL, updatedAt = ? WHERE id = ?')
+    .run(Date.now(), orderId);
+  db.prepare('UPDATE commerce_tickets SET claimedBy = NULL, claimedAt = NULL WHERE orderId = ?')
+    .run(orderId);
+  return getOrderById(orderId);
+});
 
 function attachTicket({ guildId, channelId, orderId, userId, type }) {
   const now = Date.now();
@@ -559,8 +607,66 @@ function buildReviewAndPayPayload(order, product, settings, client) {
   return { embeds: [embed], components: [row] };
 }
 
-function buildStaffControlsRow(orderId) {
-  return new ActionRowBuilder().addComponents(
+function buildClaimCardPayload(order, settings) {
+  const claimed = Boolean(order.claimedBy);
+  const staffPing = !claimed && settings?.staffRoleId ? `<@&${settings.staffRoleId}> ` : '';
+
+  const embed = new EmbedBuilder()
+    .setColor(claimed ? 0x10b981 : 0xf59e0b)
+    .setTitle(claimed ? `✅ Đơn ${order.orderNo} Đã Có Nhân Viên Phụ Trách` : `🔔 Đơn Hàng Mới • ${order.orderNo}`)
+    .setDescription(
+      claimed
+        ? `🧑‍💼 **Staff phụ trách:** <@${order.claimedBy}> (nhận <t:${Math.floor((order.claimedAt || Date.now()) / 1000)}:R>)\n` +
+          `🔒 Nhân viên này có **toàn quyền quản lý** đơn hàng (duyệt thanh toán, từ chối, đóng/mở/xoá Ticket).`
+        : `👤 **Khách hàng:** <@${order.userId}> (${order.customerName || 'Khách'})\n` +
+          `⚡ **Staff nào bấm nhận đơn nhanh nhất sẽ toàn quyền quản lý đơn hàng này!**`
+    )
+    .setTimestamp();
+
+  const row = new ActionRowBuilder();
+  if (!claimed) {
+    row.addComponents(
+      new ButtonBuilder()
+        .setCustomId(`store:claim:${order.id}`)
+        .setLabel('Nhận đơn ngay (Staff)')
+        .setEmoji('🙋')
+        .setStyle(ButtonStyle.Success)
+    );
+  } else {
+    row.addComponents(
+      new ButtonBuilder()
+        .setCustomId(`store:claimed_badge:${order.id}`)
+        .setLabel(`Phụ trách: ${(order.claimedByTag || 'Staff').slice(0, 40)}`)
+        .setEmoji('✅')
+        .setStyle(ButtonStyle.Secondary)
+        .setDisabled(true),
+      new ButtonBuilder()
+        .setCustomId(`store:unclaim:${order.id}`)
+        .setLabel('Nhường đơn')
+        .setEmoji('🔄')
+        .setStyle(ButtonStyle.Secondary)
+    );
+  }
+
+  return {
+    content: claimed ? `🛡️ <@${order.claimedBy}> đang phụ trách đơn **\`${order.orderNo}\`** của <@${order.userId}>.` : `${staffPing}📢 Có đơn hàng mới **\`${order.orderNo}\`** đang chờ Staff tiếp nhận!`,
+    embeds: [embed],
+    components: [row]
+  };
+}
+
+function buildStaffControlsRow(orderId, claimedBy = null) {
+  const row = new ActionRowBuilder();
+  if (!claimedBy) {
+    row.addComponents(
+      new ButtonBuilder()
+        .setCustomId(`store:claim:${orderId}`)
+        .setLabel('Nhận đơn trước')
+        .setEmoji('🙋')
+        .setStyle(ButtonStyle.Primary)
+    );
+  }
+  row.addComponents(
     new ButtonBuilder()
       .setCustomId(`store:staff_paid:${orderId}`)
       .setLabel('Xác nhận ĐÃ THANH TOÁN')
@@ -572,6 +678,7 @@ function buildStaffControlsRow(orderId) {
       .setEmoji('❌')
       .setStyle(ButtonStyle.Danger)
   );
+  return row;
 }
 
 function buildTicketControlsRow(orderId, isClosed = false) {
@@ -611,7 +718,7 @@ function buildSalesLogEmbed(order, product, ticketChannelId, staffUser) {
     .setTimestamp();
 }
 
-function buildReceiptDmEmbed(order, product, sub, settings, client, receiptId = null) {
+function buildReceiptDmEmbed(order, product, sub, settings, client, receiptId = null, vndSummary = null) {
   const snap = safeParseJson(order.planSnapshotJson, {});
   const botAvatar = client?.user?.displayAvatarURL?.({ size: 256 }) || undefined;
   const endDateStr = sub?.currentPeriodEnd
@@ -625,7 +732,8 @@ function buildReceiptDmEmbed(order, product, sub, settings, client, receiptId = 
     .setTitle('🧾 Hoá Đơn Điện Tử')
     .setDescription(
       `> Cảm ơn bạn đã tin tưởng và sử dụng dịch vụ tại **${settings.storeName}**!\n` +
-      (receiptId ? `> ⭐ Bạn có thể bấm nút bên dưới để mở form đánh giá ngay tại đây.` : '')
+      (receiptId ? `> ⭐ Bấm nút bên dưới hoặc dùng \`/store feedback ma-don:${order.orderNo}\` để gửi đánh giá.\n` : '') +
+      (vndSummary ? `> 💎 ${vndSummary}` : '')
     )
     .addFields(
       { name: '🔖 Mã đơn', value: `\`${order.orderNo}\``, inline: true },
@@ -633,7 +741,7 @@ function buildReceiptDmEmbed(order, product, sub, settings, client, receiptId = 
       { name: '💰 Đã thanh toán', value: `**\`${formatVnd(order.amountVnd)}\`**`, inline: true },
       { name: '🏷️ Tên dịch vụ', value: `\`${order.serverName || '–'}\``, inline: true },
       { name: '📅 Hạn sử dụng', value: endDateStr, inline: true },
-      { name: '🟢 Trạng thái', value: '`Đã kích hoạt`', inline: true }
+      { name: '🧑‍💼 Staff phụ trách', value: order.claimedBy ? `<@${order.claimedBy}>` : '`Hệ thống`', inline: true }
     )
     .setFooter({ text: `${settings.storeName} • Lưu giữ hoá đơn để được hỗ trợ nhanh`, iconURL: botAvatar })
     .setTimestamp();
@@ -814,6 +922,8 @@ module.exports = {
   updateOrderDetails,
   markOrderPaid,
   markOrderRejected,
+  claimOrder,
+  unclaimOrder,
   attachTicket,
   getTicketByChannel,
   getTicketByOrder,
@@ -827,6 +937,7 @@ module.exports = {
   buildStorefrontPayload,
   buildPlanSelectPayload,
   buildReviewAndPayPayload,
+  buildClaimCardPayload,
   buildStaffControlsRow,
   buildTicketControlsRow,
   buildSalesLogEmbed,

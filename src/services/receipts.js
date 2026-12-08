@@ -173,6 +173,8 @@ function createReceipt({
   customerTag,
   sellerId,
   sellerTag,
+  claimedBy = null,
+  claimedByTag = null,
   channelId,
   items,
   voucher = 0,
@@ -206,9 +208,9 @@ function createReceipt({
     const info = db.prepare(`
       INSERT INTO store_receipts (
         guildId, orderId, dateKey, seq, storeName, customerId, customerTag,
-        sellerId, sellerTag, channelId, itemsJson, subtotal, voucher, total,
+        sellerId, sellerTag, claimedBy, claimedByTag, channelId, itemsJson, subtotal, voucher, total,
         paymentStatus, orderStatus, note, updatedAt, updatedBy, updatedByTag, createdAt
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       guildId,
       orderId,
@@ -219,6 +221,8 @@ function createReceipt({
       customerTag,
       sellerId,
       sellerTag,
+      claimedBy || sellerId,
+      claimedByTag || sellerTag,
       channelId,
       JSON.stringify(cleanItems),
       subtotal,
@@ -514,7 +518,8 @@ function buildReceiptEmbed(receipt) {
     .addFields(
       { name: '👤 Khách hàng', value: `<@${receipt.customerId}>`, inline: true },
       { name: '💳 Thanh toán', value: PAYMENT_BADGES[receipt.paymentStatus] || receipt.paymentStatus, inline: true },
-      { name: '📌 Trạng thái', value: STATUS_BADGES[receipt.orderStatus] || receipt.orderStatus, inline: true }
+      { name: '📌 Trạng thái', value: STATUS_BADGES[receipt.orderStatus] || receipt.orderStatus, inline: true },
+      { name: '🧑‍💼 Staff phụ trách', value: `<@${receipt.claimedBy || receipt.sellerId}>`, inline: true }
     )
     .setFooter({
       text: receipt.updatedByTag && receipt.updatedAt && receipt.updatedAt !== receipt.createdAt

@@ -613,6 +613,60 @@ test('werewolf (Ma Sói) chia vai từ 4 người, giữ lịch sử bảo vệ 
   assert.ok(ww.buildSetupPanel().components[0].components.length >= 2);
 });
 
+test('werewolf 2.0 hỗ trợ Phù Thủy, Thợ Săn bắn kéo, kênh riêng và render đầy đủ ảnh PNG sinh động', async () => {
+  const ww = require('../src/services/werewolf');
+  const wwArt = require('../src/services/werewolfArt');
+
+  const roles6 = ww.assignRoles(6);
+  assert.equal(roles6.length, 6);
+  for (const r of ['wolf', 'seer', 'guard', 'witch', 'hunter', 'villager']) {
+    assert.ok(roles6.includes(r), `Thiếu vai trò ${r} khi đủ 6 người`);
+  }
+
+  const now = Date.now();
+  const gid = db.prepare(`
+    INSERT INTO werewolf_games (guildId, channelId, gameChannelId, hostId, phase, status, round, createdAt, startedAt, updatedAt)
+    VALUES ('g_ww2', 'c_lobby', 'c_private_room', 'u1', 'night', 'active', 1, ?, ?, ?)
+  `).run(now, now, now).lastInsertRowid;
+
+  // Tìm game hoạt động từ cả kênh lobby lẫn kênh phòng riêng
+  assert.equal(ww.getActiveGameInChannel('g_ww2', 'c_private_room')?.id, gid);
+
+  const insP = db.prepare('INSERT INTO werewolf_players (gameId, userId, role, alive, hunterTargetId, joinedAt) VALUES (?, ?, ?, 1, ?, ?)');
+  insP.run(gid, 'u1', 'wolf', null, now);
+  insP.run(gid, 'u2', 'seer', null, now);
+  insP.run(gid, 'u3', 'guard', null, now);
+  insP.run(gid, 'u4', 'witch', null, now);
+  insP.run(gid, 'u5', 'hunter', 'u1', now); // Thợ Săn ghim sẵn vào Ma Sói u1
+  insP.run(gid, 'u6', 'villager', null, now);
+
+  const insAct = db.prepare('INSERT INTO werewolf_actions (gameId, round, phase, userId, action, targetId, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  insAct.run(gid, 1, 'night', 'u1', 'kill', 'u5', now);   // Sói cắn Thợ Săn u5
+  insAct.run(gid, 1, 'night', 'u2', 'inspect', 'u1', now);
+  insAct.run(gid, 1, 'night', 'u3', 'protect', 'u6', now);
+  insAct.run(gid, 1, 'night', 'u4', 'skip', 'skip', now); // Phù Thủy không cứu
+
+  // Sói giết Thợ Săn u5 -> Thợ Săn kéo theo Sói u1 -> Dân Làng thắng ngay lập tức!
+  const res = ww.tryResolve(gid);
+  assert.ok(res);
+  assert.equal(res.deaths.length, 2);
+  assert.equal(res.winner, 'Dân Làng');
+
+  // Kiểm tra render ảnh PNG sinh động
+  const pngs = await Promise.all([
+    wwArt.renderLobbyBanner({ gameId: gid, hostName: 'HostA', playerCount: 6, playerNames: ['A', 'B', 'C', 'D', 'E', 'F'] }),
+    wwArt.renderPhaseBanner({ phase: 'night', round: 1, gameId: gid, aliveCount: 6, deadCount: 0 }),
+    wwArt.renderPhaseBanner({ phase: 'day', round: 1, gameId: gid, aliveCount: 5, deadCount: 1 }),
+    wwArt.renderRoleCard({ role: 'witch', username: 'WitchPlayer', avatarUrl: null, round: 1, alive: true }),
+    wwArt.renderEliminationCard({ username: 'HunterPlayer', avatarUrl: null, role: 'hunter', causeText: 'Bị Ma Sói cắn', round: 1, phase: 'night' }),
+    wwArt.renderVictoryBanner({ gameId: gid, winSide: 'Dân Làng', totalPlayers: 6, survivorsCount: 4 })
+  ]);
+  for (const buf of pngs) {
+    assert.ok(Buffer.isBuffer(buf) && buf.length > 3000);
+    assert.equal(buf.subarray(0, 4).toString('hex'), '89504e47');
+  }
+});
+
 test('tinder my-profile chứa đủ nút chỉnh sửa/công khai/tạm ẩn/xoá và chặn xem public nếu chưa công khai', async () => {
   const priv = social.upsertDatingProfile('g_priv', 'u_priv', {
     age: 22,
@@ -739,4 +793,287 @@ test('help gửi công khai ra kênh, chia danh mục bằng menu và có link l
 
   const catPayload = helpCmd.buildHelpPayload(fakeClient, null, 'Minigame');
   assert.ok(JSON.stringify(catPayload.embeds[0].toJSON()).includes('</caro:111222333>'));
+});
+
+test('autoRecovery nhận diện lỗi hết phiên Discord (session limit), lưu cooldown qua restart và chống spam cảnh báo', () => {
+  const ar = require('../src/monitor/autoRecovery');
+  const nowMs = Date.parse('2026-12-08T02:00:00.000Z');
+  const err = new Error('Not enough sessions remaining to spawn 1 shards; only 0 remaining; resets at 2026-12-08T04:36:09.818Z');
+
+  const parsed = ar.parseSessionLimitError(err, nowMs);
+  assert.ok(parsed && parsed.isSessionLimit);
+  assert.equal(parsed.rawResetAt, Date.parse('2026-12-08T04:36:09.818Z'));
+  assert.ok(parsed.resetAt > parsed.rawResetAt);
+
+  // Lỗi bình thường không bị nhầm là session limit
+  assert.equal(ar.parseSessionLimitError(new Error('getaddrinfo ENOTFOUND discord.com'), nowMs), null);
+
+  // Lưu cooldown theo token hash: cùng token vẫn chờ, đổi token mới thì đăng nhập ngay lập tức
+  const futureReset = Date.now() + 600_000;
+  ar.saveSessionCooldown('token-old-123', futureReset);
+  assert.equal(ar.readSessionCooldown('token-old-123'), futureReset);
+  assert.equal(ar.readSessionCooldown('token-new-456'), 0);
+
+  // Chỉ cảnh báo 1 lần duy nhất cho mỗi đợt reset (chống spam qua nhiều lần restart)
+  assert.equal(ar.shouldAlertSessionLimit('token-old-123', futureReset), true);
+  assert.equal(ar.shouldAlertSessionLimit('token-old-123', futureReset), false);
+
+  ar.clearSessionCooldown();
+  assert.equal(ar.readSessionCooldown('token-old-123'), 0);
+});
+
+test('confession & tinder hỗ trợ cấu hình độc lập (fix lỗi setup), chế độ duyệt và thống kê', () => {
+  const gId = `g_soc_setup_${Date.now()}`;
+  const s1 = social.saveSocialSettings(gId, { confessionChannelId: 'ch_cfs_only' });
+  assert.equal(s1.confessionChannelId, 'ch_cfs_only');
+  assert.equal(s1.tinderChannelId, null);
+
+  const s2 = social.saveSocialSettings(gId, { tinderChannelId: 'ch_tinder_only', confessionApproval: true, confessionReviewChannelId: 'ch_rev' });
+  assert.equal(s2.confessionChannelId, 'ch_cfs_only');
+  assert.equal(s2.tinderChannelId, 'ch_tinder_only');
+  assert.equal(s2.confessionApproval, true);
+  assert.equal(s2.confessionReviewChannelId, 'ch_rev');
+
+  const cfsCmd = require('../src/commands/community/confession');
+  const tinderCmd = require('../src/commands/community/tinder');
+  assert.ok(cfsCmd.data.toJSON().options.some((o) => o.name === 'setup'));
+  assert.ok(cfsCmd.data.toJSON().options.some((o) => o.name === 'random'));
+  assert.ok(tinderCmd.data.toJSON().options.some((o) => o.name === 'setup'));
+  assert.ok(tinderCmd.data.toJSON().options.some((o) => o.name === 'stats'));
+});
+
+test('tarot đủ 78 lá Rider-Waite, rút hàng ngày, Yes/No, nhật ký và render ảnh PNG trải bài', () => {
+  const tarot = require('../src/services/tarot');
+  const { renderTarotSpread } = require('../src/services/tarotArt');
+
+  assert.equal(tarot.TAROT_DECK.length, 78);
+  assert.equal(tarot.TAROT_DECK.filter((c) => c.arcana === 'major').length, 22);
+  assert.equal(tarot.TAROT_DECK.filter((c) => c.arcana === 'minor').length, 56);
+  assert.ok(tarot.searchCards('Mặt Trời').length >= 1);
+
+  const gId = `g_tarot_${Date.now()}`;
+  const d1 = tarot.drawDailyTarot(gId, 'u_tarot');
+  assert.equal(d1.isNew, true);
+  assert.equal(d1.rewardCoins, tarot.DAILY_TAROT_REWARD);
+
+  const d2 = tarot.drawDailyTarot(gId, 'u_tarot');
+  assert.equal(d2.isNew, false);
+  assert.equal(d2.draw.card.id, d1.draw.card.id);
+
+  const draws3 = tarot.drawCards(3, { allowReversed: true }).map((d, i) => ({ ...d, positionLabel: tarot.SPREADS.three.positions[i] }));
+  const rid = tarot.saveReading(gId, 'u_tarot', { spread: 'three', question: 'Tuần này thế nào?', draws: draws3 });
+  assert.ok(tarot.getReadingById(rid)?.draws.length === 3);
+  assert.ok(tarot.getUserTarotStats(gId, 'u_tarot').totalReadings >= 2);
+
+  const png = renderTarotSpread({ title: 'TEST SPREAD', draws: draws3 });
+  assert.ok(Buffer.isBuffer(png) && png.length > 4000);
+  assert.equal(png.subarray(0, 4).toString('hex'), '89504e47');
+});
+
+test('pet RPG đầy đủ chức năng: adopt, care, kick, walk, shop, evolve, gacha, PvE/PvP battle, Dex và PNG card', () => {
+  const petSvc = require('../src/services/pet');
+  const eco = require('../src/database/economy');
+  const { renderPetCard } = require('../src/services/petArt');
+
+  const gId = `g_pet_${Date.now()}`;
+  eco.addCoins(gId, 'u_p1', 1000, 'test', 'seed');
+  eco.addCoins(gId, 'u_p2', 500, 'test', 'seed');
+
+  const a1 = petSvc.adoptStarter(gId, 'u_p1', 'wolf', 'Fenrir');
+  assert.equal(a1.ok, true);
+  assert.equal(petSvc.adoptStarter(gId, 'u_p1', 'cat', 'Dup').error, 'ALREADY_HAS_PET');
+  petSvc.adoptStarter(gId, 'u_p2', 'dragon', 'Ignis');
+
+  assert.equal(petSvc.feedPet(gId, 'u_p1').ok, true);
+  assert.equal(petSvc.playWithPet(gId, 'u_p1').ok, true);
+  assert.equal(petSvc.cleanPet(gId, 'u_p1').ok, true);
+  assert.equal(petSvc.sleepPet(gId, 'u_p1').ok, true);
+  assert.equal(petSvc.petAffection(gId, 'u_p1').ok, true);
+  assert.equal(petSvc.kickPetChaos(gId, 'u_p1').ok, true);
+  assert.equal(petSvc.walkPet(gId, 'u_p1').ok, true);
+  assert.equal(petSvc.trainPet(gId, 'u_p1').ok, true);
+
+  // Mua Đá Tiến Hoá & tiến hoá lên Bậc 2
+  assert.equal(petSvc.buyPetItem(gId, 'u_p1', 'evo_stone', 1).ok, true);
+  const evo = petSvc.evolvePet(gId, 'u_p1');
+  assert.equal(evo.ok, true);
+  assert.equal(evo.pet.stage, 2);
+
+  // Gacha Pet mới & đổi Pet đồng hành
+  const gacha = petSvc.summonPetGacha(gId, 'u_p1', 'Lucky');
+  assert.equal(gacha.ok, true);
+  assert.equal(petSvc.getPetCollection(gId, 'u_p1').length, 2);
+  assert.equal(petSvc.switchActivePet(gId, 'u_p1', gacha.entry.id).ok, true);
+  assert.equal(petSvc.getPetDex(gId, 'u_p1').unlocked >= 1, true);
+
+  // Đánh quái PvE & PvP
+  assert.equal(petSvc.battlePve(gId, 'u_p1').ok, true);
+  assert.equal(petSvc.battlePvp(gId, 'u_p1', 'u_p2').ok, true);
+  assert.ok(petSvc.getPetLeaderboard(gId, 5).length === 2);
+
+  const activePet = petSvc.getActivePet(gId, 'u_p1');
+  const cardPng = renderPetCard({ pet: activePet, ownerName: 'Tester' });
+  assert.ok(Buffer.isBuffer(cardPng) && cardPng.length > 4000);
+  assert.equal(cardPng.subarray(0, 4).toString('hex'), '89504e47');
+});
+
+test('loadEvents tự nâng maxListeners để nạp >10 interactionCreate không phát MaxListenersExceededWarning', () => {
+  const { EventEmitter } = require('node:events');
+  const loadEvents = require('../src/handlers/loadEvents');
+  const mockClient = new EventEmitter();
+  loadEvents(mockClient);
+  const icCount = mockClient.listenerCount('interactionCreate');
+  assert.ok(icCount >= 11, `Cần >= 11 interactionCreate listener, nhận ${icCount}`);
+  assert.ok(mockClient.getMaxListeners() >= icCount + 10);
+});
+
+test('updateAnnouncer dựng banner PNG, lọc nội dung sạch, gửi đúng kênh 1579683145006055474 và không gửi trùng', async () => {
+  const upd = require('../src/services/updateAnnouncer');
+  const { renderUpdateBanner } = require('../src/services/updateArt');
+  const { meta } = require('../src/database/meta');
+
+  assert.equal(upd.DEFAULT_UPDATE_CHANNEL_ID, '1579683145006055474');
+  assert.equal(upd.getUpdateChannelId(), '1579683145006055474');
+
+  // Lọc sạch dấu vết kỹ thuật / AI / đường dẫn nội bộ
+  const cleaned = upd.sanitizePublicLine('feat(store): Add Claude AI helper in src/services/foo.js (abc1234)');
+  assert.ok(!/claude|src\/services|abc1234/i.test(cleaned));
+
+  // Gom commit tự động thành release notes gọn gàng, bỏ qua commit nội bộ
+  const autoRel = upd.buildReleaseFromCommits([
+    'Merge branch main into Updated-HQMT',
+    'test: add unit test [skip-announce]',
+    'Add new mini game rewards',
+    'Fix crash when opening store panel'
+  ]);
+  assert.ok(autoRel);
+  assert.equal(autoRel.added.length, 1);
+  assert.equal(autoRel.fixed.length, 1);
+
+  // Render PNG banner sắc nét
+  const latest = upd.getLatestRelease();
+  assert.ok(latest && latest.id);
+  const png = renderUpdateBanner({
+    version: latest.version,
+    title: latest.title,
+    type: latest.type,
+    date: latest.date,
+    addedCount: latest.added.length,
+    improvedCount: latest.improved.length,
+    fixedCount: latest.fixed.length
+  });
+  assert.ok(Buffer.isBuffer(png) && png.length > 4000);
+  assert.equal(png.subarray(0, 4).toString('hex'), '89504e47');
+
+  // Kiểm tra gửi tự động chỉ gửi đúng 1 lần vào kênh 1579683145006055474
+  meta.set(upd.META_KEYS.LAST_RELEASE_ID, '');
+  const sent = [];
+  const mockChannel = {
+    id: '1579683145006055474',
+    type: 0,
+    isTextBased: () => true,
+    send: async (payload) => {
+      sent.push(payload);
+      return { id: 'msg_1', url: 'https://discord.com/channels/1/1579683145006055474/msg_1' };
+    }
+  };
+  const mockClient = {
+    user: { username: 'GZW', displayAvatarURL: () => 'https://example.com/a.png' },
+    channels: {
+      cache: new Map([['1579683145006055474', mockChannel]]),
+      fetch: async (id) => (id === '1579683145006055474' ? mockChannel : null)
+    }
+  };
+
+  const first = await upd.checkAndAnnounceUpdate(mockClient);
+  assert.equal(first.status, 'announced_release');
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].embeds.length, 1);
+  assert.equal(sent[0].files.length, 1);
+
+  const second = await upd.checkAndAnnounceUpdate(mockClient);
+  assert.equal(second.status, 'up_to_date');
+  assert.equal(sent.length, 1);
+});
+
+test('statusServer cung cấp đầy đủ tài nguyên dashboard (.htaccess, styles.css, title-effect.js, app.js) và snapshot liveStats/changelog', () => {
+  const statusServer = require('../src/monitor/statusServer');
+  const rootDir = path.join(__dirname, '..');
+
+  for (const rel of ['index.html', 'styles.css', 'app.js', 'title-effect.js', '.htaccess', 'src/monitor/public/index.html', 'src/monitor/public/styles.css', 'src/monitor/public/app.js', 'src/monitor/public/title-effect.js']) {
+    assert.ok(fs.existsSync(path.join(rootDir, rel)), `Thiếu file dashboard: ${rel}`);
+  }
+
+  const fakeClient = {
+    user: { id: '123456789012345678', tag: 'GZW#0001', username: 'GZW', displayAvatarURL: () => 'https://example.com/a.png' },
+    isReady: () => true,
+    ws: { destroyed: false, ping: 42, shards: new Map([[0, { id: 0, status: 0, lastPingTimestamp: Date.now() }]]) },
+    guilds: { cache: new Map([['g1', { memberCount: 150, channels: { cache: new Map([['c1', {}]]) }, roles: { cache: new Map([['r1', {}]]) } }]]) },
+    commands: new Map([
+      ['ping', { group: 'Tiện ích', cooldown: 3, data: { toJSON: () => ({ name: 'ping', description: 'Kiểm tra độ trễ', options: [] }) } }]
+    ])
+  };
+
+  const snap = statusServer.snapshot(fakeClient, false);
+  assert.equal(snap.guilds, 1);
+  assert.equal(snap.members, 150);
+  assert.equal(snap.commands, 1);
+  assert.equal(snap.commandCatalog[0].permission, 'Mọi người');
+  assert.ok(Array.isArray(snap.changelog) && snap.changelog.length >= 1);
+  assert.ok(snap.liveStats && typeof snap.liveStats.werewolfGames === 'number');
+  assert.match(snap.bot.inviteUrl, /discord\.com\/oauth2\/authorize/);
+});
+
+test('updateAnnouncer gắn credit chuyên nghiệp <@1015763488938938388> và panelAuth/panelApi quản lý online bảo mật', async () => {
+  const upd = require('../src/services/updateAnnouncer');
+  const panelAuth = require('../src/monitor/panelAuth');
+  const panelApi = require('../src/monitor/panelApi');
+  const { EventEmitter } = require('node:events');
+
+  const rootDir = path.join(__dirname, '..');
+  assert.ok(fs.existsSync(path.join(rootDir, 'panel.js')));
+  assert.ok(fs.existsSync(path.join(rootDir, 'src/monitor/public/panel.js')));
+  assert.ok(fs.existsSync(path.join(rootDir, 'update-logs.md')));
+
+  // Kiểm tra credit ping 1015763488938938388 trong payload cập nhật
+  const payload = upd.buildUpdatePayload(null, upd.getLatestRelease());
+  assert.match(payload.content, /<@1015763488938938388>/);
+  assert.ok(payload.allowedMentions.users.includes('1015763488938938388'));
+
+  // Kiểm tra phiên /dashboard và phân quyền server
+  const sess = panelAuth.createSession({ userId: '1015763488938938388', username: 'Owner', guildIds: ['111111111111111111'], isSuperAdmin: false });
+  assert.ok(sess.token.startsWith('gzw_'));
+  const resolved = panelAuth.resolveAdmin({ headers: { authorization: `Bearer ${sess.token}` } });
+  assert.equal(resolved.userId, '1015763488938938388');
+  assert.equal(panelAuth.canManageGuild(resolved, '111111111111111111'), true);
+  assert.equal(panelAuth.canManageGuild(resolved, '222222222222222222'), false);
+
+  // Kiểm tra endpoint /api/manage/me chặn khi không có auth và trả 200 khi có phiên hợp lệ
+  const responses = [];
+  const captureSend = (_req, _res, code, obj) => responses.push({ code, obj });
+  const fakeClient = {
+    user: { id: '999999999999999999', setPresence: () => {} },
+    guilds: { cache: new Map([['111111111111111111', { id: '111111111111111111', name: 'GZW Test', memberCount: 42, channels: { cache: new Map() }, roles: { cache: new Map() } }]]) }
+  };
+
+  await panelApi.handleManageRequest({ method: 'GET', headers: {} }, {}, '/api/manage/me', fakeClient, captureSend);
+  assert.equal(responses[0].code, 401);
+
+  await panelApi.handleManageRequest({ method: 'GET', headers: { authorization: `Bearer ${sess.token}` } }, {}, '/api/manage/me', fakeClient, captureSend);
+  assert.equal(responses[1].code, 200);
+  assert.equal(responses[1].obj.guilds.length, 1);
+
+  // Kiểm tra POST /api/manage/bot/presence
+  const postReq = new EventEmitter();
+  postReq.method = 'POST';
+  postReq.headers = { authorization: `Bearer ${sess.token}` };
+  const p = panelApi.handleManageRequest(postReq, {}, '/api/manage/bot/presence', fakeClient, captureSend);
+  postReq.emit('data', Buffer.from(JSON.stringify({ status: 'online', activityType: 'watching', activityText: 'GZW Live' })));
+  postReq.emit('end');
+  await p;
+  assert.equal(responses[2].code, 200);
+  assert.equal(fakeClient.__customPresenceOverride, true);
+
+  panelAuth.revokeSession(sess.token);
+  assert.equal(panelAuth.resolveAdmin({ headers: { authorization: `Bearer ${sess.token}` } }), null);
 });

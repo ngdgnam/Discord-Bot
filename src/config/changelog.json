@@ -1,0 +1,78 @@
+{
+  "releases": [
+    {
+      "id": "v2.5.0",
+      "version": "v2.5.0",
+      "type": "major",
+      "date": "08/12/2026",
+      "title": "Trung Tâm Quản Lý Bot & Server Discord Online",
+      "summary": "Vừa nâng cấp xong bảng điều khiển web thành Trung Tâm Quản Lý Online hoàn chỉnh. Admin/Staff giờ có thể quản lý trực tiếp bot và server Discord ngay trên trình duyệt mà không cần nhớ nhiều lệnh.",
+      "added": [
+        "Lệnh /dashboard tạo link đăng nhập phiên quản trị riêng (hiệu lực 4 giờ) vào thẳng bảng điều khiển tại gzw.hqmt.io.vn.",
+        "Điều khiển Bot trực tuyến: đổi trạng thái & hoạt động tức thì, đồng bộ Slash Command, tải lại lệnh, sao lưu SQLite ngay và đăng tin lên #update-logs.",
+        "Quản lý Cấu hình Server & Anti-Nuke: chọn trực tiếp kênh Welcome, Auto-Role, Mod Log, Confession, Tinder; bật/tắt module và tinh chỉnh ngưỡng chống phá hoại.",
+        "Trình soạn Tin nhắn & Embed có xem trước trực tiếp kiểu Discord, hỗ trợ gửi vào mọi kênh trong server.",
+        "Quản lý Thành viên & Kiểm duyệt online: tìm kiếm, Warn, Timeout, Gỡ Timeout, Cấp/Gỡ Role, Cộng/Trừ Coin & VNĐ (tự sync Role Buyer), Kick, Ban và xem Audit Log trực tiếp."
+      ],
+      "improved": [
+        "Kênh #update-logs tự động gắn thông tin phụ trách phát hành chuyên nghiệp kèm ảnh banner PNG cho mọi bản cập nhật.",
+        "Tăng cường xác thực phiên quản trị, phân quyền theo từng server và ghi log kiểm toán cho mọi thao tác."
+      ],
+      "fixed": [
+        "Cố định trạng thái bot tuỳ chỉnh không bị vòng lặp tự động ghi đè sau khi đổi từ web."
+      ],
+      "note": "Staff/Admin gõ /dashboard để mở nhanh Trung Tâm Quản Lý Online nhé!",
+      "author": "GZW Team"
+    },
+    {
+      "id": "v2.4.1",
+      "version": "v2.4.1",
+      "type": "feature",
+      "date": "08/12/2026",
+      "title": "Nâng cấp giao diện Web Dashboard GZW hoàn toàn mới",
+      "summary": "Vừa làm mới toàn bộ trang trạng thái & bảng điều khiển web tại gzw.hqmt.io.vn. Giao diện gọn đẹp, mượt hơn trên cả máy tính lẫn điện thoại.",
+      "added": [
+        "Giao diện Cosmic Glassmorphism mới hoàn toàn: hiệu ứng chuyển động mượt, preloader, menu di động và nút quay về đầu trang.",
+        "Thư viện lệnh 2 chế độ (Danh mục thu gọn + Lưới tìm kiếm nhanh) hiển thị trực tiếp quyền dùng lệnh và subcommand từ bot.",
+        "Mục Nhật ký cập nhật trực tiếp ngay trên trang chủ và thống kê thực tế từng module (Ma Sói, Tarot, Pet, Store, Confession/Tinder).",
+        "Tích hợp hiệu ứng tiêu đề động, lớp bảo vệ giao diện & tối ưu cấu hình máy chủ (.htaccess)."
+      ],
+      "improved": [
+        "Biểu đồ độ trễ Gateway mượt hơn, hiển thị đầy đủ ping trung bình / thấp nhất / cao nhất và tổng số Shard đang chạy.",
+        "Tối ưu bảo mật đường dẫn và tốc độ tải trang trên hosting."
+      ],
+      "fixed": [
+        "Khắc phục đồng bộ tài nguyên tĩnh giữa trang web và API trạng thái."
+      ],
+      "note": "Anh em có thể vào xem trực tiếp trạng thái & toàn bộ lệnh bot tại https://gzw.hqmt.io.vn nhé!",
+      "author": "GZW Team"
+    },
+    {
+      "id": "v2.4.0",
+      "version": "v2.4.0",
+      "type": "major",
+      "date": "08/12/2026",
+      "title": "Ma Sói 2.0, Tarot, Nuôi Pet & Hệ thống Store mới",
+      "summary": "Vừa lên sóng đợt cập nhật lớn cho bot GZW. Mấy tính năng anh em hỏi dạo gần đây đã mở hết, vào trải nghiệm thử rồi có gì cứ báo lại Staff nhé.",
+      "added": [
+        "Ma Sói 2.0: tự tạo kênh chơi riêng cho người tham gia (xong ván tự xoá), thêm vai Phù Thuỷ & Thợ Săn, có hình ảnh trực quan và đếm giờ tự động.",
+        "Hệ thống đơn vị VNĐ & 6 mốc role khách hàng (/store tiers, /store my-stats): từ Starlight Buyer (50k) đến Cosmic Buyer (2M), tự cộng role khi chi tiêu.",
+        "Trải bài Tarot 78 lá chuẩn Rider-Waite (/tarot): rút lá hằng ngày, trải 3 lá, Tình duyên, Celtic Cross kèm ảnh lá bài sắc nét.",
+        "Hệ thống Nuôi Pet RPG (/pet): nhận nuôi, chăm sóc, đi dạo, tiến hoá, quay Gacha, sưu tầm Dex và đánh PvE / PvP với người khác.",
+        "Hệ thống thông báo cập nhật tự động ngay tại kênh này mỗi khi bot có bản mới."
+      ],
+      "improved": [
+        "Store: Staff bấm nhận đơn nhanh nhất sẽ toàn quyền xử lý đơn đó; gộp luôn /feedback vào /store feedback cho gọn lệnh.",
+        "Confession & Tinder: nâng cấp giao diện chọn ghép đôi, thêm hàng duyệt Confession và làm lại toàn bộ luồng /setup cho mượt hơn.",
+        "Tối ưu tốc độ khởi động bot và trang theo dõi trạng thái."
+      ],
+      "fixed": [
+        "Sửa lỗi không setup được Confession và Tinder trên một số kênh.",
+        "Khắc phục các lỗi kẹt ván trong Ma Sói bản cũ.",
+        "Xử lý dứt điểm cảnh báo giới hạn sự kiện và tình trạng kết nối lại Discord."
+      ],
+      "note": "Gõ /help để xem nhanh toàn bộ lệnh mới. Chúc mọi người chơi vui!",
+      "author": "GZW Team"
+    }
+  ]
+}

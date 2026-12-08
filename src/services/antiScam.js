@@ -227,9 +227,24 @@ async function punishAndAlert(message, { triggerType, reason, burstMessages = []
     }
   }
 
-  await author.send(
-    `🚫 **[${guild.name}]** Tài khoản của bạn đã bị **BAN** tự động.\n**Lý do:** ${reason}`
-  ).catch(() => {});
+  const banDmEmbed = gzwEmbed(guild.client, {
+    color: GZW_COLORS.danger,
+    section: `${guild.name} • Thông Báo Bảo Mật`,
+    title: '🚫 Tài Khoản Đã Bị BAN Tự Động',
+    thumbnail: guild.iconURL?.({ size: 256 }) || true,
+    description: [
+      `> Hệ thống bảo vệ của **${guild.name}** đã tự động chặn tài khoản của bạn.`,
+      `> 📌 **Lý do:** ${reason}`
+    ].join('\n'),
+    fields: [
+      { name: '🏠 Máy chủ', value: `\`${guild.name}\``, inline: true },
+      { name: '🔨 Hình phạt', value: '`Ban vĩnh viễn`', inline: true },
+      { name: '📩 Kháng nghị', value: `Nếu đây là nhầm lẫn, hãy liên hệ <@${ALERT_PING_USER_ID}>`, inline: false }
+    ],
+    footer: `${guild.name} • Hệ thống bảo vệ tự động 24/7`
+  });
+
+  await author.send({ embeds: [banDmEmbed], allowedMentions: { parse: [] } }).catch(() => {});
 
   let banOk = false;
   if (!member || member.bannable) {
