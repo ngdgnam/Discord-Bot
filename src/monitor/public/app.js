@@ -4,6 +4,7 @@
   const $ = (id) => document.getElementById(id);
   const TOKEN_KEY = 'dashboardToken';
   const SESSION_KEY = 'gzwPanelSession';
+  const OWNER_KEY = 'gzwOwnerId';
   const REFRESH_MS = 5000;
 
   // Nhận link đăng nhập nhanh từ lệnh /dashboard (?session=...) rồi xoá tham số khỏi thanh địa chỉ
@@ -59,20 +60,28 @@
   }
 
   let token = getActiveAuthToken();
+  let ownerId = '';
+  try { ownerId = localStorage.getItem(OWNER_KEY) || ''; } catch { /* bỏ qua */ }
   window.__GZW_AUTH = {
     getToken: getActiveAuthToken,
-    setToken: (t, isSession = false) => {
+    getOwnerId: () => ownerId,
+    setToken: (t, isSession = false, nextOwnerId = '') => {
       token = String(t || '').trim();
+      ownerId = String(nextOwnerId || '').trim();
       try {
         if (isSession) sessionStorage.setItem(SESSION_KEY, token);
         else localStorage.setItem(TOKEN_KEY, token);
+        if (ownerId) localStorage.setItem(OWNER_KEY, ownerId);
+        else localStorage.removeItem(OWNER_KEY);
       } catch { /* bỏ qua */ }
       window.dispatchEvent(new CustomEvent('gzw:auth-changed'));
     },
     clear: () => {
       token = '';
+      ownerId = '';
       try { sessionStorage.removeItem(SESSION_KEY); } catch { /* bỏ qua */ }
       try { localStorage.removeItem(TOKEN_KEY); } catch { /* bỏ qua */ }
+      try { localStorage.removeItem(OWNER_KEY); } catch { /* bỏ qua */ }
       window.dispatchEvent(new CustomEvent('gzw:auth-changed'));
     },
     reloadStatus: () => load()
@@ -716,17 +725,68 @@
     if (inp) inp.focus();
   }
 
+  function authHeaders() {
+    const authTok = getActiveAuthToken();
+    const h = {};
+    if (authTok) h.Authorization = `Bearer ${authTok}`;
+    if (ownerId) h['X-Owner-Id'] = ownerId;
+    return h;
+  }
+
+  async function loadMasterTokens() {
+    try {
+      const res = await fetch('/api/master/sessions', { headers: authHeaders(), cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      const list = $('masterTokensList');
+      if (!list) return;
+      list.innerHTML = '';
+      if (data.hasEnvToken) {
+        list.append(el('li', {}, el('span', {}, 'DASHBOARD_TOKEN (.env)'), el('span', { className: 'val' }, 'Đang hoạt động (mặc định)')));
+      }
+      for (const s of data.sessions || []) {
+        const btn = el('button', { type: 'button', textContent: 'Thu hồi', className: 'btn', style: 'padding:4px 10px;background:#ef4444;color:#fff;border:0;border-radius:6px;cursor:pointer' });
+        btn.onclick = async () => {
+          await fetch('/api/master/sessions', {
+            method: 'DELETE',
+            headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: s.token })
+          });
+          loadMasterTokens();
+        };
+        list.append(el('li', {}, el('span', {}, `${s.username} (${s.tokenPreview})`), btn));
+      }
+    } catch { /* bỏ qua */ }
+  }
+
+  if ($('createTokenBtn')) {
+    $('createTokenBtn').addEventListener('click', async () => {
+      const label = ($('newTokenLabel')?.value || '').trim() || 'Staff Access';
+      const res = await fetch('/api/master/sessions', {
+        method: 'POST',
+        headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ label })
+      });
+      if (res.ok) {
+        const created = await res.json();
+        setText('createdTokenOut', `Mã mới (${created.label}): ${created.token} — Hãy sao chép ngay!`);
+        if ($('newTokenLabel')) $('newTokenLabel').value = '';
+        loadMasterTokens();
+      }
+    });
+  }
+
   async function load() {
     try {
-      const authTok = getActiveAuthToken();
       const res = await fetch('/api/status', {
-        headers: authTok ? { Authorization: `Bearer ${authTok}` } : {},
+        headers: authHeaders(),
         cache: 'no-store'
       });
-      if (res.status === 401) {
+      if (res.status === 401 || res.status === 403) {
+        const errBody = await res.json().catch(() => ({}));
         window.__GZW_AUTH.clear();
         const wasHidden = $('loginWrap')?.hidden !== false;
-        showLogin(wasHidden ? '' : 'Mật khẩu chưa đúng, vui lòng thử lại.');
+        showLogin(errBody.message || (wasHidden ? '' : 'Mật khẩu chưa đúng, vui lòng thử lại.'));
         return;
       }
       if (res.status === 429) {
@@ -734,7 +794,14 @@
         return;
       }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      render(await res.json());
+      const data = await res.json();
+      render(data);
+      if (data?.adminUser?.isMaster && $('masterCard')) {
+        $('masterCard').hidden = false;
+        loadMasterTokens();
+      } else if ($('masterCard')) {
+        $('masterCard').hidden = true;
+      }
     } catch {
       document.body.dataset.status = 'offline';
       setText('statusText', 'Không thể kết nối máy chủ trạng thái.');
@@ -749,8 +816,9 @@
     loginForm.addEventListener('submit', (event) => {
       event.preventDefault();
       const val = ($('token')?.value || '').trim();
+      const oid = ($('ownerId')?.value || '').trim();
       if (!val) return;
-      window.__GZW_AUTH.setToken(val, false);
+      window.__GZW_AUTH.setToken(val, false, oid);
       load();
     });
   }

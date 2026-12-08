@@ -28,12 +28,15 @@ const TYPE_META = {
   maintenance: { color: 0xf59e0b, badge: 'Tối ưu hệ thống', emoji: '⚙️' }
 };
 
-// Không bao giờ để lọt cụm từ kỹ thuật lộ nguồn tạo nội dung hoặc đường dẫn nội bộ ra kênh cộng đồng
+// Không bao giờ để lọt cụm từ kỹ thuật, mật khẩu, token, mã truy cập hoặc đường dẫn nội bộ ra kênh cộng đồng
 const AI_OR_INTERNAL_PATTERNS = [
   /\b(claude|chatgpt|openai|gpt-?\d[\w.-]*|gemini|copilot|antigravity|llm|ai-?generated|generated\s+by\s+ai|co-authored-by)\b/gi,
   /\b(src|scripts|test|node_modules)\/[\w./-]+/gi,
-  /\[skip-announce\]|\[no-changelog\]/gi
+  /\[skip-announce\]|\[no-changelog\]/gi,
+  /\b\d{17,22}\b/g
 ];
+
+const SENSITIVE_LINE_RE = /\b(password|mật\s*khẩu|mat\s*khau|mã\s*truy\s*cập|ma\s*truy\s*cap|master\s*code|hqmt@123|secret|token|api[_ ]?key|sepay[_ ]?api[_ ]?key|dashboard[_ ]?token|honeypot|chat\s*bẫy|kênh\s*bẫy|internal|bypass)\b/i;
 
 const NOISE_COMMIT_RE = /^(merge\b|revert\s+"merge|chore(\([^)]*\))?:|ci(\([^)]*\))?:|test(\([^)]*\))?:|docs(\([^)]*\))?:|style(\([^)]*\))?:|bump\s+version)/i;
 const SKIP_TAG_RE = /\[(skip-announce|no-changelog|ci skip|skip ci)\]/i;
@@ -112,9 +115,11 @@ function recordHistory(entry) {
 
 function sanitizePublicLine(text) {
   let s = String(text || '').trim();
-  if (!s) return '';
+  if (!s || SENSITIVE_LINE_RE.test(s)) return '';
   // Gỡ prefix kiểu conventional commits (feat(store): ...)
   s = s.replace(/^(feat|fix|perf|refactor|ui|ux|chore|update|hotfix|patch)(\([^)]*\))?:\s*/i, '');
+  // Ẩn mọi chuỗi mật khẩu trong ngoặc kép nếu lỡ có
+  s = s.replace(/["'`][^"'`]*@[^"'`]*["'`]/g, '[đã ẩn]');
   for (const re of AI_OR_INTERNAL_PATTERNS) {
     s = s.replace(re, '');
   }

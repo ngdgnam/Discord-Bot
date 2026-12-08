@@ -25,6 +25,7 @@ module.exports = {
     .setDescription('Xem bot đã online được bao lâu'),
 
   async execute(interaction, client) {
+    await interaction.deferReply();
     // Nếu đọc số liệu lưu trong DB bị lỗi thì vẫn trả lời bằng thời gian chạy của phiên hiện tại.
     let u = null;
     try {
@@ -68,6 +69,6 @@ module.exports = {
     const net = networkText();
     if (net) embed.addFields({ name: 'Mạng', value: net, inline: false });
 
-    await interaction.reply({ embeds: [embed] });
+    await interaction.editReply({ embeds: [embed] });
   }
 };

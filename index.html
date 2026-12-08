@@ -49,7 +49,6 @@
 
         <nav class="nav-links" aria-label="Điều hướng chính">
           <a href="#hero">Tổng quan</a>
-          <a href="#manage">⚡ Quản lý Online</a>
           <a href="#features">Tính năng</a>
           <a href="#commands">Thư viện lệnh</a>
           <a href="#updates">Cập nhật</a>
@@ -69,7 +68,6 @@
 
       <div id="mobileMenu" class="mobile-menu">
         <a href="#hero">Tổng quan</a>
-        <a href="#manage">⚡ Quản lý Bot &amp; Server Online</a>
         <a href="#features">Tính năng</a>
         <a href="#commands">Thư viện lệnh</a>
         <a href="#updates">Cập nhật</a>
@@ -86,6 +84,9 @@
         <div class="login-icon">🔐</div>
         <h2>Khu Vực Quản Trị GZW</h2>
         <p>Trang trạng thái này đang được bảo vệ bằng mật khẩu. Nhập mã truy cập để xem toàn bộ số liệu trực tiếp.</p>
+        <div class="login-row" style="margin-bottom:8px">
+          <input id="ownerId" class="input" type="text" inputmode="numeric" placeholder="Discord ID (chỉ nhập nếu dùng mã Chủ sở hữu)">
+        </div>
         <div class="login-row">
           <input id="token" class="input" type="password" autocomplete="current-password" required placeholder="Nhập DASHBOARD_TOKEN...">
           <button type="submit" class="btn btn-primary shine">Mở khoá</button>
@@ -111,9 +112,7 @@
               Một bot duy nhất cho mọi trải nghiệm cộng đồng: Ma Sói 2.0 có phòng riêng &amp; hình ảnh, trải bài Tarot 78 lá, nuôi Pet RPG, Store &amp; VNĐ Buyer Tiers, Tinder, Confession, Kinh tế Coin và hệ thống bảo vệ hoạt động 24/7.
             </p>
             <div class="hero-cta">
-              <a href="#manage" class="btn btn-primary shine">
-                ⚡ Quản lý Bot &amp; Server
-              </a>
+              <a href="#commands" class="btn btn-primary shine">📚 Khám phá Lệnh</a>
               <a id="heroDiscordBtn" href="https://discord.gg/ZmSHyCZPYt" target="_blank" rel="noopener noreferrer" class="btn btn-discord shine">
                 Tham gia Cộng Đồng
               </a>
@@ -202,408 +201,6 @@
           <div class="kpi-card"><span class="kpi-label">RAM (RSS)</span><span class="kpi-val num" id="sMem">–</span></div>
           <div class="kpi-card"><span class="kpi-label">Tự phục hồi</span><span class="kpi-val num" id="sRecoveries">–</span></div>
           <div class="kpi-card"><span class="kpi-label">Shard</span><span class="kpi-val num" id="sShards">–</span></div>
-        </div>
-      </section>
-
-      <!-- Online Bot & Server Management Control Center -->
-      <section id="manage" class="block">
-        <div class="sec-head reveal">
-          <span class="sec-kicker">Trung tâm điều khiển trực tuyến</span>
-          <h2>Quản Lý Bot &amp; Server Discord Online</h2>
-          <p>Điều khiển trạng thái bot, cấu hình kênh/role, bảo mật Anti-Nuke, gửi Embed, kiểm duyệt thành viên và đăng tin cập nhật ngay trên trình duyệt.</p>
-        </div>
-
-        <!-- Auth Gate when viewing as public guest -->
-        <div id="panelGate" class="card panel-gate reveal">
-          <div>
-            <h3>🔐 Mở Khoá Trung Tâm Quản Lý GZW</h3>
-            <p>Để bảo vệ máy chủ Discord của bạn, mọi thao tác chỉnh sửa bot &amp; quản trị server yêu cầu xác thực quản trị viên.</p>
-            <div class="gate-steps">
-              <div class="gate-step"><span>1️⃣</span><span>Gõ lệnh <code>/dashboard</code> trong server Discord để nhận <strong>link đăng nhập nhanh</strong> (hiệu lực 4 giờ, không cần nhớ mật khẩu).</span></div>
-              <div class="gate-step"><span>2️⃣</span><span>Hoặc nhập mã <code>DASHBOARD_TOKEN</code> ở khung bên cạnh để truy cập toàn quyền quản trị hệ thống.</span></div>
-            </div>
-          </div>
-          <form id="panelUnlockForm" class="gate-form">
-            <label for="panelTokenInput">Nhập mã quản trị (DASHBOARD_TOKEN)</label>
-            <div class="field-group">
-              <input id="panelTokenInput" class="input" type="password" autocomplete="current-password" placeholder="Nhập mã truy cập..." required>
-            </div>
-            <button type="submit" class="btn btn-primary shine" style="width:100%">⚡ Kết nối Bảng Quản Lý</button>
-            <p id="panelGateMsg" style="margin:10px 0 0;font-size:13px;color:var(--bad);min-height:1.3em"></p>
-          </form>
-        </div>
-
-        <!-- Unlocked Full Online Control Panel -->
-        <div id="panelWorkspace" class="card panel-shell" hidden>
-          <div class="panel-topbar">
-            <div class="panel-admin-badge">
-              <img id="panelAdminAvatar" class="panel-admin-avatar" alt="" hidden>
-              <div id="panelAdminFallback" class="panel-admin-avatar">AD</div>
-              <div>
-                <div style="font-weight:800;font-size:15px" id="panelAdminName">Quản trị viên</div>
-                <div style="font-size:12px;color:var(--ok)" id="panelAdminRole">Phiên quản trị đang hoạt động</div>
-              </div>
-            </div>
-            <div class="panel-guild-bar">
-              <select id="guildSelect" class="select" aria-label="Chọn server Discord"></select>
-              <button type="button" id="panelRefreshGuildBtn" class="btn btn-glass btn-sm">Tải lại</button>
-              <button type="button" id="panelLockBtn" class="btn btn-glass btn-sm">Khoá phiên</button>
-            </div>
-          </div>
-
-          <div class="panel-tabs" role="tablist">
-            <button type="button" class="panel-tab active" data-ptab="bot">🤖 Điều khiển Bot</button>
-            <button type="button" class="panel-tab" data-ptab="server">⚙️ Cấu hình Server</button>
-            <button type="button" class="panel-tab" data-ptab="security">🛡️ Bảo mật Anti-Nuke</button>
-            <button type="button" class="panel-tab" data-ptab="broadcast">📢 Gửi Tin &amp; Embed</button>
-            <button type="button" class="panel-tab" data-ptab="members">👥 Thành viên &amp; Mod</button>
-            <button type="button" class="panel-tab" data-ptab="audit">📜 Nhật ký &amp; Audit</button>
-          </div>
-
-          <!-- TAB 1: BOT CONTROL -->
-          <div class="panel-pane" id="pane-bot">
-            <div class="quick-actions">
-              <button type="button" id="btnSyncCommands" class="btn btn-primary btn-sm shine">🔄 Đồng bộ Slash Commands</button>
-              <button type="button" id="btnReloadCommands" class="btn btn-glass btn-sm">📦 Tải lại Module Lệnh</button>
-              <button type="button" id="btnBackupNow" class="btn btn-glass btn-sm">💾 Sao lưu SQLite ngay</button>
-            </div>
-            <div class="panel-grid-2">
-              <form id="presenceForm" class="panel-box">
-                <h4>🎭 Trạng Thái &amp; Hoạt Động Bot</h4>
-                <div class="field-row">
-                  <div class="field-group">
-                    <label for="botStatusSel">Trạng thái</label>
-                    <select id="botStatusSel" class="select" style="width:100%">
-                      <option value="dnd">🔴 Không làm phiền (DND)</option>
-                      <option value="online">🟢 Trực tuyến (Online)</option>
-                      <option value="idle">🟡 Chờ (Idle)</option>
-                      <option value="invisible">⚫ Ẩn (Invisible)</option>
-                    </select>
-                  </div>
-                  <div class="field-group">
-                    <label for="botActTypeSel">Loại hoạt động</label>
-                    <select id="botActTypeSel" class="select" style="width:100%">
-                      <option value="watching">Đang xem (Watching)</option>
-                      <option value="playing">Đang chơi (Playing)</option>
-                      <option value="listening">Đang nghe (Listening)</option>
-                      <option value="competing">Thi đấu (Competing)</option>
-                      <option value="custom">Trạng thái tuỳ chỉnh (Custom)</option>
-                    </select>
-                  </div>
-                </div>
-                <div class="field-group">
-                  <label for="botActText">Nội dung hiển thị</label>
-                  <input id="botActText" class="input" type="text" maxlength="128" placeholder="vd: 🌌 Cộng đồng GZW • gzw.hqmt.io.vn">
-                </div>
-                <div style="display:flex;gap:8px;flex-wrap:wrap">
-                  <button type="submit" class="btn btn-primary btn-sm shine">Áp dụng ngay</button>
-                  <button type="button" id="btnResetPresence" class="btn btn-glass btn-sm">Về xoay vòng tự động</button>
-                </div>
-              </form>
-
-              <form id="announceUpdateForm" class="panel-box">
-                <h4>📢 Đăng Cập Nhật Lên #update-logs</h4>
-                <div class="field-row">
-                  <div class="field-group">
-                    <label for="updVersion">Phiên bản</label>
-                    <input id="updVersion" class="input" type="text" placeholder="v2.5.1" required>
-                  </div>
-                  <div class="field-group">
-                    <label for="updType">Loại cập nhật</label>
-                    <select id="updType" class="select" style="width:100%">
-                      <option value="feature">✨ Tính năng mới</option>
-                      <option value="major">🌌 Bản cập nhật lớn</option>
-                      <option value="fix">🛠️ Bản vá &amp; sửa lỗi</option>
-                      <option value="maintenance">⚙️ Tối ưu hệ thống</option>
-                    </select>
-                  </div>
-                </div>
-                <div class="field-group">
-                  <label for="updTitle">Tiêu đề</label>
-                  <input id="updTitle" class="input" type="text" placeholder="Tiêu đề ngắn gọn..." required>
-                </div>
-                <div class="field-group">
-                  <label for="updSummary">Mô tả ngắn</label>
-                  <input id="updSummary" class="input" type="text" placeholder="Lời mở đầu tự nhiên cho anh em trong server...">
-                </div>
-                <div class="field-group">
-                  <label for="updAdded">Có gì mới (mỗi ý 1 dòng hoặc cách bằng dấu ;)</label>
-                  <textarea id="updAdded" class="textarea" placeholder="Tính năng A; Tính năng B..."></textarea>
-                </div>
-                <div class="field-row">
-                  <div class="field-group">
-                    <label for="updImproved">Cải thiện</label>
-                    <input id="updImproved" class="input" type="text" placeholder="Tối ưu...">
-                  </div>
-                  <div class="field-group">
-                    <label for="updFixed">Đã sửa</label>
-                    <input id="updFixed" class="input" type="text" placeholder="Sửa lỗi...">
-                  </div>
-                </div>
-                <button type="submit" class="btn btn-primary btn-sm shine">🚀 Đăng Kèm Banner PNG</button>
-              </form>
-            </div>
-          </div>
-
-          <!-- TAB 2: SERVER SETTINGS & MODULES -->
-          <div class="panel-pane" id="pane-server" hidden>
-            <div class="panel-grid-2">
-              <form id="guildSettingsForm" class="panel-box">
-                <h4>⚙️ Cấu Hình Kênh &amp; Role Máy Chủ</h4>
-                <div class="field-group">
-                  <label for="setWelcomeCh">Kênh Chào Mừng (Welcome)</label>
-                  <select id="setWelcomeCh" class="select" style="width:100%"></select>
-                </div>
-                <div class="field-group">
-                  <label for="setAutoRole">Role Tự Động Khi Vào Server</label>
-                  <select id="setAutoRole" class="select" style="width:100%"></select>
-                </div>
-                <div class="field-group">
-                  <label for="setLogCh">Kênh Nhật Ký Kiểm Duyệt (Mod Log)</label>
-                  <select id="setLogCh" class="select" style="width:100%"></select>
-                </div>
-                <div class="field-group">
-                  <label for="setConfCh">Kênh Confession</label>
-                  <select id="setConfCh" class="select" style="width:100%"></select>
-                </div>
-                <div class="field-group">
-                  <label for="setConfRevCh">Kênh Duyệt Confession (Staff)</label>
-                  <select id="setConfRevCh" class="select" style="width:100%"></select>
-                </div>
-                <div class="field-group">
-                  <label for="setTinderCh">Kênh Tinder / Ghép Đôi</label>
-                  <select id="setTinderCh" class="select" style="width:100%"></select>
-                </div>
-                <div class="field-group">
-                  <label for="setUpdateCh">Kênh Báo Cập Nhật (#update-logs)</label>
-                  <select id="setUpdateCh" class="select" style="width:100%"></select>
-                </div>
-                <button type="submit" class="btn btn-primary btn-sm shine">💾 Lưu Cấu Hình Server</button>
-              </form>
-
-              <div class="panel-box">
-                <h4>🧩 Bật / Tạm Dừng Module</h4>
-                <p style="margin:0 0 14px;font-size:13px;color:var(--muted)">Tạm khoá hoặc mở lại nhanh từng tính năng trong server này khi cần bảo trì.</p>
-                <div id="moduleToggleGrid" class="module-grid"></div>
-              </div>
-            </div>
-          </div>
-
-          <!-- TAB 3: ANTI-NUKE & SECURITY -->
-          <div class="panel-pane" id="pane-security" hidden>
-            <div class="panel-grid-2">
-              <form id="antinukeForm" class="panel-box">
-                <h4>🛡️ Cấu Hình Anti-Nuke &amp; Chống Phá Hoại <span class="mini-pill ok" id="anHoneypotBadge">Honeypot: 0 ban</span></h4>
-                <div class="field-row">
-                  <div class="field-group">
-                    <label for="anEnabled">Trạng thái Anti-Nuke</label>
-                    <select id="anEnabled" class="select" style="width:100%">
-                      <option value="1">🟢 Đang bật bảo vệ</option>
-                      <option value="0">🔴 Tạm tắt</option>
-                    </select>
-                  </div>
-                  <div class="field-group">
-                    <label for="anMode">Chế độ xử lý</label>
-                    <select id="anMode" class="select" style="width:100%">
-                      <option value="enforce">⚔️ Enforce (Tự tước quyền &amp; chặn)</option>
-                      <option value="report">📢 Report (Chỉ ghi log cảnh báo)</option>
-                    </select>
-                  </div>
-                </div>
-                <div class="field-group">
-                  <label for="anLogCh">Kênh Log Bảo Mật</label>
-                  <select id="anLogCh" class="select" style="width:100%"></select>
-                </div>
-                <div class="field-row">
-                  <div class="field-group"><label for="anChDel">Giới hạn Xoá Kênh</label><input id="anChDel" class="input" type="number" min="1" max="20" value="5"></div>
-                  <div class="field-group"><label for="anRoleDel">Giới hạn Xoá Role</label><input id="anRoleDel" class="input" type="number" min="1" max="20" value="3"></div>
-                  <div class="field-group"><label for="anBanLim">Giới hạn Ban</label><input id="anBanLim" class="input" type="number" min="1" max="20" value="5"></div>
-                  <div class="field-group"><label for="anKickLim">Giới hạn Kick</label><input id="anKickLim" class="input" type="number" min="1" max="20" value="5"></div>
-                </div>
-                <div class="field-row">
-                  <div class="field-group"><label for="anWindow">Cửa sổ thời gian (giây)</label><input id="anWindow" class="input" type="number" min="10" max="600" value="60"></div>
-                  <div class="field-group">
-                    <label for="anDmOwner">Nhắn DM chủ server</label>
-                    <select id="anDmOwner" class="select" style="width:100%">
-                      <option value="1">Có gửi DM cảnh báo</option>
-                      <option value="0">Không gửi DM</option>
-                    </select>
-                  </div>
-                </div>
-                <button type="submit" class="btn btn-primary btn-sm shine">🛡️ Lưu Thiết Lập Bảo Mật</button>
-              </form>
-
-              <div class="panel-box">
-                <h4>🚨 Nhật Ký Anti-Nuke Gần Đây</h4>
-                <ul id="anLogList" class="plain incidents"></ul>
-              </div>
-            </div>
-          </div>
-
-          <!-- TAB 4: BROADCAST & EMBED BUILDER -->
-          <div class="panel-pane" id="pane-broadcast" hidden>
-            <div class="panel-grid-2">
-              <form id="broadcastForm" class="panel-box">
-                <h4>📢 Soạn Tin Nhắn &amp; Embed Trực Tiếp</h4>
-                <div class="field-row">
-                  <div class="field-group">
-                    <label for="bcChannel">Kênh gửi tới</label>
-                    <select id="bcChannel" class="select" style="width:100%"></select>
-                  </div>
-                  <div class="field-group">
-                    <label for="bcPing">Tag thông báo</label>
-                    <select id="bcPing" class="select" style="width:100%">
-                      <option value="">Không ping</option>
-                      <option value="@here">@here</option>
-                      <option value="@everyone">@everyone</option>
-                    </select>
-                  </div>
-                </div>
-                <div class="field-group">
-                  <label for="bcContent">Nội dung tin nhắn thường (tuỳ chọn)</label>
-                  <textarea id="bcContent" class="textarea" style="min-height:66px" placeholder="Nhập nội dung tin nhắn..."></textarea>
-                </div>
-                <div class="field-group" style="display:flex;align-items:center;gap:8px">
-                  <input id="bcUseEmbed" type="checkbox" checked>
-                  <label for="bcUseEmbed" style="margin:0;cursor:pointer">Đính kèm Embed chuyên nghiệp</label>
-                </div>
-                <div id="bcEmbedFields">
-                  <div class="field-group">
-                    <label for="bcTitle">Tiêu đề Embed</label>
-                    <input id="bcTitle" class="input" type="text" placeholder="📢 Thông báo từ GZW Community">
-                  </div>
-                  <div class="field-group">
-                    <label for="bcDesc">Nội dung Embed</label>
-                    <textarea id="bcDesc" class="textarea" placeholder="Hỗ trợ xuống dòng &amp; Markdown Discord (**in đậm**, *in nghiêng*)..."></textarea>
-                  </div>
-                  <div class="field-row">
-                    <div class="field-group">
-                      <label for="bcColor">Màu viền Embed</label>
-                      <div class="color-swatches" id="bcSwatches">
-                        <button type="button" class="swatch active" data-color="#a855f7" style="background:#a855f7" aria-label="Tím"></button>
-                        <button type="button" class="swatch" data-color="#ec4899" style="background:#ec4899" aria-label="Hồng"></button>
-                        <button type="button" class="swatch" data-color="#38bdf8" style="background:#38bdf8" aria-label="Xanh dương"></button>
-                        <button type="button" class="swatch" data-color="#10b981" style="background:#10b981" aria-label="Xanh lá"></button>
-                        <button type="button" class="swatch" data-color="#f59e0b" style="background:#f59e0b" aria-label="Vàng"></button>
-                        <button type="button" class="swatch" data-color="#ef4444" style="background:#ef4444" aria-label="Đỏ"></button>
-                        <input id="bcColor" class="input" type="text" value="#a855f7" style="width:94px;padding:6px 10px">
-                      </div>
-                    </div>
-                    <div class="field-group">
-                      <label for="bcFooter">Chân trang (Footer)</label>
-                      <input id="bcFooter" class="input" type="text" value="GZW Community • Thông báo chính thức">
-                    </div>
-                  </div>
-                  <div class="field-group">
-                    <label for="bcImage">Link ảnh lớn (Image URL - tuỳ chọn)</label>
-                    <input id="bcImage" class="input" type="url" placeholder="https://...">
-                  </div>
-                </div>
-                <button type="submit" class="btn btn-primary btn-sm shine">📨 Gửi Lên Kênh Discord</button>
-              </form>
-
-              <div class="panel-box">
-                <h4>👀 Xem Trước Trên Discord</h4>
-                <div class="discord-preview">
-                  <div class="dc-msg-head">
-                    <div class="dc-bot-av">GZW</div>
-                    <div><span class="dc-bot-tag">GZW Bot</span><span class="dc-app-badge">APP</span></div>
-                  </div>
-                  <p class="dc-content" id="prevContent" hidden></p>
-                  <div class="dc-embed" id="prevEmbed">
-                    <p class="dc-embed-title" id="prevTitle">📢 Thông báo từ GZW Community</p>
-                    <p class="dc-embed-desc" id="prevDesc">Nội dung Embed của bạn sẽ hiển thị trực tiếp tại đây...</p>
-                    <img id="prevImg" class="dc-embed-img" alt="" hidden>
-                    <div class="dc-embed-foot" id="prevFooter">GZW Community • Thông báo chính thức</div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- TAB 5: MEMBERS & MODERATION -->
-          <div class="panel-pane" id="pane-members" hidden>
-            <div class="panel-grid-2">
-              <div class="panel-box">
-                <h4>👥 Danh Sách &amp; Tìm Kiếm Thành Viên</h4>
-                <div style="display:flex;gap:8px;margin-bottom:14px">
-                  <input id="memberSearchInput" class="input" type="search" placeholder="Tìm tên hiển thị, username hoặc User ID...">
-                  <button type="button" id="memberSearchBtn" class="btn btn-primary btn-sm">Tìm</button>
-                </div>
-                <div id="memberList" class="member-list"></div>
-              </div>
-
-              <div class="panel-box" id="memberActionBox">
-                <h4>⚡ Thao Tác Quản Trị Thành Viên</h4>
-                <p id="selectedMemberHint" class="empty">Chọn một thành viên ở cột bên trái để xem chi tiết &amp; thực hiện kiểm duyệt, cấp role hoặc cộng Coin / VNĐ.</p>
-                <div id="selectedMemberPanel" hidden>
-                  <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">
-                    <img id="selMemAv" class="member-av" alt="">
-                    <div>
-                      <strong id="selMemName" style="font-size:16px"></strong>
-                      <div id="selMemId" style="font-size:12px;color:var(--muted);font-family:var(--mono)"></div>
-                    </div>
-                  </div>
-                  <div id="selMemBadges" class="member-stats" style="margin-bottom:14px"></div>
-                  <div class="field-group">
-                    <label for="modReason">Lý do thao tác</label>
-                    <input id="modReason" class="input" type="text" placeholder="Nhập lý do kiểm duyệt / ghi chú...">
-                  </div>
-                  <div class="field-row">
-                    <div class="field-group">
-                      <label for="modRoleSel">Cấp / Gỡ Role</label>
-                      <select id="modRoleSel" class="select" style="width:100%"></select>
-                    </div>
-                    <div class="field-group">
-                      <label for="modTimeoutMin">Thời lượng Timeout (phút)</label>
-                      <input id="modTimeoutMin" class="input" type="number" min="1" max="10080" value="10">
-                    </div>
-                  </div>
-                  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
-                    <button type="button" class="btn btn-glass btn-sm mod-op" data-op="add_role">+ Cấp Role</button>
-                    <button type="button" class="btn btn-glass btn-sm mod-op" data-op="remove_role">- Gỡ Role</button>
-                  </div>
-                  <div class="field-row">
-                    <div class="field-group">
-                      <label for="modCoinAmt">Cộng / Trừ GZW Coin (âm để trừ)</label>
-                      <div style="display:flex;gap:6px">
-                        <input id="modCoinAmt" class="input" type="number" placeholder="vd: 500">
-                        <button type="button" class="btn btn-glass btn-sm mod-op" data-op="adjust_coins">Cập nhật</button>
-                      </div>
-                    </div>
-                    <div class="field-group">
-                      <label for="modVndAmt">Cộng / Trừ VNĐ (tự sync Role Buyer)</label>
-                      <div style="display:flex;gap:6px">
-                        <input id="modVndAmt" class="input" type="number" placeholder="vd: 100000">
-                        <button type="button" class="btn btn-glass btn-sm mod-op" data-op="adjust_vnd">Cập nhật</button>
-                      </div>
-                    </div>
-                  </div>
-                  <div class="mod-btn-grid">
-                    <button type="button" class="btn btn-warn btn-sm mod-op" data-op="warn">⚠️ Cảnh cáo</button>
-                    <button type="button" class="btn btn-warn btn-sm mod-op" data-op="timeout">⏳ Timeout</button>
-                    <button type="button" class="btn btn-glass btn-sm mod-op" data-op="untimeout">🔓 Gỡ Timeout</button>
-                    <button type="button" class="btn btn-danger btn-sm mod-op" data-op="kick">👢 Kick</button>
-                    <button type="button" class="btn btn-danger btn-sm mod-op" data-op="ban">🔨 Ban</button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- TAB 6: AUDIT LOGS & MOD CASES -->
-          <div class="panel-pane" id="pane-audit" hidden>
-            <div class="panel-grid-2">
-              <div class="panel-box">
-                <h4>📜 Nhật Ký Kiểm Toán (Audit Log)</h4>
-                <ul id="panelAuditList" class="plain incidents"></ul>
-              </div>
-              <div class="panel-box">
-                <h4>⚖️ Hồ Sơ Kiểm Duyệt (Mod Cases)</h4>
-                <ul id="panelCasesList" class="plain incidents"></ul>
-              </div>
-            </div>
-          </div>
         </div>
       </section>
 
@@ -854,6 +451,19 @@
           </div>
         </div>
       </section>
+
+      <section class="section" id="masterCard" hidden>
+        <div class="card">
+          <h3 style="margin-top:0">🔑 Quản Lý Tất Cả Mã Truy Cập (Chủ Sở Hữu Tối Cao)</h3>
+          <p class="empty" style="margin-top:0">Chỉ ID <code>1015763488938938388</code> với mã đặc biệt mới thấy và điều khiển được bảng này.</p>
+          <div class="login-row" style="margin-bottom:12px">
+            <input id="newTokenLabel" class="input" type="text" placeholder="Tên gợi nhớ (vd: Staff Duyệt Đơn)">
+            <button id="createTokenBtn" type="button" class="btn btn-primary">+ Tạo mã truy cập</button>
+          </div>
+          <p id="createdTokenOut" style="font-family:monospace;color:var(--ok);margin:8px 0"></p>
+          <ul class="plain kv-list" id="masterTokensList"></ul>
+        </div>
+      </section>
     </div>
   </main>
 
@@ -909,6 +519,5 @@
   <div id="panelToast" class="panel-toast" role="status" aria-live="polite"></div>
   <script src="/title-effect.js"></script>
   <script src="/app.js"></script>
-  <script src="/panel.js"></script>
 </body>
 </html>

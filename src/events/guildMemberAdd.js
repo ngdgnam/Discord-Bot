@@ -1,6 +1,5 @@
 const config = require('../config/config');
-const db = require('../database/db');
-const { dispatchWelcome } = require('../services/welcome');
+const { welcomeMember } = require('../services/catchUp');
 
 module.exports = {
   name: 'guildMemberAdd',
@@ -8,14 +7,7 @@ module.exports = {
     try { require('../database/management').logMember(member.guild.id, member.id, 'join'); } catch {}
     if (!config.welcome.enabled) return;
 
-    const settings = db.prepare('SELECT welcomeChannelId, autoRoleId, welcomeMessage, welcomeTitle FROM guild_settings WHERE guildId = ?')
-      .get(member.guild.id) || {};
-
-    if (settings.autoRoleId) {
-      const role = member.guild.roles.cache.get(settings.autoRoleId);
-      if (role) await member.roles.add(role, 'Welcome auto-role').catch(() => {});
-    }
-
-    await dispatchWelcome(member, settings);
+    // Đi qua sổ cái chào mừng: mỗi lượt vào chỉ chào 1 lần (live / quét bù / thử lại dùng chung).
+    await welcomeMember(member, { source: 'live' });
   }
 };

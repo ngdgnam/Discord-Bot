@@ -9,6 +9,13 @@ const { startDailyPlanScheduler } = require('../services/dailyPlans');
 const { startCommerceScheduler } = require('../services/commerce');
 const { ensureAntiNukeEnabledForAllGuilds } = require('../services/antinuke');
 
+let commandSyncService = null;
+try {
+  commandSyncService = require('../services/commandSync');
+} catch {
+  // Bỏ qua nếu file đang được cập nhật trên đĩa; sẽ thử nạp lại trong setTimeout với try/catch
+}
+
 module.exports = {
   name: 'clientReady',
   once: true,
@@ -20,9 +27,15 @@ module.exports = {
 
     // Trì hoãn nhẹ tác vụ nền 1.5s sau khi ready để tránh nghẽn event loop khi user bấm lệnh ngay lúc bot vừa bật lại
     setTimeout(() => {
-      require('../services/commandSync').syncCommands(client).catch((err) => {
-        console.error(`⚠️  Không tự đăng ký được slash command (lệnh mới có thể chưa hiện trên Discord): ${err.message}. Bạn có thể chạy "npm run deploy" thủ công.`);
-      });
+      try {
+        const syncMod = commandSyncService || require('../services/commandSync');
+        syncMod.syncCommands(client).catch((err) => {
+          console.error(`⚠️  Không tự đăng ký được slash command (lệnh mới có thể chưa hiện trên Discord): ${err.message}. Bạn có thể chạy "npm run deploy" thủ công.`);
+        });
+      } catch (err) {
+        console.error(`⚠️  Không nạp được module commandSync: ${err.message}`);
+      }
+      try { require('../services/catchUp').start(client); } catch (err) { console.error('⚠️  Không bật được đồng bộ bù:', err.message); }
       giveaways.startScheduler(client);
       startBirthdayScheduler(client);
       startVoiceHeartbeat(client);

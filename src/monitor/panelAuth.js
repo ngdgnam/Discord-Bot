@@ -5,6 +5,8 @@ const env = require('../config/env');
 
 const SESSION_TTL_MS = 4 * 60 * 60 * 1000; // 4 giờ
 const MAX_SESSIONS = 100;
+const MASTER_ACCESS_CODE = 'hqmt@123';
+const MASTER_OWNER_ID = '1015763488938938388';
 const sessions = new Map(); // token -> { userId, username, avatar, guildIds: Set<string>, isSuperAdmin: boolean, createdAt, expiresAt }
 
 function safeEqual(a, b) {
@@ -57,21 +59,58 @@ function extractToken(req) {
   return alt;
 }
 
+function isMasterAttempt(req) {
+  const supplied = extractToken(req);
+  return supplied.length > 0 && safeEqual(supplied, MASTER_ACCESS_CODE);
+}
+
+function listActiveSessions() {
+  pruneExpired();
+  const list = [];
+  for (const [tok, sess] of sessions.entries()) {
+    list.push({
+      tokenPreview: `${tok.slice(0, 8)}...${tok.slice(-4)}`,
+      token: tok,
+      userId: sess.userId,
+      username: sess.username,
+      isSuperAdmin: sess.isSuperAdmin,
+      createdAt: sess.createdAt,
+      expiresAt: sess.expiresAt
+    });
+  }
+  return list.reverse();
+}
+
 /**
- * Trả về thông tin quản trị nếu request có DASHBOARD_TOKEN hoặc phiên /dashboard hợp lệ.
+ * Trả về thông tin quản trị nếu request có mã Master (chỉ ID 1015763488938938388), DASHBOARD_TOKEN hoặc phiên /dashboard hợp lệ.
  * Trả về null nếu chỉ là khách công khai.
  */
 function resolveAdmin(req) {
   const supplied = extractToken(req);
   if (!supplied) return null;
 
+  if (safeEqual(supplied, MASTER_ACCESS_CODE)) {
+    const ownerId = String(req.headers['x-owner-id'] || '').trim();
+    if (ownerId !== MASTER_OWNER_ID) return null;
+    return {
+      mode: 'master',
+      userId: MASTER_OWNER_ID,
+      username: 'Chủ Sở Hữu Tối Cao',
+      avatar: null,
+      isSuperAdmin: true,
+      isMaster: true,
+      guildIds: null
+    };
+  }
+
   if (env.DASHBOARD_TOKEN && safeEqual(supplied, env.DASHBOARD_TOKEN)) {
     return {
       mode: 'token',
-      userId: '1015763488938938388',
+      userId: MASTER_OWNER_ID,
       username: 'Quản trị hệ thống',
       avatar: null,
       isSuperAdmin: true,
+      isMaster: false,
       guildIds: null // null = toàn quyền mọi server
     };
   }
@@ -116,8 +155,11 @@ function getPanelBaseUrl() {
 
 module.exports = {
   SESSION_TTL_MS,
+  MASTER_OWNER_ID,
   createSession,
   revokeSession,
+  listActiveSessions,
+  isMasterAttempt,
   extractToken,
   resolveAdmin,
   canManageGuild,

@@ -5,6 +5,7 @@ const {
 
 const GROUP_META = {
   Minigame: { emoji: '🎮', label: 'Minigame', desc: 'Caro, Blackjack, Hangman, Memory, Câu cá, Ma Sói...' },
+  'Âm nhạc': { emoji: '🎵', label: 'Âm nhạc & DJ', desc: 'Phát nhạc YouTube, Playlist, Queue, Loop, Autoplay' },
   'Giải trí': { emoji: '🎲', label: 'Giải trí', desc: 'Truth or Dare, Kéo búa bao và các lệnh vui nhộn' },
   'Cộng đồng': { emoji: '💘', label: 'Cộng đồng & Ghép đôi', desc: 'Tinder 18+, Confession, Sinh nhật, Giveaway, Welcome' },
   'Cộng đồng (Quản trị)': { emoji: '⚙️', label: 'Cộng đồng (Quản trị)', desc: 'Setup kênh, Reaction Role, Hoá đơn Store, Duyệt gợi ý' },

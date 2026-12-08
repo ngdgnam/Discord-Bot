@@ -306,9 +306,14 @@ function start(client) {
     try {
       const pathname = (req.url || '/').split('?')[0];
       const isManageRoute = pathname.startsWith('/api/manage');
+      const isMasterRoute = pathname.startsWith('/api/master');
 
-      if (!isManageRoute && req.method !== 'GET' && req.method !== 'HEAD') {
+      if (!isManageRoute && !isMasterRoute && req.method !== 'GET' && req.method !== 'HEAD') {
         res.setHeader('Allow', 'GET, HEAD');
+        return sendJson(req, res, 405, { error: 'method_not_allowed' });
+      }
+      if (isMasterRoute && !['GET', 'POST', 'DELETE'].includes(req.method)) {
+        res.setHeader('Allow', 'GET, POST, DELETE');
         return sendJson(req, res, 405, { error: 'method_not_allowed' });
       }
       if (isManageRoute && !['GET', 'HEAD', 'POST'].includes(req.method)) {
@@ -344,16 +349,64 @@ function start(client) {
         return sendJson(req, res, status === 'offline' ? 503 : 200, body);
       }
 
+      if (pathname === '/api/master/sessions') {
+        const admin = panelAuth.resolveAdmin(req);
+        if (!admin || !admin.isMaster) {
+          return sendJson(req, res, 403, { error: 'owner_only', message: '⛔ Chỉ ID 1015763488938938388 với mã đặc biệt mới được quản lý các mã truy cập.' });
+        }
+        if (req.method === 'GET') {
+          return sendJson(req, res, 200, {
+            hasEnvToken: Boolean(env.DASHBOARD_TOKEN),
+            sessions: panelAuth.listActiveSessions()
+          });
+        }
+        if (req.method === 'POST') {
+          let body = '';
+          for await (const chunk of req) {
+            body += chunk;
+            if (body.length > 4096) break;
+          }
+          let parsed = {};
+          try { parsed = JSON.parse(body || '{}'); } catch { parsed = {}; }
+          const label = String(parsed.label || 'Staff Access').trim().slice(0, 40) || 'Staff Access';
+          const created = panelAuth.createSession({
+            userId: panelAuth.MASTER_OWNER_ID,
+            username: label,
+            isSuperAdmin: true
+          });
+          return sendJson(req, res, 201, { label, token: created.token, expiresAt: created.expiresAt });
+        }
+        if (req.method === 'DELETE') {
+          let body = '';
+          for await (const chunk of req) {
+            body += chunk;
+            if (body.length > 4096) break;
+          }
+          let parsed = {};
+          try { parsed = JSON.parse(body || '{}'); } catch { parsed = {}; }
+          const ok = panelAuth.revokeSession(parsed.token);
+          return sendJson(req, res, 200, { ok });
+        }
+      }
+
       if (pathname === '/api/status') {
         if (limited(`api:${ip}`, 120, 60_000)) return sendJson(req, res, 429, { error: 'too_many_requests' });
+        const admin = panelAuth.resolveAdmin(req);
+        if (panelAuth.isMasterAttempt(req) && !admin) {
+          if (limited(`fail:${ip}`, 10, 60_000)) return sendJson(req, res, 429, { error: 'too_many_requests' });
+          return sendJson(req, res, 403, {
+            error: 'owner_only',
+            message: '⛔ Mã truy cập đặc biệt chỉ dành riêng cho Chủ sở hữu (ID: 1015763488938938388)!',
+            tokenRequired: true
+          });
+        }
         if (!authorized(req)) {
           if (limited(`fail:${ip}`, 10, 60_000)) return sendJson(req, res, 429, { error: 'too_many_requests' });
           return sendJson(req, res, 401, { error: 'unauthorized', tokenRequired: true });
         }
-        const admin = panelAuth.resolveAdmin(req);
         const data = snapshot(client, Boolean(admin));
         data.canManage = Boolean(admin);
-        data.adminUser = admin ? { username: admin.username, mode: admin.mode, isSuperAdmin: admin.isSuperAdmin } : null;
+        data.adminUser = admin ? { username: admin.username, mode: admin.mode, isSuperAdmin: admin.isSuperAdmin, isMaster: Boolean(admin.isMaster) } : null;
         return sendJson(req, res, 200, data);
       }
 

@@ -44,7 +44,7 @@ async function generateMemberBanner(member) {
   }
 }
 
-function createWelcomePayload(member, settings = {}, { disablePing = false, bannerBuffer = null } = {}) {
+function createWelcomePayload(member, settings = {}, { disablePing = false, bannerBuffer = null, catchUp = false } = {}) {
   const guild = member.guild;
   const serverName = guild.name;
   const guildIcon = getGuildIcon(guild);
@@ -88,7 +88,8 @@ function createWelcomePayload(member, settings = {}, { disablePing = false, bann
   }
 
   return {
-    content: `👋 Welcome <@${member.id}> đến với **${serverName}**! ${roleMention}`,
+    content: `👋 Welcome <@${member.id}> đến với **${serverName}**! ${roleMention}`
+      + (catchUp ? '\n🙏 *Xin lỗi vì bot chào trễ — bot vừa bị gián đoạn một chút, giờ đã online lại rồi nhé!*' : ''),
     embeds: [embed],
     files,
     allowedMentions: disablePing
@@ -148,7 +149,7 @@ function createWelcomeDmPayload(member, { bannerBuffer = null } = {}) {
   };
 }
 
-async function dispatchWelcome(member, settings = {}) {
+async function dispatchWelcome(member, settings = {}, { catchUp = false, skipDm = false } = {}) {
   const channelId = settings.welcomeChannelId || DEFAULT_WELCOME_CHANNEL_ID;
   const channel = member.guild.channels.cache.get(channelId)
     || await member.guild.channels.fetch(channelId).catch(() => null);
@@ -159,7 +160,7 @@ async function dispatchWelcome(member, settings = {}) {
   let channelError = null;
   if (channel?.isTextBased()) {
     try {
-      await channel.send(createWelcomePayload(member, settings, { bannerBuffer }));
+      await channel.send(createWelcomePayload(member, settings, { bannerBuffer, catchUp }));
       channelSent = true;
     } catch (error) {
       channelError = error.message;
@@ -170,7 +171,7 @@ async function dispatchWelcome(member, settings = {}) {
   }
 
   let dmSent = false;
-  if (!member.user?.bot) {
+  if (!member.user?.bot && !skipDm) {
     dmSent = await member.send(createWelcomeDmPayload(member, { bannerBuffer })).then(() => true).catch(() => false);
   }
   return { channelId, channelSent, channelError, dmSent };
