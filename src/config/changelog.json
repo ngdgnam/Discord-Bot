@@ -17,6 +17,7 @@
         "Tối ưu toàn hệ thống cho Node.js 25.9.0: cache câu lệnh SQLite dựng sẵn, mmap & checkpoint WAL định kỳ, giới hạn cache Discord.js & sweeper chống đầy RAM/giật lag, cache avatar cho bộ vẽ thẻ và cache danh mục lệnh trên dashboard.",
         "Loại bỏ các file/lệnh dư thừa (gộp /quests cũ vào /quest, bỏ script relay cũ không còn dùng)."
       ],
+      "fixed": [],
       "note": "Thử ngay /quest view và /love interact để trải nghiệm hệ thống mới!",
       "author": "GZW Team"
     },
