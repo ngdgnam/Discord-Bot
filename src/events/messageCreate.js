@@ -11,8 +11,25 @@ const ownerTools = require('../services/ownerTools');
 const { recordChat } = require('../database/activity');
 const antiScam = require('../services/antiScam');
 
-// Theo dõi spam đơn giản trong bộ nhớ: Map<userId, number[]> (timestamps)
+// Theo dõi spam & cooldown quest chat gọn nhẹ (có dọn định kỳ tránh phình RAM)
 const messageLog = new Map();
+const questChatCooldown = new Map();
+const QUEST_CHAT_COOLDOWN_MS = 5000;
+
+const stmtGetAfk = db.prepare('SELECT message FROM afk_states WHERE guildId = ? AND userId = ?');
+const stmtDelAfk = db.prepare('DELETE FROM afk_states WHERE guildId = ? AND userId = ?');
+
+setInterval(() => {
+  const now = Date.now();
+  for (const [uid, ts] of messageLog) {
+    const alive = ts.filter((t) => now - t < config.automod.intervalMs);
+    if (alive.length) messageLog.set(uid, alive);
+    else messageLog.delete(uid);
+  }
+  for (const [key, lastAt] of questChatCooldown) {
+    if (now - lastAt > QUEST_CHAT_COOLDOWN_MS * 2) questChatCooldown.delete(key);
+  }
+}, 5 * 60_000).unref();
 
 function checkSpam(userId) {
   const now = Date.now();
@@ -29,11 +46,9 @@ module.exports = {
 
     if (await antiScam.handleMessage(message)) return;
 
-    const afk = db.prepare('SELECT * FROM afk_states WHERE guildId = ? AND userId = ?')
-      .get(message.guild.id, message.author.id);
+    const afk = stmtGetAfk.get(message.guild.id, message.author.id);
     if (afk) {
-      db.prepare('DELETE FROM afk_states WHERE guildId = ? AND userId = ?')
-        .run(message.guild.id, message.author.id);
+      stmtDelAfk.run(message.guild.id, message.author.id);
       await message.channel.send({ content: `👋 ${message.author} đã trở lại${afk.message ? ` sau AFK: **${afk.message}**` : '.'}`, allowedMentions: { users: [message.author.id] } }).catch(() => {});
     }
 
@@ -56,19 +71,34 @@ module.exports = {
 
     recordChat(message.guild.id, message.author.id);
 
+    // ---- Nhiệm vụ trò chuyện (chống spam: tối thiểu 2 ký tự hoặc có đính kèm, giãn 5s/lượt) ----
+    const hasContent = message.content.trim().length >= 2 || message.attachments.size > 0;
+    let questCompletedNow = [];
+    if (hasContent) {
+      const qKey = `${message.guild.id}:${message.author.id}`;
+      const now = Date.now();
+      const last = questChatCooldown.get(qKey) || 0;
+      if (now - last >= QUEST_CHAT_COOLDOWN_MS) {
+        questChatCooldown.set(qKey, now);
+        try {
+          questCompletedNow = eco.progressQuests(message.guild.id, message.author.id, 'message', 1, now);
+          for (const q of questCompletedNow) {
+            flashNotice(message.channel, `✅ ${message.author} hoàn thành nhiệm vụ **${q.name}** · +${q.reward} ${gzw.currency.emoji}`);
+          }
+        } catch (err) {
+          console.error('⚠️  Lỗi GZW CORE (quest message):', err);
+        }
+      }
+    }
+
     // ---- Leveling / XP ----
     if (config.leveling.enabled && canGainXp(message.guild.id, message.author.id, config.leveling.cooldownSeconds)) {
       const [min, max] = config.leveling.xpPerMessage;
       const amount = Math.floor(Math.random() * (max - min + 1)) + min;
       const { newLevel } = addXp(message.guild.id, message.author.id, amount);
 
-      // ---- GZW CORE: nhiệm vụ chat + thành tích ----
-      // Chỉ đếm khi được cộng XP (tối đa 1 lượt/cooldown) để chat spam không farm được nhiệm vụ.
+      // ---- GZW CORE: thành tích tự động ----
       try {
-        const completed = eco.progressQuests(message.guild.id, message.author.id, 'message', 1);
-        for (const q of completed) {
-          flashNotice(message.channel, `✅ ${message.author} hoàn thành nhiệm vụ **${q.name}** · +${q.reward} ${gzw.currency.emoji}`);
-        }
         const earned = await checkAutoAchievements(message.guild, message.author.id, { level: newLevel });
         for (const a of earned) {
           flashNotice(message.channel, `🏅 ${message.author} đạt thành tích **${a.name}**${a.reward ? ` · +${a.reward} ${gzw.currency.emoji}` : ''}`, 15000);
@@ -76,6 +106,13 @@ module.exports = {
       } catch (err) {
         console.error('⚠️  Lỗi GZW CORE (messageCreate):', err);
       }
+    } else if (questCompletedNow.length) {
+      try {
+        const earned = await checkAutoAchievements(message.guild, message.author.id);
+        for (const a of earned) {
+          flashNotice(message.channel, `🏅 ${message.author} đạt thành tích **${a.name}**${a.reward ? ` · +${a.reward} ${gzw.currency.emoji}` : ''}`, 15000);
+        }
+      } catch { /* bỏ qua */ }
     }
   }
 };

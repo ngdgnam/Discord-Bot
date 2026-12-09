@@ -221,6 +221,38 @@ function readChangelogData() {
   };
 }
 
+let cachedCatalogRef = null;
+let cachedCatalogSize = -1;
+let cachedCatalog = [];
+
+function getCommandCatalog(client) {
+  const cmds = client?.commands;
+  if (!cmds) return [];
+  if (cmds === cachedCatalogRef && cmds.size === cachedCatalogSize) {
+    return cachedCatalog;
+  }
+  cachedCatalogRef = cmds;
+  cachedCatalogSize = cmds.size;
+  cachedCatalog = [...cmds.values()].map((c) => {
+    const json = c.data && typeof c.data.toJSON === 'function' ? c.data.toJSON() : {};
+    const subObjs = Array.isArray(json.options)
+      ? json.options.filter((o) => o.type === 1).map((o) => ({ name: o.name, description: o.description || '' }))
+      : [];
+    const hasAdminPerm = Boolean(json.default_member_permissions)
+      || /quản trị/i.test(String(c.group || ''));
+    return {
+      name: json.name || c.data?.name || '',
+      description: json.description || c.data?.description || '',
+      group: c.group || 'Tiện ích',
+      permission: hasAdminPerm ? 'Quản trị' : 'Mọi người',
+      cooldown: Number(c.cooldown || 0),
+      subcommands: subObjs.map((s) => s.name),
+      subcommandDetails: subObjs
+    };
+  }).sort((a, b) => a.name.localeCompare(b.name));
+  return cachedCatalog;
+}
+
 function snapshot(client, full) {
   const mem = process.memoryUsage();
   const ready = gatewayStatus(client).ok;
@@ -234,25 +266,7 @@ function snapshot(client, full) {
     roles += guild.roles?.cache?.size || 0;
   }
 
-  const commandCatalog = client.commands
-    ? [...client.commands.values()].map((c) => {
-        const json = c.data && typeof c.data.toJSON === 'function' ? c.data.toJSON() : {};
-        const subObjs = Array.isArray(json.options)
-          ? json.options.filter((o) => o.type === 1).map((o) => ({ name: o.name, description: o.description || '' }))
-          : [];
-        const hasAdminPerm = Boolean(json.default_member_permissions)
-          || /quản trị/i.test(String(c.group || ''));
-        return {
-          name: json.name || c.data?.name || '',
-          description: json.description || c.data?.description || '',
-          group: c.group || 'Tiện ích',
-          permission: hasAdminPerm ? 'Quản trị' : 'Mọi người',
-          cooldown: Number(c.cooldown || 0),
-          subcommands: subObjs.map((s) => s.name),
-          subcommandDetails: subObjs
-        };
-      }).sort((a, b) => a.name.localeCompare(b.name))
-    : [];
+  const commandCatalog = getCommandCatalog(client);
 
   const botId = client.user?.id || env.CLIENT_ID || '';
   const inviteUrl = botId
@@ -363,10 +377,18 @@ function start(client, { standby = false, leaderPid = null } = {}) {
     return activeServer;
   }
 
-  // Leader định kỳ ghi snapshot gọn vào SQLite (backup_state) để worker phụ (Standby) trên Passenger trả /health & /api/status chuẩn
-  const snapTimer = setInterval(() => publishLeaderSnapshot(client), 5_000);
-  snapTimer.unref();
-  if (!standby) setTimeout(() => publishLeaderSnapshot(client), 1500).unref();
+  // Chỉ cần ghi snapshot định kỳ khi chạy đa worker trên Phusion Passenger (để Standby đọc /health & /api/status)
+  const inPassenger = Boolean(
+    process.env.IN_PASSENGER
+    || process.env.LSNODE_SOCKET
+    || typeof global.PhusionPassenger !== 'undefined'
+    || Object.keys(process.env).some((k) => k.startsWith('PASSENGER_'))
+  );
+  if (inPassenger && !standby) {
+    const snapTimer = setInterval(() => publishLeaderSnapshot(client), 10_000);
+    snapTimer.unref();
+    setTimeout(() => publishLeaderSnapshot(client), 1500).unref();
+  }
 
   const server = http.createServer(async (req, res) => {
     try {

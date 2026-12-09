@@ -46,17 +46,37 @@ function wrapLines(text, maxChars = 54, maxLines = 2) {
   return lines.slice(0, maxLines);
 }
 
+const AVATAR_CACHE_TTL_MS = 10 * 60_000;
+const AVATAR_CACHE_MAX = 150;
+const avatarCache = new Map();
+
 async function fetchImageDataUri(url, timeoutMs = 4500) {
   if (!url || typeof fetch !== 'function') return null;
+  const cleanUrl = String(url).replace(/\.webp(\?|$)/i, '.png$1');
+  const now = Date.now();
+  const cached = avatarCache.get(cleanUrl);
+  if (cached && cached.expiresAt > now) {
+    // Refresh LRU order
+    avatarCache.delete(cleanUrl);
+    avatarCache.set(cleanUrl, cached);
+    return cached.uri;
+  }
   try {
-    const cleanUrl = String(url).replace(/\.webp(\?|$)/i, '.png$1');
     const res = await fetch(cleanUrl, { signal: AbortSignal.timeout(timeoutMs) });
     if (!res.ok) return null;
     const buf = Buffer.from(await res.arrayBuffer());
     if (!buf.length || buf.length > 4 * 1024 * 1024) return null;
     const rawType = String(res.headers.get('content-type') || 'image/png').split(';')[0].trim().toLowerCase();
     const mime = ['image/png', 'image/jpeg', 'image/jpg', 'image/gif'].includes(rawType) ? rawType : 'image/png';
-    return `data:${mime};base64,${buf.toString('base64')}`;
+    const uri = `data:${mime};base64,${buf.toString('base64')}`;
+    if (buf.length <= 256 * 1024) {
+      if (avatarCache.size >= AVATAR_CACHE_MAX) {
+        const oldestKey = avatarCache.keys().next().value;
+        if (oldestKey) avatarCache.delete(oldestKey);
+      }
+      avatarCache.set(cleanUrl, { uri, expiresAt: now + AVATAR_CACHE_TTL_MS });
+    }
+    return uri;
   } catch {
     return null;
   }
@@ -584,7 +604,292 @@ async function renderMarriageCard({
   }
 }
 
+function renderActionArt(actionKey) {
+  switch (actionKey) {
+    case 'kiss':
+      return `
+        <path d="${heartPathAt(480, 198, 66)}" fill="url(#actGrad)" />
+        <path d="${heartPathAt(442, 162, 24)}" fill="#f472b6" opacity="0.9" />
+        <path d="${heartPathAt(522, 166, 20)}" fill="#38bdf8" opacity="0.88" />
+        ${sparkleAt(480, 148, 9, '#f8fafc', 0.95)}
+      `;
+    case 'cuddle':
+      return `
+        <circle cx="464" cy="202" r="36" fill="none" stroke="#38bdf8" stroke-width="5" opacity="0.9" />
+        <circle cx="496" cy="202" r="36" fill="none" stroke="#ec4899" stroke-width="5" opacity="0.9" />
+        <path d="${heartPathAt(480, 202, 34)}" fill="url(#actGrad)" />
+        ${sparkleAt(480, 152, 8, '#c084fc', 0.95)}
+      `;
+    case 'pat':
+      return `
+        <circle cx="480" cy="204" r="44" fill="#130d2b" stroke="url(#actGrad)" stroke-width="3" />
+        <path d="M 454 202 Q 480 166 506 202" fill="none" stroke="#38bdf8" stroke-width="5" stroke-linecap="round" />
+        <path d="M 462 218 Q 480 192 498 218" fill="none" stroke="#f472b6" stroke-width="4" stroke-linecap="round" />
+        ${sparkleAt(450, 168, 9, '#38bdf8', 0.95)}
+        ${sparkleAt(512, 168, 9, '#ec4899', 0.95)}
+        ${sparkleAt(480, 148, 8, '#f8fafc', 0.9)}
+      `;
+    case 'hand':
+      return `
+        <path d="M 426 206 C 446 168, 474 168, 480 206 C 486 244, 514 244, 534 206" fill="none" stroke="#38bdf8" stroke-width="5.5" stroke-linecap="round" />
+        <path d="M 426 206 C 446 244, 474 244, 480 206 C 486 168, 514 168, 534 206" fill="none" stroke="#ec4899" stroke-width="5.5" stroke-linecap="round" />
+        <path d="${heartPathAt(480, 206, 26)}" fill="#f8fafc" />
+      `;
+    case 'flower':
+      return `
+        <line x1="480" y1="210" x2="480" y2="254" stroke="#38bdf8" stroke-width="4" stroke-linecap="round" />
+        <line x1="464" y1="204" x2="478" y2="250" stroke="#a855f7" stroke-width="3.2" stroke-linecap="round" />
+        <line x1="496" y1="204" x2="482" y2="250" stroke="#a855f7" stroke-width="3.2" stroke-linecap="round" />
+        <circle cx="480" cy="182" r="22" fill="#ec4899" />
+        <circle cx="458" cy="196" r="18" fill="#a855f7" />
+        <circle cx="502" cy="196" r="18" fill="#38bdf8" />
+        <circle cx="480" cy="194" r="12" fill="#f8fafc" opacity="0.92" />
+        <polygon points="462,226 498,226 480,256" fill="url(#actGrad)" opacity="0.82" />
+      `;
+    case 'date':
+      return `
+        <rect x="456" y="196" width="16" height="46" rx="6" fill="#1e153d" stroke="#38bdf8" stroke-width="2" />
+        <ellipse cx="464" cy="184" rx="6" ry="11" fill="#38bdf8" />
+        <rect x="488" y="184" width="18" height="58" rx="6" fill="#23123b" stroke="#ec4899" stroke-width="2" />
+        <ellipse cx="497" cy="170" rx="7" ry="12" fill="#f472b6" />
+        <rect x="442" y="242" width="76" height="7" rx="3.5" fill="url(#actGrad)" />
+        <path d="${heartPathAt(480, 152, 24)}" fill="#c084fc" />
+      `;
+    case 'gift':
+      return `
+        <rect x="446" y="186" width="68" height="56" rx="10" fill="#150d2e" stroke="url(#actGrad)" stroke-width="3" />
+        <rect x="440" y="174" width="80" height="18" rx="6" fill="#1f1242" stroke="#ec4899" stroke-width="2.2" />
+        <rect x="474" y="174" width="12" height="68" fill="#38bdf8" opacity="0.9" />
+        <ellipse cx="468" cy="166" rx="13" ry="8" fill="none" stroke="#f472b6" stroke-width="3.2" />
+        <ellipse cx="492" cy="166" rx="13" ry="8" fill="none" stroke="#38bdf8" stroke-width="3.2" />
+        ${sparkleAt(480, 148, 8, '#f8fafc', 0.95)}
+      `;
+    case 'stargaze':
+      return `
+        <path d="M 498 164 A 34 34 0 1 0 498 232 A 25 25 0 1 1 498 164 Z" fill="url(#actGrad)" />
+        ${sparkleAt(456, 174, 11, '#38bdf8', 0.95)}
+        ${sparkleAt(512, 186, 10, '#f472b6', 0.95)}
+        ${sparkleAt(496, 224, 8, '#f8fafc', 0.9)}
+        <line x1="436" y1="226" x2="520" y2="160" stroke="#38bdf8" stroke-width="2.2" stroke-dasharray="6 5" opacity="0.7" />
+      `;
+    case 'coffee':
+      return `
+        <rect x="444" y="196" width="32" height="40" rx="8" fill="#121833" stroke="#38bdf8" stroke-width="2.6" />
+        <path d="M 476 206 C 484 206, 484 224, 476 224" fill="none" stroke="#38bdf8" stroke-width="2.6" />
+        <rect x="488" y="196" width="32" height="40" rx="8" fill="#26102d" stroke="#ec4899" stroke-width="2.6" />
+        <path d="M 520 206 C 528 206, 528 224, 520 224" fill="none" stroke="#ec4899" stroke-width="2.6" />
+        <path d="M 456 188 Q 460 176 456 166" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" />
+        <path d="M 500 188 Q 504 176 500 166" fill="none" stroke="#f472b6" stroke-width="2.2" stroke-linecap="round" />
+        <path d="${heartPathAt(482, 166, 20)}" fill="#c084fc" />
+      `;
+    case 'dance':
+      return `
+        <circle cx="480" cy="202" r="46" fill="none" stroke="url(#actGrad)" stroke-width="2.6" stroke-dasharray="10 6" />
+        <path d="M 466 222 L 466 176 L 502 168 L 502 214" fill="none" stroke="#38bdf8" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" />
+        <circle cx="458" cy="224" r="9" fill="#ec4899" />
+        <circle cx="494" cy="216" r="9" fill="#38bdf8" />
+        ${sparkleAt(442, 174, 8, '#f472b6', 0.9)}
+        ${sparkleAt(518, 224, 8, '#38bdf8', 0.9)}
+      `;
+    case 'peck':
+      return `
+        <path d="${heartPathAt(480, 186, 48)}" fill="url(#actGrad)" />
+        <path d="M 444 226 Q 480 202 516 226" fill="none" stroke="#38bdf8" stroke-width="4" stroke-linecap="round" />
+        ${sparkleAt(442, 168, 8, '#38bdf8', 0.95)}
+        ${sparkleAt(518, 168, 8, '#f472b6', 0.95)}
+      `;
+    case 'feed':
+      return `
+        <polygon points="448,226 512,226 502,194 458,194" fill="#1b1038" stroke="#ec4899" stroke-width="2.8" />
+        <path d="M 454 194 Q 480 172 506 194" fill="none" stroke="#38bdf8" stroke-width="4.5" stroke-linecap="round" />
+        <circle cx="480" cy="176" r="10" fill="#f472b6" />
+        ${sparkleAt(446, 172, 8, '#38bdf8', 0.9)}
+        ${sparkleAt(514, 172, 8, '#c084fc', 0.9)}
+      `;
+    case 'poke':
+      return `
+        <circle cx="480" cy="204" r="46" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-dasharray="6 5" opacity="0.65" />
+        <circle cx="480" cy="204" r="30" fill="none" stroke="#ec4899" stroke-width="3" opacity="0.85" />
+        <path d="${heartPathAt(480, 204, 28)}" fill="url(#actGrad)" />
+        ${sparkleAt(516, 168, 9, '#f8fafc', 0.95)}
+      `;
+    case 'tickle':
+      return `
+        <path d="M 436 194 Q 452 172 468 194 T 500 194 T 524 194" fill="none" stroke="#38bdf8" stroke-width="4.5" stroke-linecap="round" />
+        <path d="M 442 220 Q 458 198 474 220 T 506 220" fill="none" stroke="#ec4899" stroke-width="4.5" stroke-linecap="round" />
+        ${sparkleAt(480, 158, 10, '#c084fc', 0.95)}
+        ${sparkleAt(522, 224, 8, '#38bdf8', 0.9)}
+      `;
+    case 'blush':
+      return `
+        <ellipse cx="452" cy="212" rx="18" ry="9" fill="#ec4899" opacity="0.55" />
+        <ellipse cx="508" cy="212" rx="18" ry="9" fill="#ec4899" opacity="0.55" />
+        <path d="${heartPathAt(480, 184, 38)}" fill="url(#actGrad)" />
+        ${sparkleAt(446, 164, 8, '#f472b6', 0.95)}
+        ${sparkleAt(514, 164, 8, '#38bdf8', 0.95)}
+      `;
+    case 'wink':
+      return `
+        <path d="M 442 204 Q 460 186 476 204" fill="none" stroke="#38bdf8" stroke-width="4.5" stroke-linecap="round" />
+        <circle cx="504" cy="200" r="10" fill="#ec4899" />
+        <circle cx="507" cy="197" r="3.5" fill="#f8fafc" />
+        <path d="${heartPathAt(524, 166, 22)}" fill="#f472b6" />
+        ${sparkleAt(448, 168, 9, '#c084fc', 0.95)}
+      `;
+    case 'sleep':
+      return `
+        <path d="M 492 168 A 34 34 0 1 0 492 236 A 24 24 0 1 1 492 168 Z" fill="url(#actGrad)" />
+        <text x="502" y="182" fill="#38bdf8" font-size="18" font-weight="900" font-family="${FONT}">Z</text>
+        <text x="518" y="166" fill="#f472b6" font-size="14" font-weight="900" font-family="${FONT}">z</text>
+        ${sparkleAt(448, 176, 8, '#c084fc', 0.9)}
+      `;
+    case 'loveletter':
+      return `
+        <rect x="434" y="176" width="92" height="60" rx="10" fill="#150d2e" stroke="url(#actGrad)" stroke-width="2.8" />
+        <path d="M 436 180 L 480 212 L 524 180" fill="none" stroke="#38bdf8" stroke-width="2.6" stroke-linejoin="round" />
+        <path d="${heartPathAt(480, 210, 24)}" fill="#ec4899" />
+        ${sparkleAt(480, 154, 9, '#f472b6', 0.95)}
+      `;
+    case 'promise':
+      return `
+        <circle cx="464" cy="212" r="24" fill="none" stroke="#38bdf8" stroke-width="5" />
+        <circle cx="496" cy="212" r="24" fill="none" stroke="#ec4899" stroke-width="5" />
+        <polygon points="464,174 475,184 464,194 453,184" fill="#38bdf8" stroke="#f8fafc" stroke-width="1.2" />
+        <polygon points="496,174 507,184 496,194 485,184" fill="#f472b6" stroke="#f8fafc" stroke-width="1.2" />
+        ${sparkleAt(480, 156, 10, '#c084fc', 0.95)}
+      `;
+    case 'hug':
+    default:
+      return `
+        <path d="${heartPathAt(480, 204, 72)}" fill="url(#actGrad)" />
+        <path d="M 442 204 A 42 42 0 0 1 518 204" fill="none" stroke="#38bdf8" stroke-width="3.2" stroke-linecap="round" opacity="0.85" />
+        <path d="M 518 208 A 42 42 0 0 1 442 208" fill="none" stroke="#f472b6" stroke-width="3.2" stroke-linecap="round" opacity="0.85" />
+        ${sparkleAt(480, 150, 9, '#f8fafc', 0.95)}
+      `;
+  }
+}
+
+/**
+ * Banner 3: Thẻ hành động tương tác Love (12 chủ đề) — Độc quyền GZW Đen + Tím + Xanh + Hồng.
+ */
+async function renderLoveActionBanner({
+  actionKey = 'hug',
+  actionLabel = 'Ôm thật chặt',
+  badge = 'WARM EMBRACE',
+  actorName = 'User A',
+  targetName = 'User B',
+  actorAvatar = null,
+  targetAvatar = null,
+  gainText = '',
+  subtitle = 'GZW • AFFECTION ACTION'
+} = {}) {
+  if (!Resvg) return null;
+
+  const [av1, av2] = await Promise.all([
+    fetchImageDataUri(actorAvatar),
+    fetchImageDataUri(targetAvatar)
+  ]);
+
+  const W = 960;
+  const H = 440;
+  const stars = [
+    [66, 86, 1.5, '#38bdf8', 0.75], [142, 322, 1.3, '#c084fc', 0.65], [336, 98, 1.4, '#f472b6', 0.7],
+    [624, 96, 1.4, '#38bdf8', 0.7], [834, 326, 1.3, '#ec4899', 0.7], [894, 88, 1.6, '#ec4899', 0.75]
+  ];
+
+  const svg = `
+<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+  <defs>
+    <linearGradient id="actBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#05040b" />
+      <stop offset="50%" stop-color="#110824" />
+      <stop offset="100%" stop-color="#061224" />
+    </linearGradient>
+    <radialGradient id="actCyan" cx="18%" cy="32%" r="44%">
+      <stop offset="0%" stop-color="#0ea5e9" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="actPurple" cx="50%" cy="50%" r="42%">
+      <stop offset="0%" stop-color="#7c3aed" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#7c3aed" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="actPink" cx="84%" cy="68%" r="44%">
+      <stop offset="0%" stop-color="#ec4899" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#ec4899" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="actGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="50%" stop-color="#a855f7" />
+      <stop offset="100%" stop-color="#ec4899" />
+    </linearGradient>
+    <linearGradient id="actLeftRing" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#22d3ee" />
+      <stop offset="100%" stop-color="#8b5cf6" />
+    </linearGradient>
+    <linearGradient id="actRightRing" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ec4899" />
+      <stop offset="100%" stop-color="#8b5cf6" />
+    </linearGradient>
+    <clipPath id="actAv1"><circle cx="204" cy="204" r="68" /></clipPath>
+    <clipPath id="actAv2"><circle cx="756" cy="204" r="68" /></clipPath>
+  </defs>
+
+  <rect width="${W}" height="${H}" rx="28" fill="url(#actBg)" />
+  <rect width="${W}" height="${H}" rx="28" fill="url(#actCyan)" />
+  <rect width="${W}" height="${H}" rx="28" fill="url(#actPurple)" />
+  <rect width="${W}" height="${H}" rx="28" fill="url(#actPink)" />
+
+  ${renderStarfield(stars)}
+  <rect x="6" y="6" width="${W - 12}" height="${H - 12}" rx="24" fill="none" stroke="url(#actGrad)" stroke-width="2" opacity="0.78" />
+  ${renderCornerBrackets(W, H, 18, 20)}
+
+  <!-- Top HUD Header -->
+  <rect x="44" y="24" width="246" height="34" rx="17" fill="#0d091f" stroke="url(#actLeftRing)" stroke-width="1.5" />
+  <text x="167" y="46" text-anchor="middle" fill="#f8fafc" font-size="13" font-weight="900" letter-spacing="1.4" font-family="${FONT}">${esc(clip(subtitle, 24))}</text>
+
+  <rect x="676" y="24" width="240" height="34" rx="17" fill="#0d091f" stroke="url(#actRightRing)" stroke-width="1.5" />
+  <text x="796" y="46" text-anchor="middle" fill="#f472b6" font-size="13" font-weight="900" letter-spacing="1.5" font-family="${FONT}">${esc(clip(badge, 20))}</text>
+
+  <!-- Energy Link -->
+  <path d="M 284 204 Q 344 156 392 204" fill="none" stroke="url(#actLeftRing)" stroke-width="2.6" opacity="0.86" />
+  <path d="M 568 204 Q 616 252 676 204" fill="none" stroke="url(#actRightRing)" stroke-width="2.6" opacity="0.86" />
+
+  <!-- Left Actor Pod -->
+  <circle cx="204" cy="204" r="84" fill="none" stroke="#38bdf8" stroke-opacity="0.52" stroke-width="1.3" stroke-dasharray="6 6" />
+  <circle cx="204" cy="204" r="76" fill="#090615" stroke="url(#actLeftRing)" stroke-width="4.2" />
+  ${renderAvatarCircle({ cx: 204, cy: 204, r: 68, dataUri: av1, name: actorName, clipId: 'actAv1', bg: '#0c1930', textColor: '#38bdf8' })}
+  <rect x="98" y="294" width="212" height="36" rx="18" fill="#0c081c" stroke="#38bdf8" stroke-opacity="0.6" stroke-width="1.4" />
+  <text x="204" y="317" text-anchor="middle" fill="#f8fafc" font-size="15" font-weight="800" font-family="${FONT}">${esc(clip(actorName, 17))}</text>
+
+  <!-- Right Target Pod -->
+  <circle cx="756" cy="204" r="84" fill="none" stroke="#ec4899" stroke-opacity="0.52" stroke-width="1.3" stroke-dasharray="6 6" />
+  <circle cx="756" cy="204" r="76" fill="#090615" stroke="url(#actRightRing)" stroke-width="4.2" />
+  ${renderAvatarCircle({ cx: 756, cy: 204, r: 68, dataUri: av2, name: targetName, clipId: 'actAv2', bg: '#260b24', textColor: '#f472b6' })}
+  <rect x="650" y="294" width="212" height="36" rx="18" fill="#0c081c" stroke="#ec4899" stroke-opacity="0.6" stroke-width="1.4" />
+  <text x="756" y="317" text-anchor="middle" fill="#f8fafc" font-size="15" font-weight="800" font-family="${FONT}">${esc(clip(targetName, 17))}</text>
+
+  <!-- Center Action Emblem Stage -->
+  <circle cx="480" cy="204" r="86" fill="#0b071c" stroke="url(#actGrad)" stroke-width="2.4" />
+  <circle cx="480" cy="204" r="74" fill="none" stroke="#a855f7" stroke-opacity="0.35" stroke-width="1.2" stroke-dasharray="4 5" />
+  ${renderActionArt(actionKey)}
+
+  <!-- Bottom Action Caption Bar -->
+  <rect x="44" y="352" width="872" height="62" rx="18" fill="#0b071b" fill-opacity="0.92" stroke="url(#actGrad)" stroke-opacity="0.55" stroke-width="1.5" />
+  <text x="74" y="389" fill="#f8fafc" font-size="18.5" font-weight="900" font-family="${FONT}">✦ ${esc(clip(actionLabel, 34))}</text>
+  <rect x="616" y="366" width="276" height="34" rx="17" fill="#160f30" stroke="${gainText ? '#ec4899' : '#38bdf8'}" stroke-opacity="0.65" stroke-width="1.3" />
+  <text x="754" y="388" text-anchor="middle" fill="${gainText ? '#f472b6' : '#38bdf8'}" font-size="13.5" font-weight="900" font-family="${FONT}">${esc(clip(gainText || 'GZW EXCLUSIVE ACTION', 28))}</text>
+</svg>`.trim();
+
+  try {
+    const resvg = new Resvg(svg, { fitTo: { mode: 'width', value: W } });
+    return resvg.render().asPng();
+  } catch {
+    return null;
+  }
+}
+
 module.exports = {
   renderLoveCheckBanner,
-  renderMarriageCard
+  renderMarriageCard,
+  renderLoveActionBanner
 };

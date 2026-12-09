@@ -1210,5 +1210,109 @@ test('hệ thống /love: độ hợp nhau % cố định đối xứng, kết h
   });
   assert.equal(recovered.ok, true);
   assert.equal(recovered.recovered, true);
+
+  // Kiểm tra gửi DM chúc mừng kết đôi cho CẢ HAI (A và B)
+  const { sendWeddingCongratDms } = require('../src/events/loveInteractions');
+  const dmSentTo = [];
+  const fakeUserObj = (uid) => ({
+    id: uid,
+    username: `u_${uid.slice(-2)}`,
+    displayAvatarURL: () => null,
+    send: async (p) => { dmSentTo.push({ uid, embeds: p.embeds.length, files: p.files.length }); }
+  });
+  const dmClient = {
+    user: { username: 'GZW', displayAvatarURL: () => null },
+    users: {
+      cache: new Map([[u1, fakeUserObj(u1)], [u2, fakeUserObj(u2)]]),
+      fetch: async (uid) => fakeUserObj(uid)
+    }
+  };
+  const dmRes = await sendWeddingCongratDms(dmClient, { name: 'GZW Test', members: { cache: new Map(), fetch: async () => null } }, recovered.marriage, checkPng);
+  assert.equal(dmRes.sent, 2);
+  assert.equal(dmSentTo.length, 2);
+  assert.equal(dmSentTo[0].files, 1);
+
   assert.equal(love.divorceMarriage(recovered.marriage.id, u2).ok, true);
+});
+
+test('hệ thống /love action mở rộng 20 hành động yêu thương & render PNG tương ứng', async () => {
+  const love = require('../src/services/love');
+  const { renderLoveActionBanner } = require('../src/services/loveArt');
+  const loveCmd = require('../src/commands/community/love');
+
+  const keys = Object.keys(love.INTERACT_ACTIONS);
+  assert.ok(keys.length >= 20);
+  const interactSub = loveCmd.data.toJSON().options.find((o) => o.name === 'interact');
+  const actOpt = interactSub.options.find((o) => o.name === 'hanh_dong');
+  assert.ok(actOpt.choices.length >= 20 && actOpt.choices.length <= 25);
+
+  for (const key of ['hug', 'kiss', 'peck', 'feed', 'poke', 'tickle', 'blush', 'wink', 'sleep', 'loveletter']) {
+    const act = love.INTERACT_ACTIONS[key];
+    assert.ok(act && act.gifKey);
+    const png = await renderLoveActionBanner({
+      actionKey: key,
+      actionLabel: act.label,
+      badge: act.badge,
+      actorName: 'Minh',
+      targetName: 'Linh',
+      gainText: `+${act.gain} ĐIỂM`
+    });
+    assert.ok(Buffer.isBuffer(png) && png.length > 3000, `Banner action ${key} phải hợp lệ`);
+    assert.equal(png.subarray(0, 4).toString('hex'), '89504e47');
+  }
+});
+
+test('hệ thống /quest thống nhất: ngày/tuần/tháng/năm/cột mốc, không đổi khi restart, đếm lệnh thành viên & tự hồi phục', () => {
+  const eco = require('../src/database/economy');
+  const questUi = require('../src/services/questUi');
+  const questCmd = require('../src/commands/core/quest');
+
+  // Đã gộp vào 1 lệnh /quest duy nhất (xoá /quests cũ)
+  assert.equal(fs.existsSync(path.join(__dirname, '..', 'src', 'commands', 'core', 'quests.js')), false);
+  const qJson = questCmd.data.toJSON();
+  assert.equal(qJson.name, 'quest');
+  assert.deepEqual(qJson.options.map((o) => o.name), ['view', 'stats', 'top', 'sync', 'guide']);
+
+  // Period keys cố định theo giờ VN UTC+7 qua mọi lần restart
+  const t = Date.UTC(2026, 11, 9, 10, 0, 0); // 17:00 VN 09/12/2026
+  assert.equal(eco.periodKey('monthly', t), 202612);
+  assert.equal(eco.periodKey('yearly', t), 2026);
+  assert.equal(eco.periodKey('lifetime', t), 0);
+  assert.equal(eco.periodKey('daily', t), eco.periodKey('daily', t + 60_000));
+
+  // Lọc lệnh thành viên vs lệnh admin/QTV/cấp cao
+  assert.equal(questUi.isMemberQuestCommand(require('../src/commands/community/love'), null), true);
+  assert.equal(questUi.isMemberQuestCommand(require('../src/commands/utility/ping'), null), true);
+  assert.equal(questUi.isMemberQuestCommand(require('../src/commands/management/report'), null), true);
+  assert.equal(questUi.isMemberQuestCommand(require('../src/commands/admin/ban'), null), false);
+  assert.equal(questUi.isMemberQuestCommand(require('../src/commands/admin/antinuke'), null), false);
+  assert.equal(questUi.isMemberQuestCommand(require('../src/commands/management/mod'), null), false);
+  assert.equal(questUi.isMemberQuestCommand(require('../src/commands/tournament/core-admin'), null), false);
+  assert.equal(questUi.isMemberQuestCommand(require('../src/commands/community/welcome-hqmt'), null), false);
+  assert.equal(questUi.isMemberQuestCommand(require('../src/commands/community/tinder'), { options: { getSubcommand: () => 'setup' } }), false);
+  assert.equal(questUi.isMemberQuestCommand(require('../src/commands/community/tinder'), { options: { getSubcommand: () => 'discover' } }), true);
+  assert.equal(questUi.isMemberQuestCommand(require('../src/commands/community/store'), { options: { getSubcommand: () => 'create' } }), false);
+  assert.equal(questUi.isMemberQuestCommand(require('../src/commands/community/store'), { options: { getSubcommand: () => 'open' } }), true);
+
+  // Tiến độ quest + hoàn thành d_cmd + cascade lt_first + không trả thưởng trùng
+  const gId = `g_q_${Date.now()}`;
+  const uId = 'u_quest_1';
+  for (let i = 0; i < 5; i++) eco.progressQuests(gId, uId, 'command', 1, t);
+  const st = eco.getQuestStatus(gId, uId, t);
+  const dCmd = st.find((q) => q.id === 'd_cmd');
+  const ltFirst = st.find((q) => q.id === 'lt_first');
+  assert.equal(dCmd.completed, true);
+  assert.equal(ltFirst.completed, true);
+  const balAfter = eco.getWallet(gId, uId).balance;
+  assert.equal(balAfter, dCmd.reward + ltFirst.reward);
+
+  // Tự hồi phục quest voice_min sau restart từ voice_activity_periods
+  const local = new Date(t + 7 * 3600000);
+  const dayStr = `${local.getUTCFullYear()}-${String(local.getUTCMonth() + 1).padStart(2, '0')}-${String(local.getUTCDate()).padStart(2, '0')}`;
+  db.prepare("INSERT INTO voice_activity_periods (guildId, userId, periodType, periodKey, totalMs) VALUES (?, ?, 'day', ?, ?)")
+    .run(gId, uId, dayStr, 16 * 60_000);
+  const bootRec = eco.recoverQuestsOnBoot(t);
+  assert.ok(bootRec.recoveredQuests >= 1);
+  const stAfterRec = eco.getQuestStatus(gId, uId, t);
+  assert.equal(stAfterRec.find((q) => q.id === 'd_voice').completed, true);
 });

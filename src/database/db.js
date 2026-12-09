@@ -72,10 +72,22 @@ try {
 
 db.pragma('synchronous = NORMAL');           // an toàn với WAL, nhanh hơn FULL và ít kẹt I/O hơn
 db.pragma('journal_size_limit = 67108864');  // file WAL không phình quá ~64MB sau khi checkpoint
+db.pragma('temp_store = MEMORY');            // bảng tạm / sắp xếp chạy thẳng trong RAM (giảm giật I/O)
+db.pragma('cache_size = -16000');            // cache ~16MB trang SQLite trong RAM cho Node 25
+db.pragma('busy_timeout = 5000');            // tự chờ tối đa 5s nếu có truy vấn song song, tránh SQLITE_BUSY
+try { db.pragma('mmap_size = 67108864'); } catch { /* bỏ qua nếu filesystem không hỗ trợ mmap */ }
+try { db.pragma('wal_autocheckpoint = 1000'); } catch { /* bỏ qua */ }
 db.quarantinedFile = quarantinedFile;
+
+const walTimer = setInterval(() => {
+  if (!db.open) return;
+  try { db.pragma('wal_checkpoint(PASSIVE)'); } catch { /* bỏ qua khi DB bận */ }
+}, 15 * 60_000);
+walTimer.unref();
 
 /** Checkpoint WAL rồi đóng DB. Gọi ở bước cuối của quá trình tắt bot; gọi nhiều lần cũng an toàn. */
 db.closeSafely = function closeSafely() {
+  clearInterval(walTimer);
   if (!db.open) return;
   try { db.pragma('wal_checkpoint(TRUNCATE)'); } catch { /* DB đang bận thì bỏ qua, WAL vẫn an toàn */ }
   try { db.close(); } catch { /* bỏ qua */ }
@@ -1378,6 +1390,25 @@ db.exec(`
     content TEXT NOT NULL,
     createdAt INTEGER NOT NULL
   );
+`);
+
+// ===== GZW Quest mở rộng (Ngày / Tuần / Tháng / Năm / Mốc — bền bỉ qua mọi lần restart) =====
+const questProgressCols = db.prepare('PRAGMA table_info(quest_progress)').all().map((c) => c.name);
+if (!questProgressCols.includes('completedAt')) db.exec('ALTER TABLE quest_progress ADD COLUMN completedAt INTEGER NOT NULL DEFAULT 0');
+if (!questProgressCols.includes('updatedAt')) db.exec('ALTER TABLE quest_progress ADD COLUMN updatedAt INTEGER NOT NULL DEFAULT 0');
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS quest_user_stats (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    totalCompleted INTEGER NOT NULL DEFAULT 0,
+    totalCoins INTEGER NOT NULL DEFAULT 0,
+    dailyStreak INTEGER NOT NULL DEFAULT 0,
+    lastCompleteDay INTEGER NOT NULL DEFAULT -1,
+    updatedAt INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guildId, userId)
+  );
+  CREATE INDEX IF NOT EXISTS idx_quest_progress_lookup ON quest_progress (guildId, userId, periodKey);
 `);
 
 db.filePath = DB_FILE;

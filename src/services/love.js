@@ -64,12 +64,54 @@ function notifyBackup(reason = 'love') {
 }
 
 const INTERACT_ACTIONS = {
-  hug: { label: 'Ôm thật chặt', emoji: '🫂', gain: 10, text: 'vừa trao một cái ôm ấm áp cho' },
-  kiss: { label: 'Hôn má ngọt ngào', emoji: '😘', gain: 12, text: 'vừa gửi một nụ hôn ngọt ngào tới' },
-  hand: { label: 'Nắm tay đi dạo', emoji: '🤝', gain: 8, text: 'vừa nắm tay dạo phố thật tình tứ cùng' },
-  flower: { label: 'Tặng bó hoa tươi', emoji: '💐', gain: 15, text: 'vừa tặng một bó hoa siêu xinh cho' },
-  date: { label: 'Hẹn hò lãng mạn', emoji: '🕯️', gain: 18, text: 'vừa có buổi hẹn hò lãng mạn bên' }
+  hug:        { label: 'Ôm thật chặt',              emoji: '🫂', gain: 10, text: 'vừa trao một cái ôm ấm áp cho',                  badge: 'WARM EMBRACE',    gifKey: 'hug' },
+  kiss:       { label: 'Hôn má ngọt ngào',          emoji: '😘', gain: 12, text: 'vừa gửi một nụ hôn ngọt ngào tới',               badge: 'SWEET KISS',      gifKey: 'kiss' },
+  peck:       { label: 'Hôn trán dịu dàng',         emoji: '💋', gain: 11, text: 'vừa khẽ đặt một nụ hôn dịu dàng lên trán',       badge: 'FOREHEAD PECK',   gifKey: 'peck' },
+  cuddle:     { label: 'Ôm ấp vỗ về',               emoji: '🫶', gain: 12, text: 'vừa rúc vào lòng ôm ấp thật dịu dàng bên',       badge: 'COZY CUDDLE',     gifKey: 'cuddle' },
+  pat:        { label: 'Xoa đầu cưng chiều',        emoji: '🫳', gain: 9,  text: 'vừa nhẹ nhàng xoa đầu cưng chiều',               badge: 'GENTLE PAT',      gifKey: 'pat' },
+  hand:       { label: 'Nắm tay đi dạo',            emoji: '🤝', gain: 8,  text: 'vừa đan tay đi dạo thật tình tứ cùng',           badge: 'HAND IN HAND',    gifKey: 'handhold' },
+  feed:       { label: 'Đút đồ ăn ngọt',            emoji: '🍰', gain: 11, text: 'vừa tận tay đút món ngon thật ngọt ngào cho',    badge: 'SWEET TREAT',     gifKey: 'feed' },
+  poke:       { label: 'Chọc má đáng yêu',          emoji: '👉', gain: 8,  text: 'vừa chọc nhẹ lên má trêu ghẹo đáng yêu với',     badge: 'CUTE POKE',       gifKey: 'poke' },
+  tickle:     { label: 'Cù lét trêu đùa',           emoji: '🤭', gain: 9,  text: 'vừa cù lét làm bật cười rộn rã bên',             badge: 'PLAYFUL TICKLE',  gifKey: 'tickle' },
+  blush:      { label: 'Thả thính làm đỏ mặt',      emoji: '😳', gain: 13, text: 'vừa buông lời thả thính cực ngọt khiến đỏ mặt',  badge: 'NEON BLUSH',      gifKey: 'blush' },
+  wink:       { label: 'Nháy mắt tình ý',           emoji: '😉', gain: 9,  text: 'vừa nháy mắt gửi tín hiệu tình ý tới',           badge: 'SWEET WINK',      gifKey: 'wink' },
+  sleep:      { label: 'Tựa vai ngủ ngon',          emoji: '😴', gain: 12, text: 'vừa khẽ tựa đầu lên vai ngủ yên bình bên',       badge: 'PEACEFUL NAP',    gifKey: 'sleep' },
+  flower:     { label: 'Tặng bó hoa tươi',          emoji: '💐', gain: 15, text: 'vừa tặng một bó hoa rực rỡ cho',                 badge: 'NEON BOUQUET',    gifKey: 'smile' },
+  date:       { label: 'Hẹn hò lãng mạn',           emoji: '🕯️', gain: 18, text: 'vừa có buổi hẹn hò lãng mạn dưới ánh nến cùng',  badge: 'MIDNIGHT DATE',   gifKey: 'blush' },
+  gift:       { label: 'Tặng quà bất ngờ',          emoji: '🎁', gain: 16, text: 'vừa gửi một hộp quà bí mật đầy yêu thương tới',  badge: 'SURPRISE GIFT',   gifKey: 'happy' },
+  stargaze:   { label: 'Ngắm sao đêm cùng nhau',    emoji: '🌌', gain: 14, text: 'vừa cùng ngắm bầu trời đầy sao đêm bên',         badge: 'STARGAZING',      gifKey: 'wink' },
+  coffee:     { label: 'Đi cà phê chill cùng nhau', emoji: '☕', gain: 11, text: 'vừa rủ đi uống cà phê chill tâm sự cùng',        badge: 'COFFEE CHILL',    gifKey: 'smile' },
+  dance:      { label: 'Khiêu vũ dưới ánh neon',    emoji: '💃', gain: 15, text: 'vừa xoay vòng khiêu vũ đầy cuốn hút bên',        badge: 'NEON DANCE',      gifKey: 'dance' },
+  loveletter: { label: 'Gửi thư tình bí mật',       emoji: '💌', gain: 17, text: 'vừa nắn nót viết một lá thư tình bí mật gửi',    badge: 'LOVE LETTER',     gifKey: 'blush' },
+  promise:    { label: 'Thề nguyện gắn kết',        emoji: '💍', gain: 20, text: 'vừa trao lời hứa gắn kết trọn vẹn dành cho',     badge: 'ETERNAL PROMISE', gifKey: 'handhold' }
 };
+
+function pickRandomActionKey() {
+  const keys = Object.keys(INTERACT_ACTIONS);
+  return keys[crypto.randomInt(keys.length)];
+}
+
+/**
+ * Lấy ảnh GIF động SFW tương ứng cho hành động love (timeout ngắn, lỗi mạng tự trả null để fallback sang banner GZW).
+ */
+async function fetchLoveActionGif(actionKey, timeoutMs = 2400) {
+  if (typeof fetch !== 'function') return null;
+  const act = INTERACT_ACTIONS[actionKey] || INTERACT_ACTIONS.hug;
+  const endpoint = act.gifKey || 'hug';
+  try {
+    const res = await fetch(`https://api.nekos.best/api/v2/${encodeURIComponent(endpoint)}`, {
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: { Accept: 'application/json' }
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const item = Array.isArray(data?.results) ? data.results[0] : null;
+    if (!item?.url || !/^https?:\/\//i.test(item.url)) return null;
+    return { url: item.url, animeName: item.anime_name || '' };
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Tính % hợp nhau CỐ ĐỊNH 100% (deterministic & symmetric):
@@ -451,6 +493,8 @@ module.exports = {
   INTERACT_COOLDOWN_MS,
   PROPOSAL_TTL_MS,
   INTERACT_ACTIONS,
+  pickRandomActionKey,
+  fetchLoveActionGif,
   computeLoveCompatibility,
   getCoupleRank,
   getMarriageByUser,

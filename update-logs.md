@@ -6,6 +6,20 @@
 
 ---
 
+## v2.7.0 — 09/12/2026 • Nâng Cấp `/love` (DM + 20 Action), Hợp Nhất `/quest` & Tối Ưu Node.js 25.9.0
+
+### Có gì mới
+- **Thiệp chúc mừng kết đôi qua DM cho cả hai**: khi A cầu hôn B bằng `/love marry` và B bấm đồng ý, bot tự động gửi tin nhắn chúc mừng kèm thẻ **Mái Ấm GZW Sanctuary** tới cả A và B.
+- **20 hành động yêu thương `/love interact`**: bổ sung thêm hôn trán, đút đồ ăn ngọt, chọc má, cù lét, thả thính đỏ mặt, nháy mắt, tựa vai ngủ ngon, gửi thư tình bí mật… mỗi hành động đều có ảnh vector GZW riêng biệt, nút đổi sang GIF động, nút quay lại thẻ GZW và menu chọn nhanh ngay trên thẻ `/love home`.
+- **Hợp nhất hệ thống nhiệm vụ vào duy nhất `/quest`**: gộp `/quests` cũ vào `/quest` với 5 subcommand (`view`, `stats`, `top`, `sync`, `guide`) cùng nút chuyển tab Ngày · Tuần · Tháng · Năm · Cột mốc vĩnh viễn.
+- **Bền bỉ & tự động hồi phục khi restart**: nhiệm vụ không bị reset/đổi khi bot khởi động lại; tự động đồng bộ bù tiến độ voice, daily và meta-quest khi bot bật lại, đồng thời tính nhiệm vụ sử dụng mọi lệnh thành viên (trừ lệnh admin, QTV, nhân sự, cấp cao).
+
+### Cải thiện & Tối ưu
+- **Tối ưu hiệu năng cho Node.js 25.9.0 (chống lag & giật)**: cấu hình giới hạn cache & sweeper trên `discord.js`, cache prepared statements + mmap + WAL passive checkpoint trên SQLite, cache avatar LRU khi vẽ thẻ PNG, cache danh mục lệnh trên web dashboard và dọn sạch các map tạm theo định kỳ.
+- **Dọn bỏ module dư thừa**: xoá `/quests` cũ và script relay cũ không còn sử dụng.
+
+---
+
 ## v2.6.1 — 09/12/2026 • Giao Diện `/love` Độc Quyền GZW (Đen · Tím · Xanh · Hồng) & Nút Bền Bỉ 72 Giờ
 
 ### Có gì mới

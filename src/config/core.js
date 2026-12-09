@@ -62,13 +62,40 @@ module.exports = {
     dailyCap: 300          // tổng coin tối đa từ /hunt mỗi ngày
   },
 
-  // Nhiệm vụ: event = loại hành động được đếm; period = daily | weekly
+  // Nhiệm vụ GZW mở rộng: Ngày · Tuần · Tháng · Năm · Cột mốc (cố định theo lịch VN, không đổi khi bot restart)
   quests: [
-    { id: 'd_chat',  period: 'daily',  event: 'message', target: 15, reward: 40,  name: 'Trò chuyện 15 lượt (tính tối đa 1 lượt/phút)' },
-    { id: 'd_play',  period: 'daily',  event: 'play',    target: 3,  reward: 30,  name: 'Chơi /hunt 3 lần' },
-    { id: 'd_daily', period: 'daily',  event: 'daily',   target: 1,  reward: 20,  name: 'Nhận thưởng /daily' },
-    { id: 'w_chat',  period: 'weekly', event: 'message', target: 120, reward: 150, name: 'Trò chuyện 120 lượt trong tuần' },
-    { id: 'w_play',  period: 'weekly', event: 'play',    target: 15, reward: 120, name: 'Chơi /hunt 15 lần trong tuần' }
+    // Hằng ngày (làm mới 00:00 giờ VN)
+    { id: 'd_chat',     period: 'daily',    event: 'message',    target: 15,   reward: 50,   icon: '💬', name: 'Trò chuyện 15 tin nhắn trong server' },
+    { id: 'd_cmd',      period: 'daily',    event: 'command',    target: 5,    reward: 60,   icon: '⚡', name: 'Dùng 5 lệnh thành viên bất kỳ' },
+    { id: 'd_daily',    period: 'daily',    event: 'daily',      target: 1,    reward: 30,   icon: '🎁', name: 'Điểm danh nhận quà /daily' },
+    { id: 'd_play',     period: 'daily',    event: 'play',       target: 2,    reward: 45,   icon: '🎮', name: 'Chơi giải trí / tương tác 2 lần' },
+    { id: 'd_voice',    period: 'daily',    event: 'voice_min',  target: 15,   reward: 55,   icon: '🎙️', name: 'Online kênh thoại 15 phút' },
+
+    // Hằng tuần (làm mới Thứ Hai 00:00 giờ VN)
+    { id: 'w_chat',     period: 'weekly',   event: 'message',    target: 120,  reward: 200,  icon: '💬', name: 'Trò chuyện 120 tin nhắn trong tuần' },
+    { id: 'w_cmd',      period: 'weekly',   event: 'command',    target: 35,   reward: 240,  icon: '⚡', name: 'Dùng 35 lệnh thành viên trong tuần' },
+    { id: 'w_play',     period: 'weekly',   event: 'play',       target: 12,   reward: 180,  icon: '🎮', name: 'Tham gia giải trí / săn quà 12 lần' },
+    { id: 'w_voice',    period: 'weekly',   event: 'voice_min',  target: 90,   reward: 220,  icon: '🎙️', name: 'Online kênh thoại 90 phút trong tuần' },
+    { id: 'w_daily',    period: 'weekly',   event: 'daily',      target: 5,    reward: 250,  icon: '📅', name: 'Điểm danh /daily đủ 5 ngày trong tuần' },
+
+    // Hằng tháng (làm mới ngày 1 mỗi tháng 00:00 giờ VN)
+    { id: 'm_chat',     period: 'monthly',  event: 'message',    target: 500,  reward: 750,  icon: '💬', name: 'Trò chuyện 500 tin nhắn trong tháng' },
+    { id: 'm_cmd',      period: 'monthly',  event: 'command',    target: 150,  reward: 800,  icon: '⚡', name: 'Dùng 150 lệnh thành viên trong tháng' },
+    { id: 'm_voice',    period: 'monthly',  event: 'voice_min',  target: 600,  reward: 900,  icon: '🎙️', name: 'Online kênh thoại 10 giờ (600 phút)' },
+    { id: 'm_daily',    period: 'monthly',  event: 'daily',      target: 20,   reward: 1000, icon: '📅', name: 'Điểm danh /daily đủ 20 ngày trong tháng' },
+    { id: 'm_complete', period: 'monthly',  event: 'quest_done', target: 30,   reward: 1200, icon: '🏅', name: 'Hoàn thành 30 nhiệm vụ trong tháng' },
+
+    // Hằng năm (làm mới 01/01 hằng năm 00:00 giờ VN)
+    { id: 'y_chat',     period: 'yearly',   event: 'message',    target: 5000, reward: 4000, icon: '🌟', name: 'Trò chuyện 5.000 tin nhắn trong năm' },
+    { id: 'y_cmd',      period: 'yearly',   event: 'command',    target: 1500, reward: 4500, icon: '⚡', name: 'Dùng 1.500 lệnh thành viên trong năm' },
+    { id: 'y_voice',    period: 'yearly',   event: 'voice_min',  target: 6000, reward: 5000, icon: '🎙️', name: 'Online kênh thoại 100 giờ trong năm' },
+    { id: 'y_daily',    period: 'yearly',   event: 'daily',      target: 180,  reward: 6000, icon: '🔥', name: 'Điểm danh /daily đủ 180 ngày trong năm' },
+    { id: 'y_complete', period: 'yearly',   event: 'quest_done', target: 250,  reward: 7500, icon: '👑', name: 'Hoàn thành 250 nhiệm vụ trong năm' },
+
+    // Cột mốc vĩnh viễn (không bao giờ reset)
+    { id: 'lt_first',   period: 'lifetime', event: 'quest_done', target: 1,    reward: 150,  icon: '🌱', name: 'Hoàn thành nhiệm vụ đầu tiên tại GZW' },
+    { id: 'lt_50',      period: 'lifetime', event: 'quest_done', target: 50,   reward: 1500, icon: '💎', name: 'Hoàn thành tổng cộng 50 nhiệm vụ' },
+    { id: 'lt_cmd_500', period: 'lifetime', event: 'command',    target: 500,  reward: 2000, icon: '🚀', name: 'Sử dụng tổng cộng 500 lệnh thành viên' }
   ],
 
   /**

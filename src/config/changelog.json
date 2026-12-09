@@ -1,6 +1,26 @@
 {
   "releases": [
     {
+      "id": "v2.7.0",
+      "version": "v2.7.0",
+      "type": "major",
+      "date": "09/12/2026",
+      "title": "Nâng cấp hệ thống /love (DM chúc mừng + 20 hành động), hợp nhất /quest & tối ưu Node.js 25.9.0",
+      "summary": "Nâng cấp toàn diện trải nghiệm cặp đôi với thiệp chúc mừng DM tự động và 20 hành động yêu thương kèm ảnh GZW/GIF, hợp nhất toàn bộ nhiệm vụ vào một lệnh /quest hỗ trợ Ngày/Tuần/Tháng/Năm/Cột mốc bền bỉ qua mọi lần khởi động lại, cùng gói tối ưu mượt mà cho Node.js 25.9.0.",
+      "added": [
+        "Thiệp chúc mừng kết đôi qua DM tự động gửi tới cả hai người ngay khi đối phương bấm Đồng ý kết đôi (/love marry).",
+        "Mở rộng /love interact lên 20 hành động yêu thương (ôm, hôn má, hôn trán, ôm ấp, xoa đầu, nắm tay, đút ăn, chọc má, cù lét, thả thính, nháy mắt, tựa vai ngủ, tặng hoa, hẹn hò, tặng quà, ngắm sao, cà phê, khiêu vũ, gửi thư tình, thề nguyện) kèm thẻ GZW độc quyền, GIF động & menu chọn nhanh ngay trên /love home.",
+        "Hợp nhất toàn bộ hệ thống nhiệm vụ vào duy nhất 1 lệnh /quest (/quest view, /quest stats, /quest top, /quest sync, /quest guide) với 5 chu kỳ: Ngày · Tuần · Tháng · Năm · Cột mốc vĩnh viễn.",
+        "Nhiệm vụ tự đếm hoạt động chat, sử dụng mọi lệnh thành viên (loại trừ lệnh admin, QTV, nhân sự và cấp cao) và online voice; tự động hồi phục và cộng bù tiến độ ngay khi bot khởi động lại."
+      ],
+      "improved": [
+        "Tối ưu toàn hệ thống cho Node.js 25.9.0: cache câu lệnh SQLite dựng sẵn, mmap & checkpoint WAL định kỳ, giới hạn cache Discord.js & sweeper chống đầy RAM/giật lag, cache avatar cho bộ vẽ thẻ và cache danh mục lệnh trên dashboard.",
+        "Loại bỏ các file/lệnh dư thừa (gộp /quests cũ vào /quest, bỏ script relay cũ không còn dùng)."
+      ],
+      "note": "Thử ngay /quest view và /love interact để trải nghiệm hệ thống mới!",
+      "author": "GZW Team"
+    },
+    {
       "id": "v2.6.1",
       "version": "v2.6.1",
       "type": "minor",

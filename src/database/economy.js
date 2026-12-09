@@ -1,18 +1,75 @@
 const db = require('./db');
 const gzw = require('../config/core');
 
-/* ============ Thời gian: chia ngày/tuần theo múi giờ cấu hình ============ */
+/* ============ Thời gian: chia ngày/tuần/tháng/năm theo múi giờ cấu hình (UTC+7) ============ */
 const DAY_MS = 86400000;
 const OFFSET_MS = gzw.utcOffsetHours * 3600000;
 const dayKey = (t = Date.now()) => Math.floor((t + OFFSET_MS) / DAY_MS);
 const weekKey = (t = Date.now()) => Math.floor((dayKey(t) + 3) / 7); // tuần bắt đầu thứ Hai
+const monthKey = (t = Date.now()) => {
+  const d = new Date(t + OFFSET_MS);
+  return d.getUTCFullYear() * 100 + (d.getUTCMonth() + 1);
+};
+const yearKey = (t = Date.now()) => new Date(t + OFFSET_MS).getUTCFullYear();
 const dayStartMs = (dk) => dk * DAY_MS - OFFSET_MS;
-const periodKey = (period) => (period === 'weekly' ? weekKey() : dayKey());
+
+function periodKey(period, t = Date.now()) {
+  if (period === 'weekly') return weekKey(t);
+  if (period === 'monthly') return monthKey(t);
+  if (period === 'yearly') return yearKey(t);
+  if (period === 'lifetime') return 0;
+  return dayKey(t);
+}
+
+function periodStartMs(period, t = Date.now()) {
+  const d = new Date(t + OFFSET_MS);
+  if (period === 'daily') return dayStartMs(dayKey(t));
+  if (period === 'weekly') return dayStartMs(weekKey(t) * 7 - 3);
+  if (period === 'monthly') return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) - OFFSET_MS;
+  if (period === 'yearly') return Date.UTC(d.getUTCFullYear(), 0, 1) - OFFSET_MS;
+  return 0;
+}
+
+function periodResetAt(period, t = Date.now()) {
+  const d = new Date(t + OFFSET_MS);
+  if (period === 'daily') return dayStartMs(dayKey(t) + 1);
+  if (period === 'weekly') return dayStartMs(weekKey(t) * 7 + 4);
+  if (period === 'monthly') return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) - OFFSET_MS;
+  if (period === 'yearly') return Date.UTC(d.getUTCFullYear() + 1, 0, 1) - OFFSET_MS;
+  return null; // lifetime không bao giờ reset
+}
+
+/* ============ Prepared statements cache (tối ưu hiệu năng Node 25 + better-sqlite3) ============ */
+const stmts = {
+  insWallet: db.prepare('INSERT OR IGNORE INTO wallets (guildId, userId) VALUES (?, ?)'),
+  getWallet: db.prepare('SELECT * FROM wallets WHERE guildId = ? AND userId = ?'),
+  checkLedgerRef: db.prepare('SELECT 1 FROM coin_ledger WHERE source = ? AND refId = ?'),
+  updWalletBalance: db.prepare('UPDATE wallets SET balance = ? WHERE guildId = ? AND userId = ?'),
+  insLedger: db.prepare('INSERT INTO coin_ledger (guildId, userId, amount, balanceAfter, source, reason, createdAt, refId) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'),
+  insQuestIgnore: db.prepare('INSERT OR IGNORE INTO quest_progress (guildId, userId, questId, periodKey, updatedAt) VALUES (?, ?, ?, ?, ?)'),
+  getQuestRow: db.prepare('SELECT progress, completed, completedAt, updatedAt FROM quest_progress WHERE guildId = ? AND userId = ? AND questId = ? AND periodKey = ?'),
+  updQuestRow: db.prepare('UPDATE quest_progress SET progress = ?, completed = ?, completedAt = ?, updatedAt = ? WHERE guildId = ? AND userId = ? AND questId = ? AND periodKey = ?'),
+  upsertQuestStats: db.prepare(`
+    INSERT INTO quest_user_stats (guildId, userId, totalCompleted, totalCoins, dailyStreak, lastCompleteDay, updatedAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(guildId, userId) DO UPDATE SET
+      totalCompleted = quest_user_stats.totalCompleted + excluded.totalCompleted,
+      totalCoins = quest_user_stats.totalCoins + excluded.totalCoins,
+      dailyStreak = CASE
+        WHEN excluded.lastCompleteDay = quest_user_stats.lastCompleteDay THEN quest_user_stats.dailyStreak
+        WHEN excluded.lastCompleteDay = quest_user_stats.lastCompleteDay + 1 THEN quest_user_stats.dailyStreak + 1
+        ELSE 1
+      END,
+      lastCompleteDay = MAX(quest_user_stats.lastCompleteDay, excluded.lastCompleteDay),
+      updatedAt = excluded.updatedAt
+  `),
+  getQuestStats: db.prepare('SELECT * FROM quest_user_stats WHERE guildId = ? AND userId = ?')
+};
 
 /* ============ Ví & sổ cái ============ */
 function ensureWallet(guildId, userId) {
-  db.prepare('INSERT OR IGNORE INTO wallets (guildId, userId) VALUES (?, ?)').run(guildId, userId);
-  return db.prepare('SELECT * FROM wallets WHERE guildId = ? AND userId = ?').get(guildId, userId);
+  stmts.insWallet.run(guildId, userId);
+  return stmts.getWallet.get(guildId, userId);
 }
 
 function getWallet(guildId, userId) {
@@ -26,16 +83,14 @@ function getWallet(guildId, userId) {
 const applyDelta = db.transaction((guildId, userId, amount, source, reason, refId = null) => {
   const wallet = ensureWallet(guildId, userId);
   // Idempotency: cùng (source, refId) đã ghi rồi -> không làm gì thêm
-  if (refId && db.prepare('SELECT 1 FROM coin_ledger WHERE source = ? AND refId = ?').get(source, refId)) {
+  if (refId && stmts.checkLedgerRef.get(source, refId)) {
     return { ok: false, duplicate: true, balance: wallet.balance };
   }
   const newBalance = wallet.balance + amount;
   if (newBalance < 0) return { ok: false, balance: wallet.balance };
 
-  db.prepare('UPDATE wallets SET balance = ? WHERE guildId = ? AND userId = ?').run(newBalance, guildId, userId);
-  db.prepare(
-    'INSERT INTO coin_ledger (guildId, userId, amount, balanceAfter, source, reason, createdAt, refId) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-  ).run(guildId, userId, amount, newBalance, source, reason || null, Date.now(), refId);
+  stmts.updWalletBalance.run(newBalance, guildId, userId);
+  stmts.insLedger.run(guildId, userId, amount, newBalance, source, reason || null, Date.now(), refId);
   return { ok: true, balance: newBalance };
 });
 
@@ -61,43 +116,303 @@ function topBalances(guildId, limit = 10) {
 }
 
 /* ============ Nhiệm vụ ============ */
-/**
- * Tăng tiến độ mọi nhiệm vụ có event tương ứng. Nhiệm vụ đạt mục tiêu sẽ tự trả thưởng (đúng 1 lần/kỳ).
- * Trả về danh sách nhiệm vụ vừa hoàn thành.
- */
-const progressQuests = db.transaction((guildId, userId, event, amount = 1) => {
-  const completedNow = [];
-  for (const q of gzw.quests.filter((x) => x.event === event)) {
-    const pk = periodKey(q.period);
-    db.prepare(
-      'INSERT OR IGNORE INTO quest_progress (guildId, userId, questId, periodKey) VALUES (?, ?, ?, ?)'
-    ).run(guildId, userId, q.id, pk);
-    const row = db
-      .prepare('SELECT * FROM quest_progress WHERE guildId = ? AND userId = ? AND questId = ? AND periodKey = ?')
-      .get(guildId, userId, q.id, pk);
-    if (row.completed) continue;
+function awardQuestCompletion(guildId, userId, q, pk, nowMs) {
+  const refId = `quest:${guildId}:${userId}:${q.id}:${pk}`;
+  addCoins(guildId, userId, q.reward, 'quest', q.id, refId);
+  stmts.upsertQuestStats.run(guildId, userId, 1, q.reward, 1, dayKey(nowMs), nowMs);
+}
+
+function advanceQuestBatch(guildId, userId, event, amount, nowMs) {
+  const completed = [];
+  for (const q of gzw.quests) {
+    if (q.event !== event) continue;
+    const pk = periodKey(q.period, nowMs);
+    stmts.insQuestIgnore.run(guildId, userId, q.id, pk, nowMs);
+    const row = stmts.getQuestRow.get(guildId, userId, q.id, pk);
+    if (!row || row.completed) continue;
 
     const progress = Math.min(q.target, row.progress + amount);
     const done = progress >= q.target ? 1 : 0;
-    db.prepare(
-      'UPDATE quest_progress SET progress = ?, completed = ? WHERE guildId = ? AND userId = ? AND questId = ? AND periodKey = ?'
-    ).run(progress, done, guildId, userId, q.id, pk);
-
+    stmts.updQuestRow.run(progress, done, done ? nowMs : (row.completedAt || 0), nowMs, guildId, userId, q.id, pk);
     if (done) {
-      addCoins(guildId, userId, q.reward, 'quest', q.id);
-      completedNow.push(q);
+      awardQuestCompletion(guildId, userId, q, pk, nowMs);
+      completed.push(q);
     }
+  }
+  return completed;
+}
+
+/**
+ * Tăng tiến độ mọi nhiệm vụ có event tương ứng. Nhiệm vụ đạt mục tiêu sẽ tự trả thưởng (đúng 1 lần/kỳ, idempotent qua refId).
+ * Trả về danh sách nhiệm vụ vừa hoàn thành (bao gồm cả meta-quest `quest_done`).
+ */
+const progressQuests = db.transaction((guildId, userId, event, amount = 1, nowMs = Date.now()) => {
+  if (!guildId || !userId || !event || amount <= 0) return [];
+  const gId = String(guildId);
+  const uId = String(userId);
+  const completedNow = advanceQuestBatch(gId, uId, event, amount, nowMs);
+  if (completedNow.length > 0 && event !== 'quest_done') {
+    const metaCompleted = advanceQuestBatch(gId, uId, 'quest_done', completedNow.length, nowMs);
+    if (metaCompleted.length) completedNow.push(...metaCompleted);
   }
   return completedNow;
 });
 
-function getQuestStatus(guildId, userId) {
+/**
+ * Đảm bảo tiến độ của một quest đạt ít nhất `minProgress` (dùng khi tự động hồi phục / đồng bộ bù sau restart).
+ */
+const ensureQuestMinProgress = db.transaction((guildId, userId, questId, minProgress, nowMs = Date.now()) => {
+  const q = gzw.quests.find((x) => x.id === questId);
+  if (!q || minProgress <= 0) return null;
+  const gId = String(guildId);
+  const uId = String(userId);
+  const pk = periodKey(q.period, nowMs);
+
+  stmts.insQuestIgnore.run(gId, uId, q.id, pk, nowMs);
+  const row = stmts.getQuestRow.get(gId, uId, q.id, pk);
+  if (!row) return null;
+
+  const targetVal = Math.min(q.target, Math.floor(minProgress));
+  if (row.completed) {
+    // Đảm bảo đã trả coin thưởng nếu trước đó crash ngay sau UPDATE
+    const refId = `quest:${gId}:${uId}:${q.id}:${pk}`;
+    addCoins(gId, uId, q.reward, 'quest', q.id, refId);
+    return null;
+  }
+  if (targetVal <= row.progress) return null;
+
+  const done = targetVal >= q.target ? 1 : 0;
+  stmts.updQuestRow.run(targetVal, done, done ? nowMs : 0, nowMs, gId, uId, q.id, pk);
+  if (done) {
+    awardQuestCompletion(gId, uId, q, pk, nowMs);
+    return q;
+  }
+  return null;
+});
+
+function getQuestStatus(guildId, userId, nowMs = Date.now()) {
+  const gId = String(guildId);
+  const uId = String(userId);
   return gzw.quests.map((q) => {
-    const row = db
-      .prepare('SELECT progress, completed FROM quest_progress WHERE guildId = ? AND userId = ? AND questId = ? AND periodKey = ?')
-      .get(guildId, userId, q.id, periodKey(q.period));
-    return { ...q, progress: row?.progress ?? 0, completed: !!row?.completed };
+    const pk = periodKey(q.period, nowMs);
+    const row = stmts.getQuestRow.get(gId, uId, q.id, pk);
+    return {
+      ...q,
+      periodKey: pk,
+      progress: row?.progress ?? 0,
+      completed: !!row?.completed,
+      completedAt: row?.completedAt || 0,
+      resetAt: periodResetAt(q.period, nowMs)
+    };
   });
+}
+
+function getQuestStats(guildId, userId, nowMs = Date.now()) {
+  const gId = String(guildId);
+  const uId = String(userId);
+  const row = stmts.getQuestStats.get(gId, uId);
+  const statuses = getQuestStatus(gId, uId, nowMs);
+  const countRow = db.prepare('SELECT COUNT(*) AS c FROM quest_progress WHERE guildId = ? AND userId = ? AND completed = 1').get(gId, uId);
+  const dbTotalCompleted = Number(countRow?.c || 0);
+  const totalCompleted = Math.max(Number(row?.totalCompleted || 0), dbTotalCompleted);
+  const totalCoins = Number(row?.totalCoins || 0);
+
+  const byPeriod = {};
+  for (const p of ['daily', 'weekly', 'monthly', 'yearly', 'lifetime']) {
+    const list = statuses.filter((q) => q.period === p);
+    byPeriod[p] = {
+      total: list.length,
+      completed: list.filter((q) => q.completed).length,
+      resetAt: periodResetAt(p, nowMs)
+    };
+  }
+
+  return {
+    totalCompleted,
+    totalCoins,
+    dailyStreak: Number(row?.dailyStreak || 0),
+    lastCompleteDay: Number(row?.lastCompleteDay || -1),
+    byPeriod,
+    statuses
+  };
+}
+
+function getQuestLeaderboard(guildId, limit = 10) {
+  const gId = String(guildId);
+  const rows = db.prepare(`
+    SELECT userId, totalCompleted, totalCoins, dailyStreak
+    FROM quest_user_stats
+    WHERE guildId = ? AND totalCompleted > 0
+    ORDER BY totalCompleted DESC, totalCoins DESC
+    LIMIT ?
+  `).all(gId, limit);
+  if (rows.length) return rows;
+
+  // Fallback nếu DB cũ chưa có bảng quest_user_stats
+  return db.prepare(`
+    SELECT userId, COUNT(*) AS totalCompleted, 0 AS totalCoins, 0 AS dailyStreak
+    FROM quest_progress
+    WHERE guildId = ? AND completed = 1
+    GROUP BY userId
+    ORDER BY totalCompleted DESC
+    LIMIT ?
+  `).all(gId, limit);
+}
+
+function localDatePrefixes(nowMs = Date.now()) {
+  const d = new Date(nowMs + OFFSET_MS);
+  const y = String(d.getUTCFullYear());
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  const wd = (d.getUTCDay() + 6) % 7;
+  const ws = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - wd));
+  return {
+    dayStr: `${y}-${m}-${day}`,
+    weekStr: ws.toISOString().slice(0, 10),
+    monthPrefix: `${y}-${m}-%`,
+    yearPrefix: `${y}-%`
+  };
+}
+
+/**
+ * Đồng bộ tiến độ nhiệm vụ voice từ dữ liệu voice_activity_periods + voice_sessions (chống mất khi restart).
+ */
+function syncVoiceQuests(guildId, userId, nowMs = Date.now()) {
+  const gId = String(guildId);
+  const uId = String(userId);
+  const { dayStr, weekStr, monthPrefix, yearPrefix } = localDatePrefixes(nowMs);
+
+  const dayMs = db.prepare("SELECT COALESCE(totalMs, 0) AS ms FROM voice_activity_periods WHERE guildId = ? AND userId = ? AND periodType = 'day' AND periodKey = ?").get(gId, uId, dayStr)?.ms || 0;
+  const weekMs = db.prepare("SELECT COALESCE(totalMs, 0) AS ms FROM voice_activity_periods WHERE guildId = ? AND userId = ? AND periodType = 'week' AND periodKey = ?").get(gId, uId, weekStr)?.ms || 0;
+  const monthMs = db.prepare("SELECT COALESCE(SUM(totalMs), 0) AS ms FROM voice_activity_periods WHERE guildId = ? AND userId = ? AND periodType = 'day' AND periodKey LIKE ?").get(gId, uId, monthPrefix)?.ms || 0;
+  const yearMs = db.prepare("SELECT COALESCE(SUM(totalMs), 0) AS ms FROM voice_activity_periods WHERE guildId = ? AND userId = ? AND periodType = 'day' AND periodKey LIKE ?").get(gId, uId, yearPrefix)?.ms || 0;
+
+  const active = db.prepare('SELECT periodizedAt FROM voice_sessions WHERE guildId = ? AND userId = ?').get(gId, uId);
+  const extraMs = active ? Math.max(0, nowMs - Number(active.periodizedAt || nowMs)) : 0;
+
+  const minsByPeriod = {
+    daily: Math.floor((dayMs + extraMs) / 60000),
+    weekly: Math.floor((weekMs + extraMs) / 60000),
+    monthly: Math.floor((monthMs + extraMs) / 60000),
+    yearly: Math.floor((yearMs + extraMs) / 60000)
+  };
+
+  const newlyDone = [];
+  for (const q of gzw.quests) {
+    if (q.event !== 'voice_min') continue;
+    const m = minsByPeriod[q.period] || 0;
+    if (m > 0) {
+      const doneQ = ensureQuestMinProgress(gId, uId, q.id, m, nowMs);
+      if (doneQ) newlyDone.push(doneQ);
+    }
+  }
+  return newlyDone;
+}
+
+/**
+ * Tự động hồi phục & đồng bộ bù toàn bộ tiến độ quest cho một thành viên từ dữ liệu thực trong SQLite:
+ * - Voice minutes từ voice_activity_periods & voice_sessions
+ * - Daily điểm danh từ wallets.lastDailyDay
+ * - Chat messages từ chat_activity_periods (tối đa theo mốc hiện có nếu chưa được cộng)
+ * - Meta-quest hoàn thành nhiệm vụ (quest_done) & bảng quest_user_stats
+ */
+const syncUserQuestsFromActivity = db.transaction((guildId, userId, nowMs = Date.now()) => {
+  const gId = String(guildId);
+  const uId = String(userId);
+  const completedNow = [];
+
+  // 1. Voice quests
+  completedNow.push(...syncVoiceQuests(gId, uId, nowMs));
+
+  // 2. Daily check-in quest nếu đã claim hôm nay
+  const wallet = stmts.getWallet.get(gId, uId);
+  if (wallet && wallet.lastDailyDay === dayKey(nowMs)) {
+    const dDone = ensureQuestMinProgress(gId, uId, 'd_daily', 1, nowMs);
+    if (dDone) completedNow.push(dDone);
+    for (const qId of ['w_daily', 'm_daily', 'y_daily']) {
+      const q = gzw.quests.find((x) => x.id === qId);
+      if (!q) continue;
+      const pk = periodKey(q.period, nowMs);
+      const row = stmts.getQuestRow.get(gId, uId, q.id, pk);
+      if (!row || row.progress === 0) {
+        const res = ensureQuestMinProgress(gId, uId, q.id, 1, nowMs);
+        if (res) completedNow.push(res);
+      }
+    }
+  }
+
+  // 3. Reconcile meta-quests (`quest_done`) từ số quest đã hoàn thành thực tế
+  const mStart = periodStartMs('monthly', nowMs);
+  const yStart = periodStartMs('yearly', nowMs);
+  const mDoneCount = db.prepare("SELECT COUNT(*) AS c FROM quest_progress WHERE guildId = ? AND userId = ? AND completed = 1 AND questId NOT IN ('m_complete','y_complete','lt_first','lt_50') AND (completedAt >= ? OR periodKey = ?)").get(gId, uId, mStart, monthKey(nowMs)).c;
+  const yDoneCount = db.prepare("SELECT COUNT(*) AS c FROM quest_progress WHERE guildId = ? AND userId = ? AND completed = 1 AND questId NOT IN ('m_complete','y_complete','lt_first','lt_50') AND (completedAt >= ? OR periodKey = ?)").get(gId, uId, yStart, yearKey(nowMs)).c;
+  const ltDoneCount = db.prepare("SELECT COUNT(*) AS c FROM quest_progress WHERE guildId = ? AND userId = ? AND completed = 1 AND questId NOT IN ('m_complete','y_complete','lt_first','lt_50')").get(gId, uId).c;
+
+  for (const [qId, cnt] of [['m_complete', mDoneCount], ['y_complete', yDoneCount], ['lt_first', ltDoneCount], ['lt_50', ltDoneCount]]) {
+    if (cnt > 0) {
+      const doneQ = ensureQuestMinProgress(gId, uId, qId, cnt, nowMs);
+      if (doneQ) completedNow.push(doneQ);
+    }
+  }
+
+  // 4. Đồng bộ quest_user_stats nếu thiếu so với quest_progress
+  const totalRows = db.prepare('SELECT questId, periodKey FROM quest_progress WHERE guildId = ? AND userId = ? AND completed = 1').all(gId, uId);
+  if (totalRows.length > 0) {
+    const questMap = new Map(gzw.quests.map((q) => [q.id, q]));
+    let expectedCoins = 0;
+    for (const r of totalRows) {
+      const q = questMap.get(r.questId);
+      if (q) {
+        expectedCoins += q.reward;
+        // Bảo đảm đã trả coin idempotent cho các quest đã hoàn thành trước khi restart
+        addCoins(gId, uId, q.reward, 'quest', q.id, `quest:${gId}:${uId}:${q.id}:${r.periodKey}`);
+      }
+    }
+    const stats = stmts.getQuestStats.get(gId, uId);
+    if (!stats) {
+      db.prepare(`
+        INSERT INTO quest_user_stats (guildId, userId, totalCompleted, totalCoins, dailyStreak, lastCompleteDay, updatedAt)
+        VALUES (?, ?, ?, ?, 1, ?, ?)
+      `).run(gId, uId, totalRows.length, expectedCoins, dayKey(nowMs), nowMs);
+    } else if (stats.totalCompleted < totalRows.length || stats.totalCoins < expectedCoins) {
+      db.prepare(`
+        UPDATE quest_user_stats
+        SET totalCompleted = MAX(totalCompleted, ?), totalCoins = MAX(totalCoins, ?), updatedAt = ?
+        WHERE guildId = ? AND userId = ?
+      `).run(totalRows.length, expectedCoins, nowMs, gId, uId);
+    }
+  }
+
+  return { syncedCount: completedNow.length, completedNow };
+});
+
+/**
+ * Chạy lúc khởi động bot: tự động hồi phục toàn bộ quest đang dở trong kỳ hiện tại & trả thưởng bị sót (nếu crash giữa chừng).
+ */
+function recoverQuestsOnBoot(nowMs = Date.now()) {
+  const { dayStr } = localDatePrefixes(nowMs);
+  const curKeys = [dayKey(nowMs), weekKey(nowMs), monthKey(nowMs), yearKey(nowMs), 0];
+  const pairs = new Map();
+
+  for (const r of db.prepare(`
+    SELECT DISTINCT guildId, userId FROM quest_progress
+    WHERE periodKey IN (${curKeys.map(() => '?').join(',')})
+  `).all(...curKeys)) {
+    pairs.set(`${r.guildId}:${r.userId}`, r);
+  }
+  for (const r of db.prepare("SELECT DISTINCT guildId, userId FROM voice_activity_periods WHERE periodType = 'day' AND periodKey = ?").all(dayStr)) {
+    pairs.set(`${r.guildId}:${r.userId}`, r);
+  }
+  for (const r of db.prepare('SELECT DISTINCT guildId, userId FROM voice_sessions').all()) {
+    pairs.set(`${r.guildId}:${r.userId}`, r);
+  }
+
+  let recoveredQuests = 0;
+  for (const { guildId, userId } of pairs.values()) {
+    const res = syncUserQuestsFromActivity(guildId, userId, nowMs);
+    recoveredQuests += res.syncedCount;
+  }
+  return { usersChecked: pairs.size, recoveredQuests };
 }
 
 function hasEverCompletedQuest(guildId, userId) {
@@ -272,9 +587,10 @@ const countFinishedDuels = (guildId, userId) =>
   db.prepare("SELECT COUNT(*) AS n FROM game_matches WHERE guildId = ? AND status = 'finished' AND game = 'duel' AND (p1 = ? OR p2 = ?)").get(guildId, userId, userId).n;
 
 module.exports = {
-  dayKey, weekKey,
+  dayKey, weekKey, monthKey, yearKey, periodKey, periodStartMs, periodResetAt,
   getWallet, addCoins, spendCoins, getLedger, topBalances,
-  progressQuests, getQuestStatus, hasEverCompletedQuest,
+  progressQuests, ensureQuestMinProgress, getQuestStatus, getQuestStats, getQuestLeaderboard,
+  syncVoiceQuests, syncUserQuestsFromActivity, recoverQuestsOnBoot, hasEverCompletedQuest,
   claimDaily, playStatus, doPlay,
   findItem, getInventory, owns, buyItem, equip, unequip,
   grantAchievement, listAchievements,

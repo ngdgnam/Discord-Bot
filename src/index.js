@@ -31,7 +31,7 @@ if (require.main === module && env.AUTO_SUPERVISE && !supervised && !watching &&
 }
 
 async function main() {
-  const { Client, GatewayIntentBits, Partials, Collection } = require('discord.js');
+  const { Client, GatewayIntentBits, Partials, Collection, Options } = require('discord.js');
   const loadCommands = require('./handlers/loadCommands');
   const loadEvents = require('./handlers/loadEvents');
 
@@ -64,6 +64,23 @@ async function main() {
       GatewayIntentBits.GuildVoiceStates
     ],
     partials: [Partials.Message, Partials.Channel, Partials.Reaction, Partials.GuildMember],
+    makeCache: Options.cacheWithLimits({
+      ...Options.DefaultMakeCacheSettings,
+      MessageManager: 50,
+      ReactionManager: 25,
+      GuildEmojiManager: 50,
+      PresenceManager: 0,
+      GuildBanManager: 0,
+      GuildStickerManager: 0,
+      StageInstanceManager: 0,
+      GuildScheduledEventManager: 0,
+      AutoModerationRuleManager: 0
+    }),
+    sweepers: {
+      ...Options.DefaultSweeperSettings,
+      messages: { interval: 300, lifetime: 900 },
+      threads: { interval: 1800, lifetime: 3600 }
+    },
     rest: { timeout: 15_000, retries: 3 }
   });
 

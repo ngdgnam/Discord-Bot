@@ -1,6 +1,6 @@
 {
   "name": "discord-bot",
-  "version": "2.5.3",
+  "version": "2.7.0",
   "description": "Bot Discord đa chức năng GZW: quản trị, bảo vệ, âm nhạc 24/7, giải trí, kinh tế, Store & giám sát",
   "main": "src/index.js",
   "type": "commonjs",

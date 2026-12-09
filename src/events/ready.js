@@ -46,6 +46,12 @@ module.exports = {
       giveaways.startScheduler(client);
       startBirthdayScheduler(client);
       startVoiceHeartbeat(client);
+      try {
+        const rec = require('../database/economy').recoverQuestsOnBoot();
+        if (rec.recoveredQuests > 0) {
+          console.log(`🔄 [quest] Đã tự động hồi phục & đồng bộ ${rec.recoveredQuests} nhiệm vụ cho ${rec.usersChecked} thành viên.`);
+        }
+      } catch (err) { console.error('⚠️  Lỗi khôi phục quest:', err.message); }
       startDailyPlanScheduler(client);
       startCommerceScheduler(client);
       try {

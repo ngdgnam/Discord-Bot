@@ -26,7 +26,7 @@ module.exports = {
         { name: '💵 Số dư dịch vụ (vnđ)', value: `**\`${vndTiers.formatVndCurrency(vnd.balanceVnd)}\`**`, inline: true },
         { name: '👑 Hạng Buyer', value: tier ? `${tier.emoji} **${tier.name}**` : '`Chưa đạt hạng`', inline: true }
       )
-      .setFooter({ text: 'Dùng /daily, /quests, /hunt để kiếm Coin • /store my-stats để xem chi tiết vnđ' });
+      .setFooter({ text: 'Dùng /daily, /quest, /hunt để kiếm Coin • /store my-stats để xem chi tiết vnđ' });
     await interaction.reply({ embeds: [embed] });
   }
 };

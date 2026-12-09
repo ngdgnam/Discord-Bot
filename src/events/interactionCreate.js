@@ -3,6 +3,10 @@ const config = require('../config/config');
 const { elevate } = require('../services/superAdmin');
 const metrics = require('../monitor/metrics');
 const { armAutoDefer } = require('../services/interactionGuard');
+const eco = require('../database/economy');
+const gzw = require('../config/core');
+const { isMemberQuestCommand } = require('../services/questUi');
+const { checkAutoAchievements } = require('../services/coreLogic');
 
 const seenInteractions = new Set();
 
@@ -63,7 +67,7 @@ module.exports = {
       }
     }
     timestamps.set(interaction.user.id, now);
-    setTimeout(() => timestamps.delete(interaction.user.id), cooldownAmount);
+    setTimeout(() => timestamps.delete(interaction.user.id), cooldownAmount).unref();
 
     // Lệnh chạy chậm (DB, API, hosting nghẽn) thì tự defer trước mốc 3 giây của Discord.
     const disarm = command.autoDefer === false
@@ -75,6 +79,20 @@ module.exports = {
       await command.execute(interaction, client);
       disarm();
       metrics.recordCommand(command.data.name, Date.now() - startedAt, true);
+
+      // Nhiệm vụ dùng lệnh thành viên (loại trừ toàn bộ lệnh admin, QTV, nhân sự, cấp cao)
+      if (isMemberQuestCommand(command, interaction)) {
+        try {
+          const completed = eco.progressQuests(interaction.guild.id, interaction.user.id, 'command', 1);
+          if (completed.length) {
+            await checkAutoAchievements(interaction.guild, interaction.user.id).catch(() => {});
+            if (interaction.replied || interaction.deferred) {
+              const lines = completed.map((q) => `✅ Hoàn thành nhiệm vụ **${q.name}** · **+${q.reward}** ${gzw.currency.emoji}`);
+              interaction.followUp({ content: lines.join('\n'), flags: MessageFlags.Ephemeral }).catch(() => {});
+            }
+          }
+        } catch { /* không làm lỗi lệnh chính */ }
+      }
     } catch (err) {
       disarm();
       metrics.recordCommand(command.data.name, Date.now() - startedAt, false);

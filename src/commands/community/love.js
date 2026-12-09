@@ -6,10 +6,11 @@ const {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
+  StringSelectMenuBuilder,
   MessageFlags
 } = require('discord.js');
 const love = require('../../services/love');
-const { renderLoveCheckBanner, renderMarriageCard } = require('../../services/loveArt');
+const { renderLoveCheckBanner, renderMarriageCard, renderLoveActionBanner } = require('../../services/loveArt');
 const { gzwEmbed } = require('../../services/theme');
 
 async function resolveUserMeta(client, guild, userId) {
@@ -128,6 +129,21 @@ async function buildMarriagePayload(client, guild, marriage, { activeTab = 'home
           .setStyle(ButtonStyle.Secondary)
       )
     );
+  } else if (activeTab === 'home') {
+    const actionOptions = Object.entries(love.INTERACT_ACTIONS).slice(0, 25).map(([key, act]) => ({
+      label: `${act.label} (+${act.gain} điểm)`.slice(0, 100),
+      value: key,
+      emoji: act.emoji,
+      description: `${act.badge} • Tạo thẻ GZW hoặc GIF tương ứng`.slice(0, 100)
+    }));
+    components.push(
+      new ActionRowBuilder().addComponents(
+        new StringSelectMenuBuilder()
+          .setCustomId(`love:quick_menu:${marriage.id}`)
+          .setPlaceholder('💌 Chọn nhanh 1 trong 20 hành động yêu thương...')
+          .addOptions(actionOptions)
+      )
+    );
   }
 
   if (files.length) {
@@ -154,10 +170,108 @@ async function buildMarriagePayload(client, guild, marriage, { activeTab = 'home
   return { content: '', embeds: [fallbackEmbed], files: [], components };
 }
 
+async function buildLoveActionPayload(client, guild, {
+  actionKey = 'hug',
+  actorId,
+  targetId,
+  preferGif = false,
+  marriage = null,
+  intimacyGain = 0
+} = {}) {
+  const act = love.INTERACT_ACTIONS[actionKey] || love.INTERACT_ACTIONS.hug;
+  const [actorMeta, targetMeta] = await Promise.all([
+    resolveUserMeta(client, guild, actorId),
+    resolveUserMeta(client, guild, targetId)
+  ]);
+
+  let gifInfo = null;
+  if (preferGif) {
+    gifInfo = await love.fetchLoveActionGif(actionKey);
+  }
+
+  const rank = marriage ? love.getCoupleRank(marriage.intimacy) : null;
+  const gainBadge = intimacyGain > 0 && marriage
+    ? `+${intimacyGain} ĐIỂM (${marriage.intimacy})`
+    : 'GZW AFFECTION ACTION';
+
+  const png = !gifInfo
+    ? await renderLoveActionBanner({
+        actionKey,
+        actionLabel: act.label,
+        badge: act.badge || 'GZW LOVE',
+        actorName: actorMeta.displayName,
+        targetName: targetMeta.displayName,
+        actorAvatar: actorMeta.avatar,
+        targetAvatar: targetMeta.avatar,
+        gainText: gainBadge,
+        subtitle: marriage ? 'GZW • COUPLE INTERACTION' : 'GZW • AFFECTION ACTION'
+      })
+    : null;
+
+  const lines = [
+    `<@${actorId}> ${act.text} <@${targetId}>!`
+  ];
+  if (intimacyGain > 0 && marriage && rank) {
+    lines.push('', `💜 **Điểm thân mật:** \`+${intimacyGain}\` → **\`${marriage.intimacy}\`** (${rank.emoji} **${rank.name}**)`);
+  }
+  if (gifInfo?.animeName) {
+    lines.push(`*Nguồn GIF: ${gifInfo.animeName}*`);
+  }
+
+  const embed = gzwEmbed(client, {
+    color: marriage ? 0xec4899 : 0xa855f7,
+    section: marriage ? 'Sanctuary • Tương Tác Cặp Đôi' : 'Love • Hành Động Yêu Thương',
+    title: `${act.emoji} ${act.label}`,
+    description: lines.join('\n')
+  });
+
+  const files = [];
+  if (gifInfo?.url) {
+    embed.setImage(gifInfo.url);
+  } else if (png) {
+    files.push(new AttachmentBuilder(png, { name: `gzw-love-${actionKey}.png` }));
+    embed.setImage(`attachment://gzw-love-${actionKey}.png`);
+  }
+
+  const rowButtons = [
+    new ButtonBuilder()
+      .setCustomId(`love:action_gif:${actionKey}:${actorId}:${targetId}`)
+      .setLabel(gifInfo ? 'Đổi GIF khác' : 'Xem GIF động')
+      .setEmoji('🎬')
+      .setStyle(ButtonStyle.Secondary)
+  ];
+  if (gifInfo) {
+    rowButtons.push(
+      new ButtonBuilder()
+        .setCustomId(`love:action_card:${actionKey}:${actorId}:${targetId}`)
+        .setLabel('Xem thẻ GZW')
+        .setEmoji('🎨')
+        .setStyle(ButtonStyle.Secondary)
+    );
+  }
+  rowButtons.push(
+    new ButtonBuilder()
+      .setCustomId(`love:action_back:${actionKey}:${actorId}:${targetId}`)
+      .setLabel('Đáp lại yêu thương')
+      .setEmoji('💜')
+      .setStyle(ButtonStyle.Primary)
+  );
+  const row = new ActionRowBuilder().addComponents(...rowButtons);
+
+  return {
+    embeds: [embed],
+    files,
+    components: [row],
+    allowedMentions: { users: [targetId] }
+  };
+}
+
 module.exports = {
   group: 'Cộng đồng',
   cooldown: 4,
+  resolveUserMeta,
   buildMarriagePayload,
+  buildLoveActionPayload,
   data: new SlashCommandBuilder()
     .setName('love')
     .setDescription('Đo độ hợp nhau (%) & hệ thống kết đôi GZW Sanctuary độc quyền')
@@ -225,18 +339,29 @@ module.exports = {
     .addSubcommand((sub) =>
       sub
         .setName('interact')
-        .setDescription('Tương tác tình cảm với nửa kia để tăng Điểm thân mật')
+        .setDescription('20 hành động yêu thương (ôm, hôn, đút ăn, chọc má, gửi thư tình...) kèm ảnh GZW / GIF động')
         .addStringOption((opt) =>
           opt
             .setName('hanh_dong')
             .setDescription('Chọn hành động tình cảm')
             .setRequired(true)
             .addChoices(
-              { name: '🫂 Ôm thật chặt (+10 điểm)', value: 'hug' },
-              { name: '😘 Hôn má ngọt ngào (+12 điểm)', value: 'kiss' },
-              { name: '🤝 Nắm tay đi dạo (+8 điểm)', value: 'hand' },
-              { name: '💐 Tặng bó hoa tươi (+15 điểm)', value: 'flower' },
-              { name: '🕯️ Hẹn hò lãng mạn (+18 điểm)', value: 'date' }
+              ...Object.entries(love.INTERACT_ACTIONS).slice(0, 25).map(([value, act]) => ({
+                name: `${act.emoji} ${act.label} (+${act.gain} điểm)`,
+                value
+              }))
+            )
+        )
+        .addUserOption((opt) =>
+          opt.setName('nguoi').setDescription('Người nhận hành động (bỏ trống = tự gửi nửa kia đã kết đôi)')
+        )
+        .addStringOption((opt) =>
+          opt
+            .setName('kieu_anh')
+            .setDescription('Chọn kiểu hiển thị ảnh GZW độc quyền hoặc GIF động')
+            .addChoices(
+              { name: '🎨 Thẻ GZW Độc Quyền (có avatar 2 người)', value: 'banner' },
+              { name: '🎬 Ảnh GIF động tương ứng', value: 'gif' }
             )
         )
     )
@@ -427,30 +552,73 @@ module.exports = {
       return interaction.editReply({ ...payload, content: '📝 Đã lưu dòng Nhật Ký mới (**+5 điểm thân mật**)!' });
     }
 
-    // 7. /love interact — Tương tác tăng điểm thân mật
+    // 7. /love interact — 20 hành động yêu thương kèm thẻ GZW độc quyền / GIF động
     if (sub === 'interact') {
       const actionKey = interaction.options.getString('hanh_dong', true);
-      const res = love.interactWithPartner(guildId, userId, actionKey);
-      if (!res.ok) {
-        if (res.error === 'NOT_MARRIED') {
-          return interaction.reply({ content: '💔 Bạn chưa kết đôi! Dùng `/love marry` trước nhé.', flags: MessageFlags.Ephemeral });
-        }
-        if (res.error === 'COOLDOWN') {
+      const pickedUser = interaction.options.getUser('nguoi');
+      const preferGif = interaction.options.getString('kieu_anh') === 'gif';
+      const existingMarriage = love.getMarriageByUser(guildId, userId);
+      try { require('../../database/economy').progressQuests(guildId, userId, 'play', 1); } catch { /* bỏ qua */ }
+
+      // Nếu không chọn người cụ thể hoặc chọn đúng nửa kia -> tính tương tác cặp đôi (+điểm thân mật)
+      const partnerId = existingMarriage
+        ? (existingMarriage.userA === userId ? existingMarriage.userB : existingMarriage.userA)
+        : null;
+
+      if (!pickedUser || (partnerId && pickedUser.id === partnerId)) {
+        if (!existingMarriage) {
           return interaction.reply({
-            content: `⏳ Hai bạn vừa tương tác rồi! Có thể tương tác tiếp <t:${Math.floor(res.nextAt / 1000)}:R>.`,
+            content: '💜 Bạn chưa kết đôi nên hãy chọn thêm tùy chọn `nguoi:@ai_do` để gửi hành động yêu thương, hoặc dùng `/love marry` để kết đôi trước nhé!',
             flags: MessageFlags.Ephemeral
           });
         }
-        return interaction.reply({ content: '❌ Không thể tương tác lúc này.', flags: MessageFlags.Ephemeral });
+        const res = love.interactWithPartner(guildId, userId, actionKey);
+        if (!res.ok && res.error === 'COOLDOWN') {
+          // Vẫn cho thể hiện tình cảm kèm ảnh/GIF, chỉ nhắc đang hồi điểm thân mật!
+          await interaction.deferReply();
+          const payload = await buildLoveActionPayload(client, interaction.guild, {
+            actionKey,
+            actorId: userId,
+            targetId: partnerId,
+            preferGif,
+            marriage: existingMarriage,
+            intimacyGain: 0
+          });
+          payload.content = `⏳ *Điểm thân mật đang hồi (cộng tiếp <t:${Math.floor(res.nextAt / 1000)}:R>), nhưng tình cảm vẫn gửi trọn vẹn!*`;
+          return interaction.editReply(payload);
+        }
+        if (!res.ok) {
+          return interaction.reply({ content: '❌ Không thể tương tác lúc này.', flags: MessageFlags.Ephemeral });
+        }
+        await interaction.deferReply();
+        const payload = await buildLoveActionPayload(client, interaction.guild, {
+          actionKey,
+          actorId: userId,
+          targetId: res.partnerId,
+          preferGif,
+          marriage: res.marriage,
+          intimacyGain: res.action.gain
+        });
+        return interaction.editReply(payload);
       }
-      const rank = love.getCoupleRank(res.marriage.intimacy);
-      const embed = gzwEmbed(client, {
-        color: 0xec4899,
-        section: 'Sanctuary • Tương Tác Cặp Đôi',
-        title: `${res.action.emoji} ${res.action.label}`,
-        description: `<@${userId}> ${res.action.text} <@${res.partnerId}>!\n\n💜 **Điểm thân mật:** \`+${res.action.gain}\` → **\`${res.marriage.intimacy}\`** (${rank.emoji} **${rank.name}**)`
+
+      if (pickedUser.id === userId) {
+        return interaction.reply({ content: '💜 Hãy chọn một người bạn hoặc nửa kia khác để gửi hành động yêu thương nhé!', flags: MessageFlags.Ephemeral });
+      }
+      if (pickedUser.bot) {
+        return interaction.reply({ content: '🤖 Bot ngại lắm, hãy gửi yêu thương tới thành viên thật trong server nhé!', flags: MessageFlags.Ephemeral });
+      }
+
+      await interaction.deferReply();
+      const payload = await buildLoveActionPayload(client, interaction.guild, {
+        actionKey,
+        actorId: userId,
+        targetId: pickedUser.id,
+        preferGif,
+        marriage: null,
+        intimacyGain: 0
       });
-      return interaction.reply({ embeds: [embed], allowedMentions: { users: [res.partnerId] } });
+      return interaction.editReply(payload);
     }
 
     // 8. /love divorce — Ly hôn (stateless button)

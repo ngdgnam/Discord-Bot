@@ -37,7 +37,7 @@ const pct = (a, p) => {
 function recordCommand(name, ms, ok = true) {
   win.commands.push(ms);
   if (!ok) win.commandFails++;
-  if (win.commands.length > 5000) win.commands.shift();
+  if (win.commands.length > 5000) win.commands = win.commands.slice(-2500);
 }
 
 function samplePing(client) {

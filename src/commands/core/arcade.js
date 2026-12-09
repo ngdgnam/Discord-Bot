@@ -73,6 +73,7 @@ module.exports = {
     if (reward > 0) {
       eco.addCoins(guildId, userId, reward, 'arcade', sub, `arcade:${sub}:${Date.now()}:${userId}`);
     }
+    eco.progressQuests(guildId, userId, 'play', 1);
     const wallet = eco.getWallet(guildId, userId);
     const embed = new EmbedBuilder().setColor(gzw.brandColor).setTitle(title).setDescription(description)
       .addFields({ name: 'Thưởng', value: reward ? `+${reward} tiền ảo` : 'Không có thưởng', inline: true }, { name: 'Số dư', value: `${wallet.balance.toLocaleString('vi-VN')} tiền ảo`, inline: true });
