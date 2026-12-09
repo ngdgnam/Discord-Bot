@@ -25,6 +25,13 @@ module.exports = {
     if (aborted) console.log(`ℹ️  Đã huỷ ${aborted} trận dang dở từ lần chạy trước (không thưởng).`);
     ensureAntiNukeEnabledForAllGuilds(client);
 
+    // Khôi phục ngay lập tức các phiên nhạc đang phát trước khi restart (vào lại voice & phát tiếp đúng giây đang dở)
+    try {
+      require('../services/music').restoreMusicSessions(client).catch((err) => {
+        console.error('⚠️  Lỗi khôi phục phiên nhạc:', err.message);
+      });
+    } catch { /* bỏ qua */ }
+
     // Trì hoãn nhẹ tác vụ nền 1.5s sau khi ready để tránh nghẽn event loop khi user bấm lệnh ngay lúc bot vừa bật lại
     setTimeout(() => {
       try {

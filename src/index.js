@@ -41,8 +41,12 @@ async function main() {
     return;
   }
 
-  // Đảm bảo chỉ có 1 tiến trình bot hoạt động trên cùng thư mục dữ liệu (tránh bản cũ chạy song song trên Plesk).
-  try { await require('./monitor/instanceLock').acquireInstanceLock(); } catch { /* bỏ qua */ }
+  // Đảm bảo chỉ có 1 tiến trình chính kết nối Discord (trên Passenger, worker phụ chỉ phục vụ Web Dashboard ở chế độ Standby để không giết Leader và không đốt hạn mức 1.000 phiên/ngày).
+  const instanceLock = require('./monitor/instanceLock');
+  let lock = { isLeader: true, role: 'leader', leaderPid: process.pid };
+  try {
+    lock = await instanceLock.acquireInstanceLock(undefined, { standbyIfSameCode: inPassenger });
+  } catch { /* bỏ qua */ }
 
   if (typeof process.setMaxListeners === 'function') {
     const curProcessMax = typeof process.getMaxListeners === 'function' ? process.getMaxListeners() : 10;
@@ -69,10 +73,39 @@ async function main() {
   client.commands = new Collection();
   client.cooldowns = new Collection();
 
+  loadCommands(client);
+
+  // Nếu Passenger mở thêm worker phụ trong khi Leader cùng bản code vẫn đang sống -> chỉ chạy HTTP Standby, KHÔNG gọi client.login()!
+  if (!lock.isLeader) {
+    console.log(`ℹ️ [instanceLock] Tiến trình chính (PID ${lock.leaderPid}) đang chạy cùng phiên bản — worker phụ (PID ${process.pid}) chạy Standby phục vụ Web Dashboard, không đăng nhập trùng Discord.`);
+    const statusServer = require('./monitor/statusServer');
+    statusServer.start(client, { standby: true, leaderPid: lock.leaderPid });
+
+    let promoting = false;
+    const watchTimer = setInterval(() => {
+      if (promoting || instanceLock.isPidAlive(lock.leaderPid)) return;
+      const promo = instanceLock.tryPromoteToLeader();
+      if (!promo.promoted) {
+        lock.leaderPid = promo.leaderPid;
+        return;
+      }
+      promoting = true;
+      clearInterval(watchTimer);
+      console.log(`🔄 [instanceLock] Tiến trình chính cũ đã tắt — worker PID ${process.pid} thăng cấp làm Leader và kết nối Discord.`);
+      statusServer.setMode({ standby: false, leaderPid: process.pid });
+      try { require('./monitor/heartbeat').start(client); } catch { /* bỏ qua */ }
+      loadEvents(client);
+      require('./monitor').start(client, env.DISCORD_TOKEN).catch((err) => {
+        console.error('❌ Lỗi khi thăng cấp Leader:', err);
+      });
+    }, 12_000);
+    watchTimer.unref();
+    return;
+  }
+
   // Báo "còn sống" cho supervisor ngay từ đầu (kể cả lúc đang nạp lệnh / khôi phục backup).
   try { require('./monitor/heartbeat').start(client); } catch (err) { console.error('⚠️ Không bật được heartbeat:', err.message); }
 
-  loadCommands(client);
   loadEvents(client);
 
   process.on('unhandledRejection', err => {

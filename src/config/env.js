@@ -2,8 +2,39 @@
 
 
 const fs = require('fs');
+const path = require('path');
 
-try { require('dotenv').config(); } catch { /* dotenv chỉ là phương án phụ */ }
+/**
+ * Nạp biến môi trường từ .env bằng API gốc của Node.js 25 (process.loadEnvFile) — không cần gói dotenv.
+ * Có fallback tự phân tích nhẹ nếu chạy trên bản Node cũ hơn hoặc gặp ký tự đặc biệt.
+ */
+function loadLocalEnvFile(filePath = path.join(process.cwd(), '.env')) {
+  if (!fs.existsSync(filePath)) return;
+  if (typeof process.loadEnvFile === 'function') {
+    try {
+      process.loadEnvFile(filePath);
+      return;
+    } catch { /* fallback sang bộ phân tích nhẹ bên dưới */ }
+  }
+  try {
+    const content = fs.readFileSync(filePath, 'utf8');
+    for (const rawLine of content.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('#')) continue;
+      const eq = line.indexOf('=');
+      if (eq <= 0) continue;
+      const key = line.slice(0, eq).replace(/^export\s+/, '').trim();
+      if (!key || process.env[key] !== undefined) continue;
+      let val = line.slice(eq + 1).trim();
+      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+        val = val.slice(1, -1);
+      }
+      process.env[key] = val;
+    }
+  } catch { /* bỏ qua nếu không đọc được .env */ }
+}
+
+loadLocalEnvFile();
 
 // Các biến có thể đọc từ file qua <TÊN>_FILE (kiểu Docker secrets).
 const FILE_CAPABLE = [
@@ -97,7 +128,8 @@ module.exports = Object.freeze({
 
   // --- Giữ tiến trình sống trên hosting tắt tiến trình khi rảnh (Passenger/Plesk) ---
   KEEPALIVE_URL: str('KEEPALIVE_URL'),
-  KEEPALIVE_INTERVAL_MINUTES: int('KEEPALIVE_INTERVAL_MINUTES', 4, { min: 1, max: 30 }),
+  KEEPALIVE_INTERVAL_SECONDS: int('KEEPALIVE_INTERVAL_SECONDS', 25, { min: 15, max: 300 }),
+  KEEPALIVE_INTERVAL_MINUTES: int('KEEPALIVE_INTERVAL_MINUTES', 2, { min: 1, max: 30 }),
   KEEPALIVE_AUTO: bool('KEEPALIVE_AUTO', true), // chạy trong Passenger mà chưa đặt KEEPALIVE_URL: tự học URL công khai từ request
 
   // --- Web báo tình hình ---

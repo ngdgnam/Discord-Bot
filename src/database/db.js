@@ -1334,5 +1334,51 @@ if (!honeypotCols.includes('updatedAt')) db.exec('ALTER TABLE honeypot_state ADD
 for (const table of ['donation_transactions', 'donation_orders', 'donation_settings', 'payment_events', 'payment_orders', 'tickets']) {
   db.exec(`DROP TABLE IF EXISTS ${table}`);
 }
+
+// ===== GZW Love (khai báo sớm tại db.js để backup/restore trên boot luôn phục hồi đủ bảng) =====
+db.exec(`
+  CREATE TABLE IF NOT EXISTS love_marriages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    userA TEXT NOT NULL,
+    userB TEXT NOT NULL,
+    marriedAt INTEGER NOT NULL,
+    intimacy INTEGER NOT NULL DEFAULT 0,
+    bio TEXT NOT NULL DEFAULT '',
+    lastInteractAt INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(guildId, userA),
+    UNIQUE(guildId, userB)
+  );
+
+  CREATE TABLE IF NOT EXISTS love_proposals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    fromUserId TEXT NOT NULL,
+    toUserId TEXT NOT NULL,
+    message TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',
+    createdAt INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS love_photos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    marriageId INTEGER NOT NULL,
+    guildId TEXT NOT NULL,
+    authorId TEXT NOT NULL,
+    url TEXT NOT NULL,
+    caption TEXT NOT NULL DEFAULT '',
+    createdAt INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS love_notes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    marriageId INTEGER NOT NULL,
+    guildId TEXT NOT NULL,
+    authorId TEXT NOT NULL,
+    content TEXT NOT NULL,
+    createdAt INTEGER NOT NULL
+  );
+`);
+
 db.filePath = DB_FILE;
 module.exports = db;

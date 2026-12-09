@@ -15,6 +15,12 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const SESSION_BUFFER_MS = 10_000;
 const SESSION_FALLBACK_MS = 15 * 60_000;
+const MIN_LOGIN_GAP_MS = 10_000;
+const LOGIN_WINDOW_MS = 60 * 60_000;
+const MAX_LOGINS_PER_HOUR = 30;
+const LOW_QUOTA_THRESHOLD = 100;
+const MAX_LOGINS_WHEN_LOW = 8;
+const MAX_SOFT_THROTTLE_WAIT_MS = 90_000;
 
 function tokenFingerprint(token) {
   return crypto.createHash('sha256').update(String(token || '')).digest('hex').slice(0, 16);
@@ -72,6 +78,95 @@ function clearSessionCooldown() {
   try {
     store.set('discord_session_reset_at', 0);
   } catch { /* bỏ qua */ }
+}
+
+/**
+ * Bộ giới hạn tần suất gọi client.login() thông minh (lưu trong SQLite backup_state):
+ * - Căn cứ trực tiếp vào hạn mức thật còn lại trên Discord (/gateway/bot):
+ *   + Khi còn dồi dào (> 100 phiên): không khoá cứng cả tiếng làm bot offline oan, chỉ giãn nhẹ 10s–90s khi restart dày.
+ *   + Khi còn thấp (<= 100 phiên): siết chặt tối đa 8 lần/giờ để bảo toàn hạn mức 1.000 phiên/24h.
+ */
+function readLoginStamps(token, nowMs = Date.now()) {
+  const store = getLocalStore();
+  if (!store) return [];
+  try {
+    const savedHash = store.get('discord_login_budget_hash', '');
+    if (savedHash !== tokenFingerprint(token)) return [];
+    const raw = store.get('discord_login_stamps', '[]');
+    const arr = JSON.parse(raw);
+    if (!Array.isArray(arr)) return [];
+    return arr.filter((t) => Number.isFinite(t) && nowMs - t < LOGIN_WINDOW_MS).sort((a, b) => a - b);
+  } catch {
+    return [];
+  }
+}
+
+function checkLoginRateBudget(token, nowMs = Date.now(), { remainingQuota = null } = {}) {
+  const stamps = readLoginStamps(token, nowMs);
+  const lowQuota = typeof remainingQuota === 'number' && remainingQuota <= LOW_QUOTA_THRESHOLD;
+  const cap = lowQuota ? MAX_LOGINS_WHEN_LOW : MAX_LOGINS_PER_HOUR;
+
+  if (stamps.length >= cap) {
+    const rawWait = Math.max(5_000, stamps[0] + LOGIN_WINDOW_MS - nowMs);
+    // Chỉ chờ lâu khi hạn mức Discord THỰC SỰ thấp (<= 100); còn dồi dào thì chỉ giãn nhẹ tối đa 90s để bot vẫn hoạt động bình thường!
+    const waitMs = lowQuota ? Math.min(rawWait, 15 * 60_000) : Math.min(rawWait, MAX_SOFT_THROTTLE_WAIT_MS);
+    return { allowed: false, reason: lowQuota ? 'low_quota_cap' : 'hourly_cap', waitMs, count: stamps.length, cap, lowQuota };
+  }
+  if (stamps.length > 0) {
+    const last = stamps[stamps.length - 1];
+    const gap = nowMs - last;
+    if (gap < MIN_LOGIN_GAP_MS) {
+      return { allowed: false, reason: 'min_gap', waitMs: MIN_LOGIN_GAP_MS - gap, count: stamps.length, cap, lowQuota };
+    }
+  }
+  return { allowed: true, waitMs: 0, count: stamps.length, cap, lowQuota };
+}
+
+function recordLoginAttempt(token, nowMs = Date.now()) {
+  const store = getLocalStore();
+  if (!store) return 1;
+  try {
+    const stamps = readLoginStamps(token, nowMs);
+    stamps.push(nowMs);
+    store.set('discord_login_budget_hash', tokenFingerprint(token));
+    store.set('discord_login_stamps', JSON.stringify(stamps.slice(-MAX_LOGINS_PER_HOUR - 5)));
+    return stamps.length;
+  } catch {
+    return 1;
+  }
+}
+
+function clearLoginBudget() {
+  const store = getLocalStore();
+  if (!store) return;
+  try {
+    store.set('discord_login_stamps', '[]');
+  } catch { /* bỏ qua */ }
+}
+
+/**
+ * Kiểm tra nhanh hạn mức phiên còn lại trên Discord (/gateway/bot) trước khi login
+ * để phát hiện sớm khi remaining == 0 hoặc còn thấp (<= 50), không lãng phí phiên.
+ */
+async function checkGatewaySessionQuota(token) {
+  if (!token || typeof fetch !== 'function') return null;
+  try {
+    const res = await fetch('https://discord.com/api/v10/gateway/bot', {
+      headers: { Authorization: `Bot ${token}` },
+      signal: AbortSignal.timeout(4000)
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const limit = data && data.session_start_limit;
+    if (!limit || typeof limit.remaining !== 'number') return null;
+    return {
+      total: Number(limit.total || 1000),
+      remaining: Number(limit.remaining),
+      resetAfterMs: Number(limit.reset_after || 0)
+    };
+  } catch {
+    return null;
+  }
 }
 
 function shouldAlertSessionLimit(token, resetAt) {
@@ -166,15 +261,27 @@ function attach(client, token) {
   async function shutdown(code, { level = 'error', title, description, ping = false } = {}) {
     if (ctl.exiting) return;
     ctl.exiting = true;
-    // Ngắt kết nối Gateway NGAY LẬP TỨC trước khi backup/flush để khi Plesk/Passenger bật tiến trình mới,
-    // hai tiến trình không nhận trùng interaction gây lỗi 40060 (Interaction already acknowledged).
-    try { await resetWebSocket(); } catch { /* bỏ qua */ }
+    let musicActive = false;
+    try {
+      const music = require('../services/music');
+      musicActive = music.hasActiveSessions();
+      music.prepareForShutdown();
+    } catch { /* bỏ qua */ }
+    // Nếu đang phát nhạc -> giữ kết nối voice chạy xuyên suốt lúc backup/flush rồi mới đóng ở bước cuối để giảm tối đa độ trễ ngắt tiếng
+    if (!musicActive) {
+      try { await resetWebSocket(); } catch { /* bỏ qua */ }
+    }
     if (title) notifier.notify({ level, title, description, ping, dedupeMs: 0 });
     try {
       require('./uptime').flush();
       await require('./backup').finalBackup(8000);
     } catch { /* không để backup chặn việc tắt */ }
     await notifier.flush(5000);
+    // Cập nhật lại mốc giây mới nhất ngay sát lúc thoát để tiến trình mới nối mạch sát 0ms
+    if (musicActive) {
+      try { require('../services/music').saveAllSessions(); } catch { /* bỏ qua */ }
+      try { await resetWebSocket(); } catch { /* bỏ qua */ }
+    }
     try { await Promise.race([Promise.resolve(client.destroy()), sleep(2000)]); } catch { /* bỏ qua */ }
     // Đóng DB cuối cùng (checkpoint WAL) để file dữ liệu gọn và nhất quán cho lần chạy sau.
     try { require('../database/db').closeSafely(); } catch { /* bỏ qua */ }
@@ -232,6 +339,9 @@ function attach(client, token) {
       try {
         require('./backup').onReconnect({ notify: wasNotified }).catch((err) => addIncident({ level: 'warn', type: 'backup', isPublic: false, message: `Sau khi kết nối lại: ${firstLine(err && err.message)}` }));
       } catch { /* backup là phần phụ */ }
+      try {
+        require('../services/music').resumeActiveVoices(client).catch(() => {});
+      } catch { /* nhạc là phần phụ */ }
     }
     ctl.downSince = null;
     ctl.downNotified = false;
@@ -710,7 +820,7 @@ function attach(client, token) {
     for (;;) {
       if (ctl.exiting) return;
 
-      // Kiểm tra hạn mức phiên đã lưu (nếu hosting vừa restart trong lúc Discord chưa reset -> chờ tiếp, không spam login/webhook)
+      // 1) Kiểm tra hạn mức phiên đã lưu (nếu hosting vừa restart trong lúc Discord chưa reset -> chờ tiếp, không spam login/webhook)
       const savedReset = state.sessionResetAt || readSessionCooldown(token);
       if (savedReset > Date.now()) {
         enterSessionCooldown(savedReset, 'Đang chờ Discord reset hạn mức phiên đăng nhập.');
@@ -718,7 +828,53 @@ function attach(client, token) {
         if (ctl.exiting) return;
       }
 
+      // 2) Kiểm tra trước hạn mức thật trên Discord (/gateway/bot) để quyết định thông minh
+      const quota = await checkGatewaySessionQuota(token);
+      if (quota) {
+        if (quota.remaining <= 0) {
+          const resetAt = Date.now() + Math.max(quota.resetAfterMs, SESSION_FALLBACK_MS) + SESSION_BUFFER_MS;
+          enterSessionCooldown(resetAt, `Not enough sessions remaining (${quota.remaining}/${quota.total})`);
+          await waitUntilSessionReset();
+          if (ctl.exiting) return;
+          continue;
+        }
+        if (quota.remaining <= 50) {
+          notifier.notify({
+            level: 'warn',
+            title: `⚠️ Hạn mức phiên Discord còn thấp (${quota.remaining}/${quota.total})`,
+            description: `Token bot chỉ còn **${quota.remaining}/${quota.total}** phiên đăng nhập trong chu kỳ 24h hiện tại. Hạn mức tự reset sau khoảng **${fmtDuration(quota.resetAfterMs / 1000)}**.`,
+            key: 'lowSessionQuota',
+            dedupeMs: 30 * 60_000
+          });
+        }
+      }
+
+      // 3) Bộ giãn cách đăng nhập thông minh theo hạn mức thật (không khoá oan 42 phút khi Discord vẫn còn nhiều phiên!)
+      const budget = checkLoginRateBudget(token, Date.now(), { remainingQuota: quota ? quota.remaining : null });
+      if (!budget.allowed) {
+        if (budget.reason === 'low_quota_cap' || budget.reason === 'hourly_cap') {
+          const waitText = fmtDuration(budget.waitMs / 1000);
+          const quotaText = quota ? ` (Discord còn **${quota.remaining}/${quota.total}** phiên)` : '';
+          addIncident({ level: 'warn', type: 'connection', message: `Tạm giãn đăng nhập ${waitText} (${budget.count}/${budget.cap} lần/giờ)${quota ? `, còn ${quota.remaining}/${quota.total} phiên` : ''}.` });
+          notifier.notify({
+            level: 'warn',
+            title: '🛡️ Tạm giãn đăng nhập ngắn để giữ ổn định phiên Discord',
+            description: `Bot khởi động lại dày (**${budget.count} lần/giờ**)${quotaText}. Tự động chờ **${waitText}** rồi kết nối lại ngay để vừa hoạt động bình thường vừa tránh chạm giới hạn 1.000 phiên/24h.`,
+            key: 'loginBudgetThrottle',
+            dedupeMs: 15 * 60_000
+          });
+        }
+        await sleep(budget.waitMs);
+        // Nếu chỉ là giãn mềm (hạn mức vẫn dồi dào) -> cho phép đăng nhập ngay sau khi đã chờ xong nhịp giãn
+        if (budget.reason === 'hourly_cap' && !budget.lowQuota) {
+          // Tiếp tục chạy xuống client.login(token) ngay bên dưới
+        } else {
+          continue;
+        }
+      }
+
       try {
+        recordLoginAttempt(token);
         await client.login(token);
         state.sessionResetAt = null;
         clearSessionCooldown();
@@ -770,9 +926,15 @@ module.exports = {
   attach,
   EXIT_CONFIG,
   EXIT_RESTART,
+  MIN_LOGIN_GAP_MS,
+  MAX_LOGINS_PER_HOUR,
   parseSessionLimitError,
   readSessionCooldown,
   saveSessionCooldown,
   clearSessionCooldown,
-  shouldAlertSessionLimit
+  shouldAlertSessionLimit,
+  checkLoginRateBudget,
+  recordLoginAttempt,
+  clearLoginBudget,
+  checkGatewaySessionQuota
 };

@@ -1077,3 +1077,138 @@ test('updateAnnouncer gắn credit chuyên nghiệp <@1015763488938938388> và p
   panelAuth.revokeSession(sess.token);
   assert.equal(panelAuth.resolveAdmin({ headers: { authorization: `Bearer ${sess.token}` } }), null);
 });
+
+test('instanceLock Standby không giết Leader cùng phiên bản và autoRecovery giới hạn tần suất login bảo vệ 1000 phiên/ngày', async () => {
+  const instanceLock = require('../src/monitor/instanceLock');
+  const ar = require('../src/monitor/autoRecovery');
+
+  // Giả lập Leader đang sống (dùng chính PID hiện tại ghi vào lock với PID giả không thể kill là process.ppid hoặc kiểm tra cùng codeVersion)
+  const tmpLock = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gzw-standby-')), 'bot.lock');
+  const ver = 'abc123def456';
+  const leader = await instanceLock.acquireInstanceLock(tmpLock, { standbyIfSameCode: true, codeVersion: ver });
+  assert.equal(leader.isLeader, true);
+  assert.equal(leader.role, 'leader');
+
+  // Giả lập tiến trình Node Leader khác đang sống cùng codeVersion -> worker mới phải vào Standby và KHÔNG giết Leader
+  const { spawn } = require('node:child_process');
+  const dummyLeader = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 15000)'], { stdio: 'ignore' });
+  try {
+    fs.writeFileSync(tmpLock, JSON.stringify({ pid: dummyLeader.pid, startedAt: Date.now(), codeVersion: ver }));
+    const standby = await instanceLock.acquireInstanceLock(tmpLock, { standbyIfSameCode: true, codeVersion: ver });
+    assert.equal(standby.isLeader, false);
+    assert.equal(standby.role, 'standby');
+    assert.equal(instanceLock.isPidAlive(dummyLeader.pid), true);
+  } finally {
+    try { dummyLeader.kill('SIGKILL'); } catch { /* bỏ qua */ }
+    fs.rmSync(tmpLock, { force: true });
+  }
+
+  // Kiểm tra bộ giới hạn login thông minh: giãn mềm tối đa 90s khi còn nhiều phiên, siết chặt khi hạn mức thật <= 100
+  ar.clearLoginBudget();
+  const base = Date.now();
+  assert.equal(ar.checkLoginRateBudget('tok-A', base, { remainingQuota: 900 }).allowed, true);
+  ar.recordLoginAttempt('tok-A', base);
+  const tooSoon = ar.checkLoginRateBudget('tok-A', base + 3_000, { remainingQuota: 900 });
+  assert.equal(tooSoon.allowed, false);
+  assert.equal(tooSoon.reason, 'min_gap');
+
+  for (let i = 1; i < ar.MAX_LOGINS_PER_HOUR; i++) {
+    ar.recordLoginAttempt('tok-A', base + i * 15_000);
+  }
+  const softCapped = ar.checkLoginRateBudget('tok-A', base + ar.MAX_LOGINS_PER_HOUR * 15_000, { remainingQuota: 900 });
+  assert.equal(softCapped.allowed, false);
+  assert.equal(softCapped.reason, 'hourly_cap');
+  assert.ok(softCapped.waitMs <= 90_000, `Giãn mềm phải <= 90s khi còn nhiều phiên, nhận ${softCapped.waitMs}`);
+
+  const lowQuotaCapped = ar.checkLoginRateBudget('tok-A', base + ar.MAX_LOGINS_PER_HOUR * 15_000, { remainingQuota: 50 });
+  assert.equal(lowQuotaCapped.allowed, false);
+  assert.equal(lowQuotaCapped.reason, 'low_quota_cap');
+
+  // Đổi sang token mới -> reset hạn mức ngay lập tức
+  assert.equal(ar.checkLoginRateBudget('tok-B-new', base + 1000).allowed, true);
+  ar.clearLoginBudget();
+});
+
+test('hệ thống /love: độ hợp nhau % cố định đối xứng, kết hôn đầy đủ tính năng và render 2 bộ banner PNG chuẩn', async () => {
+  const love = require('../src/services/love');
+  const { renderLoveCheckBanner, renderMarriageCard } = require('../src/services/loveArt');
+
+  const gId = `g_love_${Date.now()}`;
+  const u1 = '100000000000000001';
+  const u2 = '100000000000000002';
+
+  // % hợp nhau phải CỐ ĐỊNH 100% và ĐỐI XỨNG (A,B) == (B,A) qua mọi lần kiểm tra
+  const c1 = love.computeLoveCompatibility(gId, u1, u2);
+  const c2 = love.computeLoveCompatibility(gId, u2, u1);
+  const c3 = love.computeLoveCompatibility(gId, u1, u2);
+  assert.equal(c1.percent, c2.percent);
+  assert.equal(c1.percent, c3.percent);
+  assert.ok(c1.percent >= 0 && c1.percent <= 100);
+  assert.equal(love.computeLoveCompatibility(gId, u1, u1).percent, 100);
+
+  // Vòng đời cầu hôn -> kết hôn -> bio -> ảnh -> ghi chú -> tương tác -> bảng xếp hạng -> ly hôn
+  const prop = love.createProposal(gId, u1, u2, 'Về chung một nhà nhé!');
+  assert.equal(prop.ok, true);
+  assert.equal(love.acceptProposal(prop.proposal.id, u1).error, 'NOT_TARGET');
+  const acc = love.acceptProposal(prop.proposal.id, u2);
+  assert.equal(acc.ok, true);
+  const mId = acc.marriage.id;
+
+  assert.equal(love.updateCoupleBio(gId, u1, 'Mãi bên nhau bạn nhé 💖').ok, true);
+  assert.equal(love.addCouplePhoto(gId, u1, 'https://example.com/couple.png', 'Kỷ niệm đầu tiên').ok, true);
+  assert.equal(love.addCoupleNote(gId, u2, 'Cảm ơn vì luôn ở bên cạnh').ok, true);
+
+  const inter = love.interactWithPartner(gId, u1, 'flower');
+  assert.equal(inter.ok, true);
+  assert.equal(inter.marriage.intimacy, 25); // 5 (photo) + 5 (note) + 15 (flower)
+  assert.equal(love.interactWithPartner(gId, u2, 'hug').error, 'COOLDOWN');
+  assert.equal(love.getTopCouples(gId, 5).length, 1);
+
+  // Kiểm tra thời hạn chờ cầu hôn (72 giờ) và độ hợp nhau có đủ badge/chỉ số phụ
+  assert.ok(love.PROPOSAL_TTL_MS >= 72 * 3600_000, 'Thời hạn cầu hôn phải >= 72 giờ');
+  assert.ok(c1.badge && c1.mind >= 35 && c1.heart >= 35 && c1.destiny >= 35);
+
+  // Render PNG banner Love Check (GZW Soul Sync Đen-Tím-Xanh-Hồng) & Marriage Card (cả 3 tab)
+  const checkPng = await renderLoveCheckBanner({
+    user1Name: 'Minh',
+    user2Name: 'Linh',
+    percent: c1.percent,
+    mind: c1.mind,
+    heart: c1.heart,
+    destiny: c1.destiny,
+    badge: c1.badge,
+    headline: c1.headline
+  });
+  assert.ok(Buffer.isBuffer(checkPng) && checkPng.length > 4000);
+  assert.equal(checkPng.subarray(0, 4).toString('hex'), '89504e47');
+
+  for (const tab of ['home', 'gallery', 'notes']) {
+    const cardPng = await renderMarriageCard({
+      activeTab: tab,
+      partnerA: { displayName: 'Minh', username: 'minh_gzw' },
+      partnerB: { displayName: 'Linh', username: 'linh_gzw' },
+      marriedDateText: '09/12/2026',
+      marriedDays: 10,
+      intimacy: 25,
+      compatPercent: c1.percent,
+      bio: 'Mãi bên nhau bạn nhé',
+      notes: [{ authorName: 'Linh', dateText: '09/12/2026', content: 'Cảm ơn vì luôn ở bên cạnh' }]
+    });
+    assert.ok(Buffer.isBuffer(cardPng) && cardPng.length > 4000, `Banner tab ${tab} phải hợp lệ`);
+    assert.equal(cardPng.subarray(0, 4).toString('hex'), '89504e47');
+  }
+
+  assert.equal(love.divorceMarriage(mId, u1).ok, true);
+  assert.equal(love.getMarriageByUser(gId, u1), null);
+
+  // Kiểm tra nút Đồng ý kết đôi vẫn bấm được qua fallback customId kể cả khi bot sập/restart mất bản ghi proposal
+  const recovered = love.acceptProposal(99999999, u2, {
+    guildId: gId,
+    fromUserId: u1,
+    toUserId: u2,
+    createdAt: Date.now()
+  });
+  assert.equal(recovered.ok, true);
+  assert.equal(recovered.recovered, true);
+  assert.equal(love.divorceMarriage(recovered.marriage.id, u2).ok, true);
+});

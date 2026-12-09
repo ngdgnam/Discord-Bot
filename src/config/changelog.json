@@ -1,6 +1,124 @@
 {
   "releases": [
     {
+      "id": "v2.6.1",
+      "version": "v2.6.1",
+      "type": "minor",
+      "date": "09/12/2026",
+      "title": "Làm mới giao diện /love độc quyền GZW (Đen · Tím · Xanh · Hồng) & nút bấm bền bỉ 72 giờ",
+      "summary": "Thay áo hoàn toàn cho toàn bộ bộ thẻ và lời thoại của hệ thống /love theo phong cách tối giản sang xịn độc quyền GZW, đồng thời kéo dài thời gian chờ cầu hôn lên 72 giờ để nút luôn bấm được kể cả khi bot khởi động lại.",
+      "added": [
+        "Giao diện GZW Soul Sync (/love check) tông Đen Obsidian kết hợp Tím · Xanh Neon · Hồng Neon, vòng đo phần trăm động ở giữa và 3 thanh chỉ số Tâm ý · Cảm xúc · Duyên phận.",
+        "Giao diện GZW Sanctuary (/love home) phong cách kính tối (Obsidian Glass) với 3 tab Tổng Quan · Kỷ Niệm · Nhật Ký sắc nét, tương phản cao."
+      ],
+      "improved": [
+        "Kéo dài thời gian chờ phản hồi lời cầu hôn từ 15 phút lên 72 giờ (3 ngày), hiển thị đếm ngược trực tiếp ngay trong tin nhắn.",
+        "Lưu trạng thái kết đôi bền vững trên SQLite kết hợp mã dự phòng ngay trong nút bấm và tự sao lưu sớm, giúp mọi nút của /love vẫn bấm mượt ngay cả khi bot sập hay khởi động lại.",
+        "Viết lại toàn bộ nội dung embed và lời nhận xét theo phong cách riêng của GZW, bỏ lỗi lặp chữ GZW trên tiêu đề."
+      ],
+      "note": "Thử lại /love check và /love marry để xem bộ thẻ GZW mới cực cháy nhé!",
+      "author": "GZW Team"
+    },
+    {
+      "id": "v2.6.0",
+      "version": "v2.6.0",
+      "type": "major",
+      "date": "09/12/2026",
+      "title": "Ra mắt hệ thống /love — Check độ hợp nhau (%) & Ngôi nhà mái ấm",
+      "summary": "Vừa mở khoá hệ thống tình cảm & kết hôn mới toanh cho cộng đồng GZW, gom gọn toàn bộ vào 1 lệnh /love kèm bộ banner thiết kế riêng cực xinh.",
+      "added": [
+        "/love check: đo mức độ hợp nhau (%) giữa bạn và đối phương với con số % cố định vĩnh viễn theo cặp đôi (không nhảy số ngẫu nhiên mỗi lần bấm), kèm banner pastel kem-hồng có avatar thật và thanh tim 10 bậc.",
+        "/love marry & /love home: cầu hôn, về chung một nhà và mở thẻ Ngôi nhà mái ấm phong cách pastel tím-hồng có 3 nút chuyển tab trực tiếp (Trang chủ · Thư viện · Ghi chú) và nút Tương tác nhanh.",
+        "/love bio, /love photo, /love note, /love interact, /love top & /love divorce: đặt slogan cặp đôi, lưu album ảnh kỷ niệm, viết sổ ghi chú, cày Điểm thân mật mở khoá danh hiệu cặp đôi và đua bảng xếp hạng server."
+      ],
+      "improved": [
+        "Gom gọn 9 chức năng vào duy nhất 1 lệnh /love để danh sách slash command luôn sạch đẹp và dễ tìm."
+      ],
+      "note": "Thử ngay /love check để xem duyên số với nửa kia của bạn nhé!",
+      "author": "GZW Team"
+    },
+    {
+      "id": "v2.5.4",
+      "version": "v2.5.4",
+      "type": "fix",
+      "date": "09/12/2026",
+      "title": "Tối ưu KeepAlive 25 giây chống ngủ tiến trình & bộ bảo vệ phiên thông minh",
+      "summary": "Vừa tinh chỉnh KeepAlive và bộ bảo vệ hạn mức đăng nhập để bot không còn bị hosting đưa vào chế độ nghỉ mỗi phút và không bao giờ tự khoá oan khi hạn mức phiên Discord vẫn còn dồi dào.",
+      "improved": [
+        "KeepAlive tự động lưu URL công khai vào SQLite và ping /health mỗi 25 giây ngay từ lúc khởi động để hosting luôn giữ tiến trình bot chạy liên tục 24/7.",
+        "Bộ bảo vệ phiên đăng nhập đối chiếu trực tiếp hạn mức thật còn lại trên Discord: khi còn > 100 phiên chỉ giãn nhẹ tối đa 90 giây rồi kết nối lại ngay, chỉ siết chặt khi hạn mức thực sự xuống thấp."
+      ],
+      "fixed": [
+        "Khắc phục tình trạng hosting tắt tiến trình sau ~60 giây không có request gây khởi động lại liên tục và kích hoạt cảnh báo tạm giãn đăng nhập 42 phút."
+      ],
+      "note": "Bot đã hoạt động liền mạch trở lại, chúc mọi người vui vẻ!",
+      "author": "GZW Team"
+    },
+    {
+      "id": "v2.5.3",
+      "version": "v2.5.3",
+      "type": "maintenance",
+      "date": "09/12/2026",
+      "title": "Tối ưu hệ thống cho Node.js 25.9.0 & nâng cấp giữ mạch nhạc không ngắt quãng",
+      "summary": "Vừa rà soát toàn bộ lõi bot để chạy mượt tối đa trên Node.js 25.9.0, dọn bớt thư viện thừa và sửa triệt để lỗi bot bị mất phiên nhạc khi khởi động lại.",
+      "added": [
+        "Bộ đệm âm thanh PCM 4MB (~21 giây) kết hợp luồng FFmpeg tự nối lại HTTP giúp nhạc phát liền mạch ngay cả khi mạng chập chờn giữa bài.",
+        "Lưu sẵn directUrl âm thanh vào SQLite giúp bot vừa khởi động lại xong là nối mạch phát tiếp gần như tức thì (~150ms) cùng vòng thử lại tự động."
+      ],
+      "improved": [
+        "Nâng cấp discord.js lên v14.28.1, opusscript lên v0.1.1 và đồng bộ môi trường CI / Docker lên Node.js 25.",
+        "Chuyển sang API process.loadEnvFile() gốc của Node.js 25, gỡ bỏ các gói thừa (dotenv, prism-media trùng lặp) để giảm dung lượng và tăng tốc khởi động.",
+        "Tự động rút ngắn nhịp KeepAlive còn 60 giây khi đang có phòng phát nhạc để hosting không bao giờ đưa tiến trình vào chế độ ngủ."
+      ],
+      "fixed": [
+        "Sửa lỗi đếm nhầm 0 người nghe lúc bot vừa khởi động lại khiến hệ thống xoá phiên nhạc đã lưu trước khi kịp vào lại kênh thoại.",
+        "Giữ kết nối voice chạy tới sát thời điểm thoát tiến trình thay vì cắt sớm lúc sao lưu."
+      ],
+      "note": "Bot đã tối ưu hoàn chỉnh cho Node.js 25.9.0. Anh em trải nghiệm nhạc và báo lại nếu còn vướng nhé!",
+      "author": "GZW Team"
+    },
+    {
+      "id": "v2.5.2",
+      "version": "v2.5.2",
+      "type": "fix",
+      "date": "09/12/2026",
+      "title": "Giữ mạch phát nhạc xuyên suốt khi bot ngắt kết nối hoặc khởi động lại",
+      "summary": "Vừa nâng cấp hệ thống nhạc để bot tự lưu bài hát, hàng chờ và mốc thời gian phát; khi mất kết nối mạng hoặc restart xong bot tự vào lại voice phát tiếp đúng đoạn đang nghe.",
+      "added": [
+        "Lưu trạng thái phiên nhạc bền vững vào SQLite (bài hiện tại, toàn bộ hàng chờ, âm lượng, chế độ lặp, Autoplay và vị trí giây đang phát).",
+        "Tự động khôi phục phiên nhạc ngay khi bot bật lại: tự vào lại đúng kênh thoại và tua phát tiếp đúng giây đang nghe dở bằng luồng có tự nối lại HTTP."
+      ],
+      "improved": [
+        "Tự chữa lành luồng âm thanh nếu mạng chập chờn giữa bài (tự nối lại đúng giây thay vì bỏ qua sang bài khác hoặc thoát voice).",
+        "Tự động nối lại kết nối voice ngay khi Discord Gateway phục hồi."
+      ],
+      "fixed": [
+        "Sửa lỗi bot tự thoát kênh thoại và ngừng phát nhạc mỗi khi bot khởi động lại hoặc gián đoạn kết nối."
+      ],
+      "note": "Anh em cứ mở nhạc chill thoải mái nhé!",
+      "author": "GZW Team"
+    },
+    {
+      "id": "v2.5.1",
+      "version": "v2.5.1",
+      "type": "fix",
+      "date": "09/12/2026",
+      "title": "Xử lý triệt để lỗi cạn hạn mức phiên đăng nhập Discord trên hosting",
+      "summary": "Vừa khắc phục tận gốc tình trạng máy chủ web tự mở nhiều tiến trình khiến bot bị khởi động lại liên tục và cạn 1.000 phiên đăng nhập Discord/ngày.",
+      "added": [
+        "Cơ chế Leader / Standby cho hosting Passenger: tiến trình phụ chỉ phục vụ web dashboard và tự đồng bộ dữ liệu, không cắt kết nối bot chính và không đăng nhập trùng Discord.",
+        "Bộ bảo vệ hạn mức đăng nhập xuyên restart (giãn cách tối thiểu 20s, tối đa 15 lần/giờ) và kiểm tra sớm số phiên còn lại trước khi kết nối."
+      ],
+      "improved": [
+        "Tiến trình phụ tự động thăng cấp tiếp quản bot nếu tiến trình chính tắt đột xuất, giữ bot online ổn định hơn."
+      ],
+      "fixed": [
+        "Chấm dứt hoàn toàn vòng lặp các tiến trình Passenger tự tắt lẫn nhau gây cháy hạn mức 1.000 phiên/24h của Discord."
+      ],
+      "note": "Bot đã vận hành ổn định trở lại 24/7. Cảm ơn anh em đã kiên nhẫn chờ đợi!",
+      "author": "GZW Team"
+    },
+    {
       "id": "v2.5.0",
       "version": "v2.5.0",
       "type": "major",

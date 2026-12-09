@@ -50,6 +50,62 @@ const SECURITY_HEADERS = {
 
 const log = (msg) => process.stderr.write(`[dashboard] ${msg}\n`);
 const fileCache = new Map();
+const LEADER_SNAPSHOT_KEY = 'leader_live_snapshot';
+const runtimeMode = { standby: false, leaderPid: null };
+let activeServer = null;
+
+function setMode({ standby = false, leaderPid = null } = {}) {
+  runtimeMode.standby = Boolean(standby);
+  runtimeMode.leaderPid = leaderPid || null;
+}
+
+function publishLeaderSnapshot(client) {
+  if (runtimeMode.standby) return;
+  try {
+    const { local } = require('../database/meta');
+    const snap = snapshot(client, false);
+    const compact = {
+      pid: process.pid,
+      savedAt: Date.now(),
+      status: snap.status,
+      bot: snap.bot,
+      community: snap.community,
+      ping: snap.ping,
+      uptime: snap.uptime,
+      network: snap.network,
+      pingHistory: snap.pingHistory,
+      lastReport: snap.lastReport,
+      backup: snap.backup,
+      guilds: snap.guilds,
+      members: snap.members,
+      commands: snap.commands,
+      shards: snap.shards,
+      memory: snap.memory,
+      node: snap.node,
+      database: snap.database,
+      recovery: snap.recovery,
+      alerts: snap.alerts,
+      counters: snap.counters,
+      incidents: snap.incidents
+    };
+    local.set(LEADER_SNAPSHOT_KEY, JSON.stringify(compact));
+  } catch { /* bỏ qua nếu DB bận */ }
+}
+
+function readLeaderSnapshot() {
+  try {
+    const { local } = require('../database/meta');
+    const { isPidAlive } = require('./instanceLock');
+    const raw = local.get(LEADER_SNAPSHOT_KEY, '');
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    if (!data || !data.savedAt || Date.now() - data.savedAt > 30_000) return null;
+    if (data.pid && !isPidAlive(data.pid)) return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
 
 // Một phần số liệu lỗi thì chỉ phần đó trống, không được làm cả trang không tải được.
 const safe = (fn, fallback) => {
@@ -296,11 +352,21 @@ function snapshot(client, full) {
   };
 }
 
-function start(client) {
+function start(client, { standby = false, leaderPid = null } = {}) {
   if (!env.DASHBOARD_ENABLED) {
     log('Dashboard đang tắt (DASHBOARD_ENABLED=false).');
     return null;
   }
+  setMode({ standby, leaderPid });
+  if (activeServer) {
+    if (!standby) publishLeaderSnapshot(client);
+    return activeServer;
+  }
+
+  // Leader định kỳ ghi snapshot gọn vào SQLite (backup_state) để worker phụ (Standby) trên Passenger trả /health & /api/status chuẩn
+  const snapTimer = setInterval(() => publishLeaderSnapshot(client), 5_000);
+  snapTimer.unref();
+  if (!standby) setTimeout(() => publishLeaderSnapshot(client), 1500).unref();
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -343,6 +409,15 @@ function start(client) {
       }
 
       if (pathname === '/health') {
+        if (runtimeMode.standby) {
+          const leader = readLeaderSnapshot();
+          if (leader) {
+            const st = leader.status || 'online';
+            const body = { ok: st !== 'offline', status: st, role: 'standby' };
+            if (st === 'rate_limited' && leader.recovery?.sessionResetAt) body.sessionResetAt = leader.recovery.sessionResetAt;
+            return sendJson(req, res, st === 'offline' ? 503 : 200, body);
+          }
+        }
         const status = computeStatus(client);
         const body = { ok: status !== 'offline', status };
         if (status === 'rate_limited' && state.sessionResetAt) body.sessionResetAt = state.sessionResetAt;
@@ -404,7 +479,22 @@ function start(client) {
           if (limited(`fail:${ip}`, 10, 60_000)) return sendJson(req, res, 429, { error: 'too_many_requests' });
           return sendJson(req, res, 401, { error: 'unauthorized', tokenRequired: true });
         }
-        const data = snapshot(client, Boolean(admin));
+        const baseSnap = snapshot(client, Boolean(admin));
+        const leader = runtimeMode.standby ? readLeaderSnapshot() : null;
+        const data = leader
+          ? {
+              ...baseSnap,
+              ...leader,
+              commandCatalog: baseSnap.commandCatalog,
+              changelog: baseSnap.changelog,
+              liveStats: baseSnap.liveStats,
+              version: baseSnap.version,
+              updateChannelId: baseSnap.updateChannelId,
+              view: admin ? 'full' : 'public',
+              tokenRequired: Boolean(env.DASHBOARD_TOKEN),
+              generatedAt: Date.now()
+            }
+          : baseSnap;
         data.canManage = Boolean(admin);
         data.adminUser = admin ? { username: admin.username, mode: admin.mode, isSuperAdmin: admin.isSuperAdmin, isMaster: Boolean(admin.isMaster) } : null;
         return sendJson(req, res, 200, data);
@@ -439,7 +529,8 @@ function start(client) {
     for (const [key, entry] of hits) if (now > entry.reset) hits.delete(key);
   }, 60_000).unref();
 
+  activeServer = server;
   return server;
 }
 
-module.exports = { start, snapshot, computeStatus };
+module.exports = { start, snapshot, computeStatus, setMode };

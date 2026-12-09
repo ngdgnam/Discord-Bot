@@ -116,7 +116,7 @@ set_state() { # chỉ báo khi đổi trạng thái
 }
 
 npm_install() {
-  ( cd "$APP_DIR" && npm install --omit=dev --no-audit --no-fund >> "$LOG_FILE" 2>&1 )
+  ( cd "$APP_DIR" && npm install --omit=dev --no-audit --no-fund >> "$LOG_FILE" 2>&1 && npm prune --omit=dev >> "$LOG_FILE" 2>&1 )
 }
 
 deps_broken() {
