@@ -10,6 +10,7 @@ const { isSuper } = require('../services/superAdmin');
 const ownerTools = require('../services/ownerTools');
 const { recordChat } = require('../database/activity');
 const antiScam = require('../services/antiScam');
+const quote = require('../services/quote');
 
 // Theo dõi spam & cooldown quest chat gọn nhẹ (có dọn định kỳ tránh phình RAM)
 const messageLog = new Map();
@@ -68,6 +69,9 @@ module.exports = {
         if (kind) return guard.violation(message, kind);
       }
     }
+
+    // Quote: reply một tin nhắn rồi tag bot (chạy nền để không chặn XP / nhiệm vụ).
+    quote.handleMention(message).catch((err) => console.error('⚠️ Lỗi quote:', err));
 
     recordChat(message.guild.id, message.author.id);
 

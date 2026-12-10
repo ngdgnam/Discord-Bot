@@ -183,6 +183,14 @@ Thêm Scheduled Task mỗi 5 phút chạy `/bin/sh /đường/dẫn/bot/scripts/
 - **`/tinder`**: `/tinder profile` tạo 1 hồ sơ duy nhất cho mỗi tài khoản (18+, khu vực, giới tính, ưu tiên, sở thích, biệt danh duy nhất, ảnh đầu tiên ≤ 8 MB) kèm nút **📢 Công khai hồ sơ**, `/tinder my-profile` xem & quản lý riêng thẻ của chính mình (Chỉnh sửa, Công khai/Gỡ, Tạm ẩn, Ai thích mình, Match, Xoá), `/tinder edit` cập nhật nhanh, `/tinder add-photo` tải lên 1–3 ảnh cùng lúc (`anh-1..3` / link ảnh, tối đa 3 ảnh) gộp chung 1 thẻ kèm nút chuyển ảnh `⬅️ 1/3 ➡️` khi có > 1 ảnh, `/tinder photos|del-photo`, `/tinder public` chỉ xem được hồ sơ đã công khai, `/tinder discover` lướt thẻ Components V2 + % hợp gu + nút Thích / Super Like / Bỏ qua, `/tinder matches`, `/tinder likes`, `/tinder random`, `/tinder match-chat`, `/tinder reset-passes`, `/tinder pause|erase`, `/tinder panel` (có nút **📝 Tạo Profile**).
 - **`/confession`**: `/confession send` gửi confession theo chủ đề (ẩn danh hoặc hiện tên, kèm ảnh), tự đánh số `#ID` và gắn nút ❤️ Đồng cảm + 💬 Trả lời ẩn danh trực tiếp trong thread; `/confession reply`, `/confession stats`, `/confession panel`. (`/social` vẫn hoạt động tương thích ngược.)
 
+### GZW Quote
+
+- **Reply một tin nhắn rồi tag bot** để tạo ảnh quote. Có thể thêm mã font/màu sau tag, ví dụ `@bot sakura script`.
+- **`/social quote`**: `tin-nhan` (link/ID tin nhắn) hoặc `noi-dung` (câu của chính bạn), tuỳ chọn `font` và `mau`. Tin ở kênh riêng tư chỉ trích được ngay trong kênh đó.
+- Nút trên thẻ: Sáng/Tối, ảnh B&W, đảo bên, đậm, ngẫu nhiên, lấy GIF, gỡ quote. Chỉ người tạo, người được trích dẫn hoặc người có quyền Quản lý tin nhắn mới chỉnh/gỡ được.
+- Nội dung quote được lưu trong bảng `quote_cards` để nút còn hoạt động; xoá khi gỡ quote, và các dòng quá 90 ngày được dọn khi có quote mới.
+- Font nằm ở `src/assets/fonts` (giấy phép SIL OFL kèm theo). Emoji được tải từ Twemoji (jsDelivr).
+
 ### Game và hoạt động
 
 - **Ma Sói (`/werewolf`):** dùng `/werewolf play` (hoặc `/setup werewolf kenh:<kênh>`) để mở lobby cho 4–16 người. Hỗ trợ xem vai trò & hành động Đêm trực tiếp qua nút bấm trong kênh (không cần mở DM), `/werewolf status`, `/werewolf force` chốt lượt nếu có người AFK và `/werewolf end` huỷ ván. Phe thắng nhận GZW Coin.

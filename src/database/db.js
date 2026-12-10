@@ -94,6 +94,17 @@ db.closeSafely = function closeSafely() {
 };
 
 db.exec(`
+  CREATE TABLE IF NOT EXISTS quote_cards (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    channelId TEXT,
+    messageId TEXT,
+    authorId TEXT NOT NULL,
+    quoterId TEXT NOT NULL,
+    data TEXT NOT NULL,
+    createdAt INTEGER NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS levels (
     guildId TEXT NOT NULL,
     userId TEXT NOT NULL,
