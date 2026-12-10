@@ -1,5 +1,11 @@
 'use strict';
 
+const os = require('node:os');
+const path = require('node:path');
+const fs = require('node:fs');
+const dbDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gzw-rpg-'));
+process.env.GZW_DB_PATH = path.join(dbDir, 'bot.sqlite');
+
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const db = require('../src/database/db');
@@ -14,6 +20,11 @@ const guildSvc = require('../src/services/guild');
 const GID = `test_rpg_${Date.now()}`;
 const U1 = 'user_rpg_1';
 const U2 = 'user_rpg_2';
+
+test.after(() => {
+  db.closeSafely();
+  fs.rmSync(dbDir, { recursive: true, force: true });
+});
 
 test('PetData có đủ 12 Zodiac + 7 Đại Tội + 16 loài gốc (tổng 35 loài)', () => {
   const zodiacs = petData.PET_SPECIES.filter((s) => s.category === 'zodiac');

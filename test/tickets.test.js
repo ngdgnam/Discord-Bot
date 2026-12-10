@@ -31,6 +31,7 @@ function setup({ logFails = false } = {}) {
     roles: { everyone: { id: guildId }, cache: new Map(PING_ROLE_IDS.map((id) => [id, { id, name: `role-${id}` }])) },
     channels: {
       cache: channels,
+      fetch: async () => null,
       create: async (options) => {
         const messages = new Collection();
         const overwrites = [];
