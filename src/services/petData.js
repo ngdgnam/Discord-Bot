@@ -1,20 +1,26 @@
 'use strict';
 
 const RARITIES = {
-  common: { id: 'common', label: 'Thường', emoji: '⚪', color: 0x94a3b8, hex: '#94a3b8', mult: 1.0, weight: 46 },
-  uncommon: { id: 'uncommon', label: 'Ít Gặp', emoji: '🟢', color: 0x22c55e, hex: '#22c55e', mult: 1.12, weight: 28 },
+  common: { id: 'common', label: 'Thường', emoji: '⚪', color: 0x94a3b8, hex: '#94a3b8', mult: 1.0, weight: 42 },
+  uncommon: { id: 'uncommon', label: 'Ít Gặp', emoji: '🟢', color: 0x22c55e, hex: '#22c55e', mult: 1.12, weight: 26 },
   rare: { id: 'rare', label: 'Hiếm', emoji: '🔵', color: 0x3b82f6, hex: '#3b82f6', mult: 1.25, weight: 15 },
-  epic: { id: 'epic', label: 'Sử Thi', emoji: '🟣', color: 0xa855f7, hex: '#a855f7', mult: 1.42, weight: 8 },
-  legendary: { id: 'legendary', label: 'Huyền Thoại', emoji: '🌟', color: 0xfacc15, hex: '#facc15', mult: 1.65, weight: 3 }
+  epic: { id: 'epic', label: 'Sử Thi', emoji: '🟣', color: 0xa855f7, hex: '#a855f7', mult: 1.42, weight: 9 },
+  legendary: { id: 'legendary', label: 'Huyền Thoại', emoji: '🌟', color: 0xfacc15, hex: '#facc15', mult: 1.65, weight: 4.5 },
+  mythic: { id: 'mythic', label: 'Thần Thoại', emoji: '🔴', color: 0xef4444, hex: '#ef4444', mult: 1.9, weight: 2.2 },
+  divine: { id: 'divine', label: 'Thần Linh', emoji: '⚜️', color: 0xf59e0b, hex: '#f59e0b', mult: 2.2, weight: 1.0 },
+  transcendent: { id: 'transcendent', label: 'Siêu Việt', emoji: '🌌', color: 0xec4899, hex: '#ec4899', mult: 2.55, weight: 0.3 }
 };
 
 const ELEMENTS = {
-  fire: { id: 'fire', name: 'Lửa', emoji: '🔥', beats: 'grass' },
-  water: { id: 'water', name: 'Nước', emoji: '💧', beats: 'fire' },
-  grass: { id: 'grass', name: 'Thảo', emoji: '🌿', beats: 'electric' },
-  electric: { id: 'electric', name: 'Sấm', emoji: '⚡', beats: 'water' },
-  light: { id: 'light', name: 'Ánh Sáng', emoji: '✨', beats: 'dark' },
-  dark: { id: 'dark', name: 'Bóng Tối', emoji: '🌑', beats: 'light' }
+  fire: { id: 'fire', name: 'Lửa', emoji: '🔥', beats: ['grass', 'wind', 'ice'] },
+  water: { id: 'water', name: 'Nước', emoji: '💧', beats: ['fire', 'earth'] },
+  earth: { id: 'earth', name: 'Đất', emoji: '🪨', beats: ['electric'] },
+  wind: { id: 'wind', name: 'Gió', emoji: '🌪️', beats: ['earth', 'grass'] },
+  ice: { id: 'ice', name: 'Băng', emoji: '❄️', beats: ['wind', 'grass'] },
+  grass: { id: 'grass', name: 'Thảo', emoji: '🌿', beats: ['electric', 'earth'] },
+  electric: { id: 'electric', name: 'Sấm', emoji: '⚡', beats: ['water'] },
+  light: { id: 'light', name: 'Ánh Sáng', emoji: '✨', beats: ['dark'] },
+  dark: { id: 'dark', name: 'Bóng Tối', emoji: '🌑', beats: ['light'] }
 };
 
 const PET_SPECIES = [
@@ -34,7 +40,30 @@ const PET_SPECIES = [
   { id: 'unicorn', name: 'Kỳ Lân Ánh Sáng', emoji: '🦄', rarity: 'epic', element: 'light', starter: false, stages: ['Kỳ Lân Nhỏ', 'Bạch Kỳ Lân', 'Thánh Thú Thiên Đàng'], atk: 19, def: 18, spd: 19 },
   { id: 'kitsune', name: 'Hồ Ly Chín Đuôi', emoji: '🦊', rarity: 'epic', element: 'dark', starter: false, stages: ['Tiểu Hồ Ly', 'Huyền Hồ Ly', 'Thần Hồ Cửu Vĩ'], atk: 22, def: 15, spd: 20 },
   { id: 'phoenix', name: 'Phượng Hoàng Bất Tử', emoji: '🔥', rarity: 'legendary', element: 'fire', starter: false, stages: ['Phượng Non', 'Hỏa Phượng Hoàng', 'Chu Tước Vĩnh Hằng'], atk: 25, def: 20, spd: 22 },
-  { id: 'celestial_cat', name: 'Mèo Ngân Hà', emoji: '🌌', rarity: 'legendary', element: 'light', starter: false, stages: ['Mèo Sao Băng', 'Linh Miêu Tinh Vân', 'Chúa Tể Vũ Trụ'], atk: 24, def: 22, spd: 24 }
+  { id: 'celestial_cat', name: 'Mèo Ngân Hà', emoji: '🌌', rarity: 'legendary', element: 'light', starter: false, stages: ['Mèo Sao Băng', 'Linh Miêu Tinh Vân', 'Chúa Tể Vũ Trụ'], atk: 24, def: 22, spd: 24 },
+
+  // ===== 12 Pet Cung Hoàng Đạo (Zodiac — The Lost Arcana) =====
+  { id: 'zodiac_aries', name: 'Hỏa Giác Dương', emoji: '♈', rarity: 'epic', element: 'fire', category: 'zodiac', zodiacSign: 'Aries', starter: false, stages: ['Dương Tinh Non', 'Hỏa Giác Chiến Dương', 'Bạch Dương Thần Hỏa'], atk: 23, def: 16, spd: 20 },
+  { id: 'zodiac_taurus', name: 'Kim Ngưu', emoji: '♉', rarity: 'epic', element: 'earth', category: 'zodiac', zodiacSign: 'Taurus', starter: false, stages: ['Tiểu Kim Ngưu', 'Thiết Giáp Ngưu', 'Kim Ngưu Bất Hoại'], atk: 19, def: 25, spd: 13 },
+  { id: 'zodiac_gemini', name: 'Song Sinh Linh', emoji: '♊', rarity: 'epic', element: 'wind', category: 'zodiac', zodiacSign: 'Gemini', starter: false, stages: ['Song Ảnh', 'Song Sinh Ảo Ảnh', 'Huyễn Linh Song Tử'], atk: 21, def: 15, spd: 25 },
+  { id: 'zodiac_cancer', name: 'Nguyệt Giải', emoji: '♋', rarity: 'epic', element: 'water', category: 'zodiac', zodiacSign: 'Cancer', starter: false, stages: ['Cự Giải Con', 'Nguyệt Giáp Giải', 'Thủy Thần Cự Giải'], atk: 18, def: 24, spd: 16 },
+  { id: 'zodiac_leo', name: 'Nhật Sư', emoji: '♌', rarity: 'legendary', element: 'light', category: 'zodiac', zodiacSign: 'Leo', starter: false, stages: ['Sư Tử Con', 'Hoàng Kim Nhật Sư', 'Thái Dương Sư Vương'], atk: 27, def: 21, spd: 22 },
+  { id: 'zodiac_virgo', name: 'Thánh Linh', emoji: '♍', rarity: 'epic', element: 'light', category: 'zodiac', zodiacSign: 'Virgo', starter: false, stages: ['Tinh Linh Trắng', 'Thánh Nữ Linh', 'Thiên Sứ Thanh Tẩy'], atk: 20, def: 21, spd: 21 },
+  { id: 'zodiac_libra', name: 'Thiên Bình Linh', emoji: '♎', rarity: 'epic', element: 'wind', category: 'zodiac', zodiacSign: 'Libra', starter: false, stages: ['Linh Cân Bằng', 'Phán Quyết Thiên Bình', 'Chủ Tể Nhân Quả'], atk: 21, def: 20, spd: 21 },
+  { id: 'zodiac_scorpio', name: 'Độc Hạt', emoji: '♏', rarity: 'legendary', element: 'dark', category: 'zodiac', zodiacSign: 'Scorpio', starter: false, stages: ['Hạt Độc Nhỏ', 'Huyết Độc Thiên Hạt', 'Minh Vương Bọ Cạp'], atk: 28, def: 18, spd: 24 },
+  { id: 'zodiac_sagittarius', name: 'Tinh Tiễn', emoji: '♐', rarity: 'epic', element: 'fire', category: 'zodiac', zodiacSign: 'Sagittarius', starter: false, stages: ['Xạ Thủ Tinh Linh', 'Hỏa Tiễn Nhân Mã', 'Thần Cung Tinh Tú'], atk: 25, def: 15, spd: 23 },
+  { id: 'zodiac_capricorn', name: 'Hắc Sơn Dương', emoji: '♑', rarity: 'epic', element: 'earth', category: 'zodiac', zodiacSign: 'Capricorn', starter: false, stages: ['Sơn Dương Đá', 'Hắc Nham Sơn Dương', 'Ma Kết Cổ Thần'], atk: 22, def: 24, spd: 16 },
+  { id: 'zodiac_aquarius', name: 'Lôi Thủy Linh', emoji: '♒', rarity: 'legendary', element: 'electric', category: 'zodiac', zodiacSign: 'Aquarius', starter: false, stages: ['Thủy Lôi Tinh', 'Lôi Triều Bảo Bình', 'Thần Bão Thái Cổ'], atk: 26, def: 20, spd: 25 },
+  { id: 'zodiac_pisces', name: 'Mộng Ngư', emoji: '♓', rarity: 'mythic', element: 'ice', category: 'zodiac', zodiacSign: 'Pisces', starter: false, stages: ['Ngư Mộng Nhỏ', 'Huyễn Hải Song Ngư', 'Mộng Đế Thâm Uyên'], atk: 27, def: 23, spd: 27 },
+
+  // ===== 7 Pet Đại Tội (Seven Sins — The Lost Arcana) =====
+  { id: 'sin_pride', name: 'Solarius', emoji: '👑', rarity: 'divine', element: 'light', category: 'seven_sins', sinType: 'Pride (Kiêu Ngạo)', starter: false, stages: ['Ánh Dương Ngạo Mạn', 'Hoàng Đế Solarius', 'Chí Tôn Kiêu Ngạo'], atk: 32, def: 26, spd: 27 },
+  { id: 'sin_greed', name: 'Mammon', emoji: '💰', rarity: 'mythic', element: 'earth', category: 'seven_sins', sinType: 'Greed (Tham Lam)', starter: false, stages: ['Quỷ Tham Lam', 'Hấp Tinh Mammon', 'Chúa Tể Kho Báu'], atk: 28, def: 28, spd: 22 },
+  { id: 'sin_lust', name: 'Seraphine', emoji: '🥀', rarity: 'mythic', element: 'dark', category: 'seven_sins', sinType: 'Lust (Dục Vọng)', starter: false, stages: ['Mị Ảnh', 'Huyết Hồng Seraphine', 'Nữ Hoàng Mê Hoặc'], atk: 29, def: 22, spd: 28 },
+  { id: 'sin_envy', name: 'Vesper', emoji: '🐍', rarity: 'mythic', element: 'water', category: 'seven_sins', sinType: 'Envy (Đố Kỵ)', starter: false, stages: ['Ảnh Xà', 'Huyễn Xà Vesper', 'Kẻ Sao Chép Vô Hình'], atk: 30, def: 22, spd: 27 },
+  { id: 'sin_gluttony', name: 'Beelzebub', emoji: '🪲', rarity: 'mythic', element: 'grass', category: 'seven_sins', sinType: 'Gluttony (Phàm Ăn)', starter: false, stages: ['Ấu Trùng Hư Vô', 'Thôn Thiên Beelzebub', 'Vực Thẳm Nuốt Chửng'], atk: 29, def: 29, spd: 20 },
+  { id: 'sin_wrath', name: 'Ignar', emoji: '💢', rarity: 'divine', element: 'fire', category: 'seven_sins', sinType: 'Wrath (Cuồng Nộ)', starter: false, stages: ['Hỏa Quỷ Cuồng Nộ', 'Ma Thần Ignar', 'Hủy Diệt Hỏa Ngục'], atk: 35, def: 24, spd: 26 },
+  { id: 'sin_sloth', name: 'Morpheus', emoji: '💤', rarity: 'transcendent', element: 'ice', category: 'seven_sins', sinType: 'Sloth (Lười Biếng)', starter: false, stages: ['Mộng Mị', 'Phong Ấn Morpheus', 'Thần Ngủ Vĩnh Hằng'], atk: 34, def: 32, spd: 30 }
 ];
 
 const PET_SHOP_ITEMS = [
@@ -43,7 +72,9 @@ const PET_SHOP_ITEMS = [
   { id: 'magic_cookie', name: 'Bánh Quy EXP', emoji: '🍪', price: 80, desc: '+30 Độ no, +80 XP trực tiếp cho Pet!', hunger: 30, xp: 80, bond: 6 },
   { id: 'soap_spa', name: 'Bộ Spa Thảo Dược', emoji: '🧴', price: 35, desc: '+100 Vệ sinh, +20 Hạnh phúc, +15 Sức khoẻ', hygiene: 100, happiness: 20, health: 15 },
   { id: 'medkit', name: 'Thuốc Hồi Sinh', emoji: '💊', price: 50, desc: 'Hồi đầy 100 Sức khoẻ & +40 Năng lượng', health: 100, energy: 40 },
-  { id: 'evo_stone', name: 'Đá Tiến Hoá', emoji: '💎', price: 250, desc: 'Dùng trong /pet evolve để tiến hoá sớm & +5 toàn chỉ số!', special: 'evolve' }
+  { id: 'evo_stone', name: 'Đá Tiến Hoá', emoji: '💎', price: 250, desc: 'Dùng trong /pet evolve để tiến hoá sớm & +5 toàn chỉ số!', special: 'evolve' },
+  { id: 'awaken_crystal', name: 'Tinh Thể Thức Tỉnh', emoji: '🔮', price: 600, desc: 'Dùng trong /pet awaken để Thức Tỉnh Pet (yêu cầu Stage 3)!', special: 'awaken' },
+  { id: 'transcend_seal', name: 'Ấn Siêu Việt', emoji: '🌌', price: 1500, desc: 'Dùng trong /pet awaken để Siêu Việt Hóa Pet đã Thức Tỉnh!', special: 'transcend' }
 ];
 
 const WILD_MONSTERS = [

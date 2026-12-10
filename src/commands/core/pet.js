@@ -47,7 +47,17 @@ module.exports = {
     .addSubcommand((sub) => sub.setName('kick').setDescription('Chọc ghẹo / đá vui Pet (nhiều tình huống bất ngờ hài hước!)'))
     .addSubcommand((sub) => sub.setName('walk').setDescription('Dắt Pet đi dạo săn Coin, EXP & nhặt vật phẩm ngẫu nhiên'))
     .addSubcommand((sub) => sub.setName('train').setDescription('Huấn luyện Pet tăng vĩnh viễn chỉ số ATK / DEF / SPD'))
-    .addSubcommand((sub) => sub.setName('evolve').setDescription('Tiến hoá Pet lên bậc mới (Lv.10 / Lv.25 hoặc dùng Đá Tiến Hoá)'))
+    .addSubcommand((sub) => sub
+      .setName('evolve')
+      .setDescription('Tiến hoá Pet lên bậc mới (Lv.10 / Lv.25 hoặc dùng Đá Tiến Hoá)'))
+    .addSubcommand((sub) => sub
+      .setName('awaken')
+      .setDescription('Thức Tỉnh (Stage 3 + Lv.35/Tinh Thể) hoặc Siêu Việt Hóa Pet (Ấn Siêu Việt)'))
+    .addSubcommand((sub) => sub
+      .setName('team')
+      .setDescription('Xem hoặc sắp xếp đội hình 3 Pet chiến đấu')
+      .addIntegerOption((o) => o.setName('o').setDescription('Ô đội hình (1, 2, 3)').setMinValue(1).setMaxValue(3))
+      .addIntegerOption((o) => o.setName('id').setDescription('ID Pet trong /pet collection').setMinValue(1)))
     .addSubcommand((sub) => sub
       .setName('gacha')
       .setDescription(`Ấp trứng Gacha triệu hồi Pet mới (${petSvc.GACHA_COST} Coin — cơ hội ra Huyền Thoại & Shiny ✨!)`)
@@ -67,7 +77,7 @@ module.exports = {
       .setName('battle')
       .setDescription('Cho Pet đánh quái hoang dã (PvE) hoặc thách đấu Pet của người chơi khác (PvP)')
       .addUserOption((o) => o.setName('doi-thu').setDescription('Tag thành viên để thách đấu PvP (bỏ trống = đánh quái PvE)')))
-    .addSubcommand((sub) => sub.setName('dex').setDescription('Xem Bách khoa Pet Dex & tiến độ sưu tầm 16 loài Pet'))
+    .addSubcommand((sub) => sub.setName('dex').setDescription(`Xem Bách khoa Pet Dex & tiến độ sưu tầm ${petData.PET_SPECIES.length} loài Pet`))
     .addSubcommand((sub) => sub
       .setName('rename')
       .setDescription('Đổi tên cho Pet đang đồng hành')
@@ -269,7 +279,32 @@ module.exports = {
       return interaction.reply({ embeds: [embed] });
     }
 
-    // Các hành động chăm sóc & nâng cấp trực tiếp: feed, play, clean, sleep, pet, kick, walk, train, evolve
+    if (sub === 'team') {
+      const slot = interaction.options.getInteger('o');
+      const petId = interaction.options.getInteger('id');
+      if (slot && petId) {
+        const res = petSvc.setPetTeamSlot(guildId, userId, petId, slot);
+        if (res.error === 'NOT_FOUND') return interaction.reply({ content: '❌ Không tìm thấy Pet có ID này trong bộ sưu tập của bạn.', flags: MessageFlags.Ephemeral });
+        const sp = petData.getSpecies(res.pet.species);
+        return interaction.reply({ content: `✅ Đã xếp ${sp.emoji} **${res.pet.name}** vào **Ô ${slot}** trong đội hình chiến đấu!` });
+      }
+      const team = petSvc.getPetTeam(guildId, userId);
+      const embed = new EmbedBuilder()
+        .setColor(core.brandColor)
+        .setTitle(`⚔️ Đội Hình 3 Pet — ${interaction.user.username}`)
+        .setDescription(
+          [1, 2, 3].map((s) => {
+            const p = team.find((m) => m.teamSlot === s);
+            if (!p) return `**Ô ${s}:** _Trống_ (dùng \`/pet team o:${s} id:<ID>\`)`;
+            const sp = petData.getSpecies(p.species);
+            const tag = p.transcended ? '🌌 Siêu Việt' : p.awakened ? '🔮 Thức Tỉnh' : `Stage ${p.stage}`;
+            return `**Ô ${s}:** ${sp.emoji} **${p.name}** (${tag}) — Lv.${p.level} · ATK ${p.atk} / DEF ${p.def} / SPD ${p.spd}`;
+          }).join('\n')
+        );
+      return interaction.reply({ embeds: [embed] });
+    }
+
+    // Các hành động chăm sóc & nâng cấp trực tiếp: feed, play, clean, sleep, pet, kick, walk, train, evolve, awaken
     let res;
     if (sub === 'feed') res = petSvc.feedPet(guildId, userId, interaction.options.getString('mon-an'));
     else if (sub === 'play') res = petSvc.playWithPet(guildId, userId);
@@ -280,14 +315,19 @@ module.exports = {
     else if (sub === 'walk') res = petSvc.walkPet(guildId, userId);
     else if (sub === 'train') res = petSvc.trainPet(guildId, userId);
     else if (sub === 'evolve') res = petSvc.evolvePet(guildId, userId);
+    else if (sub === 'awaken') res = petSvc.awakenPet(guildId, userId);
 
     if (res?.error === 'NO_PET') return interaction.reply({ content: '🐾 Bạn chưa có Pet. Dùng `/pet adopt` để nhận miễn phí ngay!', flags: MessageFlags.Ephemeral });
     if (res?.error === 'TIRED') return interaction.reply({ content: '😴 Pet quá mệt rồi! Hãy bấm **😴 Ngủ** (`/pet sleep`) để hồi đầy Năng lượng.', flags: MessageFlags.Ephemeral });
     if (res?.error === 'HUNGRY') return interaction.reply({ content: '🍖 Pet đang đói bụng quá! Hãy cho Pet ăn bằng `/pet feed` trước nhé.', flags: MessageFlags.Ephemeral });
     if (res?.error === 'COOLDOWN') return interaction.reply({ content: `⏳ Hãy chờ thêm **${res.waitMin} phút** nữa để thực hiện lại hành động này.`, flags: MessageFlags.Ephemeral });
     if (res?.error === 'NO_ITEM') return interaction.reply({ content: `❌ Bạn chưa có **${res.item.emoji} ${res.item.name}** trong túi. Hãy mua tại \`/pet shop\`!`, flags: MessageFlags.Ephemeral });
-    if (res?.error === 'MAX_STAGE') return interaction.reply({ content: '👑 Pet của bạn đã đạt **Bậc tiến hoá tối đa (Bậc 3)** rồi!', flags: MessageFlags.Ephemeral });
+    if (res?.error === 'MAX_STAGE') return interaction.reply({ content: '👑 Pet của bạn đã đạt **Bậc tiến hoá tối đa (Bậc 3)** rồi! Hãy thử `/pet awaken` để Thức Tỉnh!', flags: MessageFlags.Ephemeral });
     if (res?.error === 'NEED_LEVEL_OR_STONE') return interaction.reply({ content: `✨ Cần đạt **Level ${res.needLevel}** (hoặc mua 💎 **Đá Tiến Hoá** trong \`/pet shop\`) để tiến hoá lên bậc tiếp theo!`, flags: MessageFlags.Ephemeral });
+    if (res?.error === 'NEED_STAGE_3') return interaction.reply({ content: '🔮 Pet cần đạt **Bậc tiến hoá 3** trước khi Thức Tỉnh!', flags: MessageFlags.Ephemeral });
+    if (res?.error === 'NEED_AWAKEN_CRYSTAL') return interaction.reply({ content: `🔮 Cần đạt **Level ${res.needLevel}** hoặc sở hữu **🔮 Tinh Thể Thức Tỉnh** (\`/pet shop\`) để Thức Tỉnh!`, flags: MessageFlags.Ephemeral });
+    if (res?.error === 'NEED_TRANSCEND_SEAL') return interaction.reply({ content: '🌌 Cần sở hữu **🌌 Ấn Siêu Việt** (\`/pet shop\`) để Siêu Việt Hóa Pet!', flags: MessageFlags.Ephemeral });
+    if (res?.error === 'MAX_TRANSCENDED') return interaction.reply({ content: '🌌 Pet của bạn đã đạt cảnh giới **Siêu Việt (Transcendent)** tối thượng!', flags: MessageFlags.Ephemeral });
 
     await interaction.deferReply();
     const payload = petSvc.buildPetDashboardPayload(guildId, userId, interaction.user, res.message);

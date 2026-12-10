@@ -1211,6 +1211,12 @@ if (!commerceOrdersCols.includes('claimedAt')) db.exec('ALTER TABLE commerce_ord
 const commerceTicketsCols = db.prepare('PRAGMA table_info(commerce_tickets)').all().map((c) => c.name);
 if (!commerceTicketsCols.includes('claimedBy')) db.exec('ALTER TABLE commerce_tickets ADD COLUMN claimedBy TEXT');
 if (!commerceTicketsCols.includes('claimedAt')) db.exec('ALTER TABLE commerce_tickets ADD COLUMN claimedAt INTEGER');
+for (const [column, type] of [
+  ['formJson', 'TEXT'], ['panelMessageId', 'TEXT'], ['closedBy', 'TEXT'], ['closeReason', 'TEXT'],
+  ['closedAt', 'INTEGER'], ['logged', 'INTEGER NOT NULL DEFAULT 0']
+]) {
+  if (!commerceTicketsCols.includes(column)) db.exec(`ALTER TABLE commerce_tickets ADD COLUMN ${column} ${type}`);
+}
 
 db.exec(`
   -- ===== Hệ thống tiền tệ VNĐ & Role Buyer theo mốc chi tiêu =====
@@ -1420,6 +1426,192 @@ db.exec(`
     PRIMARY KEY (guildId, userId)
   );
   CREATE INDEX IF NOT EXISTS idx_quest_progress_lookup ON quest_progress (guildId, userId, periodKey);
+`);
+
+// ===== Nâng cấp Pet RPG: Awaken, Transcend, Đội hình 3 Pet =====
+const petColCols = db.prepare('PRAGMA table_info(pet_collection)').all().map((c) => c.name);
+if (!petColCols.includes('awakened')) db.exec('ALTER TABLE pet_collection ADD COLUMN awakened INTEGER NOT NULL DEFAULT 0');
+if (!petColCols.includes('transcended')) db.exec('ALTER TABLE pet_collection ADD COLUMN transcended INTEGER NOT NULL DEFAULT 0');
+if (!petColCols.includes('teamSlot')) db.exec('ALTER TABLE pet_collection ADD COLUMN teamSlot INTEGER NOT NULL DEFAULT 0');
+
+// ===== THE VEIL: Kỷ Nguyên Quỷ Dị & THE LOST ARCANA & GUILD RPG =====
+db.exec(`
+  CREATE TABLE IF NOT EXISTS veil_characters (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    name TEXT NOT NULL,
+    gender TEXT NOT NULL DEFAULT 'unknown',
+    originId TEXT NOT NULL,
+    pathId TEXT NOT NULL,
+    realm INTEGER NOT NULL DEFAULT 1,
+    realmXp INTEGER NOT NULL DEFAULT 0,
+    hp INTEGER NOT NULL DEFAULT 120,
+    maxHp INTEGER NOT NULL DEFAULT 120,
+    sp INTEGER NOT NULL DEFAULT 60,
+    maxSp INTEGER NOT NULL DEFAULT 60,
+    atk INTEGER NOT NULL DEFAULT 18,
+    def INTEGER NOT NULL DEFAULT 14,
+    spd INTEGER NOT NULL DEFAULT 14,
+    intel INTEGER NOT NULL DEFAULT 12,
+    wil INTEGER NOT NULL DEFAULT 12,
+    san INTEGER NOT NULL DEFAULT 100,
+    cor INTEGER NOT NULL DEFAULT 0,
+    ins INTEGER NOT NULL DEFAULT 10,
+    luk INTEGER NOT NULL DEFAULT 10,
+    stamina INTEGER NOT NULL DEFAULT 100,
+    lastStaminaAt INTEGER NOT NULL DEFAULT 0,
+    spiritStones INTEGER NOT NULL DEFAULT 0,
+    ancientSeals INTEGER NOT NULL DEFAULT 0,
+    factionId TEXT NOT NULL DEFAULT '',
+    factionRank INTEGER NOT NULL DEFAULT 0,
+    factionRep INTEGER NOT NULL DEFAULT 0,
+    currentRegion TEXT NOT NULL DEFAULT 'pham_thanh',
+    lastExploreAt INTEGER NOT NULL DEFAULT 0,
+    lastTrainAt INTEGER NOT NULL DEFAULT 0,
+    createdAt INTEGER NOT NULL,
+    updatedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId)
+  );
+
+  CREATE TABLE IF NOT EXISTS veil_anomalies (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    anomalyId TEXT NOT NULL,
+    discoveryPct INTEGER NOT NULL DEFAULT 0,
+    cluesFound INTEGER NOT NULL DEFAULT 0,
+    rulesVerifiedJson TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'unknown',
+    sealedCount INTEGER NOT NULL DEFAULT 0,
+    updatedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId, anomalyId)
+  );
+
+  CREATE TABLE IF NOT EXISTS veil_knowledge (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    category TEXT NOT NULL,
+    points INTEGER NOT NULL DEFAULT 0,
+    unlockedTopicsJson TEXT NOT NULL DEFAULT '[]',
+    updatedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId, category)
+  );
+
+  CREATE TABLE IF NOT EXISTS veil_artifacts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    artifactId TEXT NOT NULL,
+    tier INTEGER NOT NULL DEFAULT 1,
+    equipped INTEGER NOT NULL DEFAULT 0,
+    obtainedAt INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS veil_memories (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    memoryId TEXT NOT NULL,
+    unlockedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId, memoryId)
+  );
+
+  CREATE TABLE IF NOT EXISTS veil_quests (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    questId TEXT NOT NULL,
+    step INTEGER NOT NULL DEFAULT 0,
+    endingId TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'active',
+    choicesJson TEXT NOT NULL DEFAULT '[]',
+    updatedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId, questId)
+  );
+
+  CREATE TABLE IF NOT EXISTS veil_battles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    targetType TEXT NOT NULL,
+    targetId TEXT NOT NULL,
+    stateJson TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active',
+    updatedAt INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS arcana_cards (
+    guildId TEXT NOT NULL,
+    tarotId TEXT NOT NULL,
+    cardIndex INTEGER NOT NULL,
+    ownerId TEXT NOT NULL DEFAULT '',
+    attunementStatus TEXT NOT NULL DEFAULT 'unclaimed',
+    activationStatus INTEGER NOT NULL DEFAULT 0,
+    lockUntil INTEGER NOT NULL DEFAULT 0,
+    obtainedAt INTEGER NOT NULL DEFAULT 0,
+    updatedAt INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guildId, tarotId)
+  );
+
+  CREATE TABLE IF NOT EXISTS arcana_profiles (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    maxSlots INTEGER NOT NULL DEFAULT 1,
+    capacity INTEGER NOT NULL DEFAULT 100,
+    corruption INTEGER NOT NULL DEFAULT 0,
+    lastDecayAt INTEGER NOT NULL DEFAULT 0,
+    protectedUntil INTEGER NOT NULL DEFAULT 0,
+    updatedAt INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guildId, userId)
+  );
+
+  CREATE TABLE IF NOT EXISTS arcana_transfers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    tarotId TEXT NOT NULL,
+    fromUserId TEXT NOT NULL DEFAULT '',
+    toUserId TEXT NOT NULL DEFAULT '',
+    method TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    createdAt INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS rpg_guilds (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    name TEXT NOT NULL,
+    tag TEXT NOT NULL,
+    emblem TEXT NOT NULL DEFAULT '⚔️',
+    description TEXT NOT NULL DEFAULT '',
+    leaderId TEXT NOT NULL,
+    level INTEGER NOT NULL DEFAULT 1,
+    xp INTEGER NOT NULL DEFAULT 0,
+    treasuryCoins INTEGER NOT NULL DEFAULT 0,
+    treasuryStones INTEGER NOT NULL DEFAULT 0,
+    researchLv INTEGER NOT NULL DEFAULT 1,
+    trainingLv INTEGER NOT NULL DEFAULT 1,
+    reputation INTEGER NOT NULL DEFAULT 0,
+    createdAt INTEGER NOT NULL,
+    UNIQUE(guildId, name),
+    UNIQUE(guildId, tag)
+  );
+
+  CREATE TABLE IF NOT EXISTS rpg_guild_members (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    rpgGuildId INTEGER NOT NULL,
+    role TEXT NOT NULL DEFAULT 'recruit',
+    contribution INTEGER NOT NULL DEFAULT 0,
+    joinedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId)
+  );
+
+  CREATE TABLE IF NOT EXISTS rpg_guild_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    rpgGuildId INTEGER NOT NULL,
+    actorId TEXT NOT NULL,
+    action TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '',
+    createdAt INTEGER NOT NULL
+  );
 `);
 
 db.filePath = DB_FILE;

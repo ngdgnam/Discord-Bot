@@ -518,6 +518,64 @@ function evolvePet(guildId, userId) {
   };
 }
 
+function awakenPet(guildId, userId) {
+  const pet = getActivePet(guildId, userId);
+  if (!pet) return { error: 'NO_PET' };
+  if ((pet.stage || 1) < 3) return { error: 'NEED_STAGE_3', pet };
+
+  const col = db.prepare('SELECT awakened, transcended FROM pet_collection WHERE id = ?').get(pet.collectionId) || { awakened: 0, transcended: 0 };
+  if (!col.awakened) {
+    const hasCrystal = consumePetItem(guildId, userId, 'awaken_crystal', 1);
+    if (!hasCrystal && (pet.level || 1) < 35) {
+      return { error: 'NEED_AWAKEN_CRYSTAL', needLevel: 35, pet };
+    }
+    const boost = 18;
+    db.prepare('UPDATE pets SET atk = atk + ?, def = def + ?, spd = spd + ?, bond = bond + 25, health = 100, happiness = 100 WHERE guildId = ? AND userId = ?')
+      .run(boost, boost, Math.round(boost * 0.8), guildId, userId);
+    db.prepare('UPDATE pet_collection SET awakened = 1 WHERE id = ?').run(pet.collectionId);
+    const updated = getRawPet(guildId, userId);
+    syncActiveToCollection(updated);
+    return {
+      ok: true,
+      mode: 'awaken',
+      pet: updated,
+      message: `🔮 **THỨC TỈNH THÀNH CÔNG!** **${updated.name}** đã khai mở hình thái **Thức Tỉnh (Awakened)**! (+${boost} ATK/DEF, +${Math.round(boost * 0.8)} SPD)`
+    };
+  }
+
+  if (!col.transcended) {
+    const hasSeal = consumePetItem(guildId, userId, 'transcend_seal', 1);
+    if (!hasSeal) return { error: 'NEED_TRANSCEND_SEAL', pet };
+    const boost = 32;
+    db.prepare('UPDATE pets SET atk = atk + ?, def = def + ?, spd = spd + ?, bond = bond + 40, health = 100, happiness = 100 WHERE guildId = ? AND userId = ?')
+      .run(boost, boost, Math.round(boost * 0.85), guildId, userId);
+    db.prepare('UPDATE pet_collection SET transcended = 1 WHERE id = ?').run(pet.collectionId);
+    const updated = getRawPet(guildId, userId);
+    syncActiveToCollection(updated);
+    return {
+      ok: true,
+      mode: 'transcend',
+      pet: updated,
+      message: `🌌 **SIÊU VIỆT HÓA THÀNH CÔNG!** **${updated.name}** đã bước vào cảnh giới **Transcendent**! (+${boost} ATK/DEF, +${Math.round(boost * 0.85)} SPD)`
+    };
+  }
+
+  return { error: 'MAX_TRANSCENDED', pet };
+}
+
+function setPetTeamSlot(guildId, userId, collectionId, slot) {
+  if (slot < 1 || slot > 3) return { error: 'INVALID_SLOT' };
+  const row = db.prepare('SELECT * FROM pet_collection WHERE id = ? AND guildId = ? AND userId = ?').get(collectionId, guildId, userId);
+  if (!row) return { error: 'NOT_FOUND' };
+  db.prepare('UPDATE pet_collection SET teamSlot = 0 WHERE guildId = ? AND userId = ? AND teamSlot = ?').run(guildId, userId, slot);
+  db.prepare('UPDATE pet_collection SET teamSlot = ? WHERE id = ?').run(slot, collectionId);
+  return { ok: true, pet: row, slot };
+}
+
+function getPetTeam(guildId, userId) {
+  return db.prepare('SELECT * FROM pet_collection WHERE guildId = ? AND userId = ? AND teamSlot BETWEEN 1 AND 3 ORDER BY teamSlot ASC').all(guildId, userId);
+}
+
 /* ============ Pet Battle (PvE & PvP) ============ */
 
 function runCombatSimulation(fighterA, fighterB) {
@@ -527,8 +585,9 @@ function runCombatSimulation(fighterA, fighterB) {
   const maxHpB = hpB;
   const elA = data.getElement(fighterA.element);
   const elB = data.getElement(fighterB.element);
-  const multA = elA.beats === elB.id ? 1.25 : 1.0;
-  const multB = elB.beats === elA.id ? 1.25 : 1.0;
+  const beats = (el, targetId) => (Array.isArray(el.beats) ? el.beats.includes(targetId) : el.beats === targetId);
+  const multA = beats(elA, elB.id) ? 1.25 : 1.0;
+  const multB = beats(elB, elA.id) ? 1.25 : 1.0;
 
   const log = [];
   let turn = 1;
@@ -718,6 +777,9 @@ module.exports = {
   walkPet,
   trainPet,
   evolvePet,
+  awakenPet,
+  setPetTeamSlot,
+  getPetTeam,
   battlePve,
   battlePvp,
   getPetDex,

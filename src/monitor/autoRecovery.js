@@ -20,7 +20,20 @@ const LOGIN_WINDOW_MS = 60 * 60_000;
 const MAX_LOGINS_PER_HOUR = 30;
 const LOW_QUOTA_THRESHOLD = 100;
 const MAX_LOGINS_WHEN_LOW = 8;
-const MAX_SOFT_THROTTLE_WAIT_MS = 90_000;
+const MAX_SOFT_THROTTLE_WAIT_MS = 15_000;
+
+function shouldAlertLoginBudget(nowMs = Date.now(), minIntervalMs = 30 * 60_000) {
+  const store = getLocalStore();
+  if (!store) return true;
+  try {
+    const last = store.getNum('discord_login_budget_alert_at', 0);
+    if (nowMs - last < minIntervalMs) return false;
+    store.set('discord_login_budget_alert_at', nowMs);
+    return true;
+  } catch {
+    return true;
+  }
+}
 
 function tokenFingerprint(token) {
   return crypto.createHash('sha256').update(String(token || '')).digest('hex').slice(0, 16);
@@ -854,15 +867,20 @@ function attach(client, token) {
       if (!budget.allowed) {
         if (budget.reason === 'low_quota_cap' || budget.reason === 'hourly_cap') {
           const waitText = fmtDuration(budget.waitMs / 1000);
-          const quotaText = quota ? ` (Discord còn **${quota.remaining}/${quota.total}** phiên)` : '';
-          addIncident({ level: 'warn', type: 'connection', message: `Tạm giãn đăng nhập ${waitText} (${budget.count}/${budget.cap} lần/giờ)${quota ? `, còn ${quota.remaining}/${quota.total} phiên` : ''}.` });
-          notifier.notify({
-            level: 'warn',
-            title: '🛡️ Tạm giãn đăng nhập ngắn để giữ ổn định phiên Discord',
-            description: `Bot khởi động lại dày (**${budget.count} lần/giờ**)${quotaText}. Tự động chờ **${waitText}** rồi kết nối lại ngay để vừa hoạt động bình thường vừa tránh chạm giới hạn 1.000 phiên/24h.`,
-            key: 'loginBudgetThrottle',
-            dedupeMs: 15 * 60_000
-          });
+          const quotaText = quota ? ` (Discord còn ${quota.remaining}/${quota.total} phiên)` : '';
+          addIncident({ level: 'warn', type: 'connection', message: `Tạm giãn đăng nhập ${waitText} (${budget.count}/${budget.cap} lần/giờ)${quotaText}.` });
+          // Chỉ gửi cảnh báo Discord khi hạn mức thực sự thấp (<= 100 phiên), và chống spam bền vững qua restart (30 phút/lần)
+          if (budget.lowQuota && shouldAlertLoginBudget()) {
+            notifier.notify({
+              level: 'warn',
+              title: '🛡️ Tạm giãn đăng nhập để bảo vệ hạn mức phiên Discord',
+              description: `Bot khởi động lại dày (**${budget.count} lần/giờ**) trong khi token chỉ còn **${quota.remaining}/${quota.total}** phiên. Tự động chờ **${waitText}** rồi kết nối lại để tránh chạm giới hạn 1.000 phiên/24h.`,
+              key: 'loginBudgetThrottle',
+              dedupeMs: 30 * 60_000
+            });
+          } else {
+            console.warn(`[autoRecovery] Tạm giãn đăng nhập ngắn ${waitText} (${budget.count}/${budget.cap} lần/giờ)${quotaText}.`);
+          }
         }
         await sleep(budget.waitMs);
         // Nếu chỉ là giãn mềm (hạn mức vẫn dồi dào) -> cho phép đăng nhập ngay sau khi đã chờ xong nhịp giãn
