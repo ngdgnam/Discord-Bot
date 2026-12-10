@@ -26,12 +26,13 @@ function clip(str, max) {
 
 function statBar(label, value, y, barColor) {
   const v = Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
-  const fillW = Math.round((v / 100) * 330);
+  const barW = 325;
+  const fillW = Math.round((v / 100) * barW);
   return `
     <text x="330" y="${y}" fill="#cbd5e1" font-size="13.5" font-weight="700" font-family="${FONT}">${esc(label)}</text>
-    <text x="795" y="${y}" text-anchor="end" fill="#f8fafc" font-size="13.5" font-weight="800" font-family="${FONT}">${v}/100</text>
-    <rect x="445" y="${y - 13}" width="330" height="14" rx="7" fill="#1e293b" />
-    <rect x="445" y="${y - 13}" width="${Math.max(8, fillW)}" height="14" rx="7" fill="${barColor}" />
+    <rect x="445" y="${y - 12}" width="${barW}" height="14" rx="7" fill="#1e293b" />
+    <rect x="445" y="${y - 12}" width="${v > 0 ? Math.max(8, fillW) : 0}" height="14" rx="7" fill="${barColor}" />
+    <text x="850" y="${y}" text-anchor="end" fill="#f8fafc" font-size="13.5" font-weight="800" font-family="${FONT}">${v}/100</text>
   `;
 }
 

@@ -82,7 +82,8 @@ test('staff nhận đơn nhanh nhất toàn quyền quản lý và chống nhậ
   assert.equal(c2.reason, 'ALREADY_CLAIMED');
   assert.equal(c2.claimedBy, 'staff-A');
 
-  const cardClaimed = commerce.buildClaimCardPayload(c1.order, { staffRoleId: 'r-staff' });
+  const tickets = require('../src/services/tickets');
+  const cardClaimed = tickets.buildTicketCard(c1.order, { type: 'support', userId: 'buyer-claim-1', claimedBy: 'staff-A', status: 'OPEN' });
   assert.ok(JSON.stringify(cardClaimed.components[0].toJSON()).includes('store:unclaim:'));
 
   // Sau khi nhường đơn, Staff B có thể nhận

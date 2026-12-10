@@ -6,6 +6,15 @@
 
 ---
 
+## v2.8.0 — 10/12/2026 • GZW Quote: Biến Tin Nhắn Thành Ảnh
+
+### Có gì mới
+- **Reply tin nhắn + tag bot** để tạo thẻ quote phong cách GZW; kèm tên font/màu nếu muốn (`@bot sakura script`).
+- **`/social quote`**: trích dẫn bằng link tin nhắn hoặc tự nhập câu đứng tên bạn (không tốn thêm slash command).
+- **16 font tiếng Việt & 15 màu**, nút Sáng/Tối, ảnh B&W, đảo bên, đậm, ngẫu nhiên, lấy GIF, gỡ quote; nút vẫn dùng được sau khi bot khởi động lại (lưu 90 ngày).
+
+---
+
 ## v2.7.0 — 09/12/2026 • Nâng Cấp `/love` (DM + 20 Action), Hợp Nhất `/quest` & Tối Ưu Node.js 25.9.0
 
 ### Có gì mới

@@ -26,6 +26,7 @@ const {
   getProductById,
   canOpenTicket,
   markTicketOpened,
+  clearTicketCooldown,
   createDraftOrder,
   getOrderById,
   updateOrderPlan,
@@ -38,20 +39,22 @@ const {
   getTicketByChannel,
   getTicketByOrder,
   setTicketStatus,
+  updateTicket,
   upsertSubscriptionForPaidOrder,
   getSubscriptionById,
   fetchOrderQrAttachment,
   buildPlanSelectPayload,
   buildReviewAndPayPayload,
-  buildClaimCardPayload,
   buildStaffControlsRow,
   buildTicketControlsRow,
   buildSalesLogEmbed,
   buildReceiptDmEmbed,
-  createTicketChannel,
   sendGuildLog
 } = require('../services/commerce');
 const vndTiers = require('../services/vndTiers');
+const tickets = require('../services/tickets');
+const { COLORS, TICKET_TYPES } = require('../config/tickets');
+const { isStaff } = tickets;
 
 const seenIds = new Set();
 function claimInteraction(id) {
@@ -59,13 +62,6 @@ function claimInteraction(id) {
   seenIds.add(id);
   setTimeout(() => seenIds.delete(id), 60_000).unref();
   return true;
-}
-
-function isStaff(member, settings) {
-  if (!member) return false;
-  if (member.permissions?.has(PermissionFlagsBits.ManageGuild)) return true;
-  if (settings?.staffRoleId && member.roles?.cache?.has(settings.staffRoleId)) return true;
-  return false;
 }
 
 function checkOrderExclusiveAccess(interaction, order, settings) {
@@ -98,38 +94,6 @@ function checkOrderExclusiveAccess(interaction, order, settings) {
     };
   }
   return { ok: true };
-}
-
-function buildCustomerModal(type) {
-  return new ModalBuilder()
-    .setCustomId(`store:modal_start:${type}`)
-    .setTitle('Thông tin đặt hàng / Tư vấn')
-    .addComponents(
-      new ActionRowBuilder().addComponents(
-        new TextInputBuilder()
-          .setCustomId('name')
-          .setLabel('Họ và tên (hoặc biệt danh)')
-          .setStyle(TextInputStyle.Short)
-          .setRequired(true)
-          .setMaxLength(60)
-      ),
-      new ActionRowBuilder().addComponents(
-        new TextInputBuilder()
-          .setCustomId('email')
-          .setLabel('Email / Liên hệ (Zalo, Facebook...)')
-          .setStyle(TextInputStyle.Short)
-          .setRequired(true)
-          .setMaxLength(80)
-      ),
-      new ActionRowBuilder().addComponents(
-        new TextInputBuilder()
-          .setCustomId('note')
-          .setLabel('Nhu cầu sơ bộ (tuỳ chọn)')
-          .setStyle(TextInputStyle.Short)
-          .setRequired(false)
-          .setMaxLength(150)
-      )
-    );
 }
 
 module.exports = {
@@ -169,17 +133,19 @@ module.exports = {
           status: 'PENDING'
         });
 
-        const channel = await createTicketChannel(guild, interaction.user, 'RENEW', order.orderNo, settings);
-        attachTicket({ guildId: sub.guildId, channelId: channel.id, orderId: order.id, userId: interaction.user.id, type: 'RENEW' });
-
-        await channel.send(buildClaimCardPayload(order, settings));
+        const { channel } = await tickets.openTicket({
+          client,
+          guild,
+          user: interaction.user,
+          typeKey: 'buy',
+          dbType: 'RENEW',
+          form: [{ id: 'product', label: 'Yêu cầu gia hạn', value: `${sub.productName} (${sub.productSku})` }],
+          settings,
+          order
+        });
 
         const prod = getProductById(sub.productId);
-        const reviewPayload = buildReviewAndPayPayload(order, prod, settings, client);
-        await channel.send({
-          content: `🔄 <@${interaction.user.id}> Yêu cầu gia hạn gói **${sub.productName}** (\`${sub.productSku}\`)`,
-          ...reviewPayload
-        });
+        await channel.send(buildReviewAndPayPayload(order, prod, settings, client));
 
         return interaction.editReply({ content: `✅ Đã tạo Ticket gia hạn: <#${channel.id}>` });
       }
@@ -188,143 +154,142 @@ module.exports = {
       if (!guildId) return;
       const settings = getCommerceSettings(guildId);
 
-      /* --- 2) Bấm nút danh mục hoặc Liên hệ tư vấn trên Storefront --- */
-      if (interaction.isButton() && (customId.startsWith('store:buy:') || customId === 'store:contact')) {
+      /* --- 2) Bấm nút trên panel -> hiện form theo loại ticket (store:buy / store:contact là panel cũ) --- */
+      if (interaction.isButton() && (customId.startsWith('store:open:') || customId.startsWith('store:buy:') || customId === 'store:contact')) {
         if (!claimInteraction(interaction.id)) return;
-        const rl = canOpenTicket(interaction.user.id, settings.rateLimitMinutes);
+        let typeKey = 'support';
+        let category = '';
+        if (customId.startsWith('store:open:')) typeKey = customId.slice('store:open:'.length);
+        else if (customId.startsWith('store:buy:')) {
+          typeKey = 'buy';
+          category = customId.slice('store:buy:'.length);
+        }
+        if (!TICKET_TYPES[typeKey]) return;
+        const rl = canOpenTicket(`${guildId}:${interaction.user.id}:${typeKey}`, settings.rateLimitMinutes);
         if (!rl.ok) {
           return interaction.reply({
-            content: `⏳ Bạn vừa mở một Ticket gần đây. Vui lòng chờ khoảng **${rl.waitMin} phút** trước khi tạo Ticket mới.`,
+            content: `⏳ Bạn vừa mở một ticket **${TICKET_TYPES[typeKey].title}**. Vui lòng chờ khoảng **${rl.waitMin} phút** trước khi tạo thêm.`,
             flags: MessageFlags.Ephemeral
           }).catch(() => {});
         }
-        const type = customId === 'store:contact' ? 'CONTACT' : customId.slice('store:buy:'.length);
-        return interaction.showModal(buildCustomerModal(type));
+        return interaction.showModal(tickets.buildTicketModal(typeKey, category));
       }
 
-      /* --- 3) Submit Modal Thông tin khách hàng -> Tạo Ticket + Thẻ Staff Nhận Đơn --- */
-      if (interaction.isModalSubmit() && customId.startsWith('store:modal_start:')) {
+      /* --- 3) Gửi form -> tạo ticket tương ứng và ghi nội dung người dùng nhập --- */
+      if (interaction.isModalSubmit() && customId.startsWith('store:modal_open:')) {
         if (!claimInteraction(interaction.id)) return;
-        const type = customId.slice('store:modal_start:'.length);
-        const customerName = interaction.fields.getTextInputValue('name').trim();
-        const customerEmail = interaction.fields.getTextInputValue('email').trim();
-        const customerNote = (interaction.fields.getTextInputValue('note') || '').trim();
-
+        const [typeKey, category] = customId.slice('store:modal_open:'.length).split(':');
+        if (!TICKET_TYPES[typeKey]) return;
+        const form = tickets.readTicketForm(typeKey, interaction.fields);
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-        const order = createDraftOrder({
-          guildId,
-          userId: interaction.user.id,
-          customerName,
-          customerEmail,
-          customerNote
-        });
+        const cooldownKey = `${guildId}:${interaction.user.id}:${typeKey}`;
+        if (!canOpenTicket(cooldownKey, settings.rateLimitMinutes).ok) {
+          return interaction.editReply({ content: '⏳ Bạn vừa mở ticket loại này rồi.' });
+        }
+        markTicketOpened(cooldownKey);
 
-        const channel = await createTicketChannel(interaction.guild, interaction.user, type, order.orderNo, settings);
-        attachTicket({ guildId, channelId: channel.id, orderId: order.id, userId: interaction.user.id, type });
-        markTicketOpened(interaction.user.id);
-
-        // Đăng thẻ Staff nhận đơn (Staff nhanh nhất bấm sẽ toàn quyền quản lý đơn này)
-        await channel.send(buildClaimCardPayload(order, settings));
-
-        if (type === 'CONTACT') {
-          const embed = new EmbedBuilder()
-            .setColor(0x5865f2)
-            .setTitle(`💬 Ticket Tư Vấn • ${order.orderNo}`)
-            .setDescription(
-              `**Khách hàng:** <@${interaction.user.id}> (${customerName})\n` +
-              `**Liên hệ:** \`${customerEmail}\`\n` +
-              `**Nhu cầu:** ${customerNote || 'Cần tư vấn dịch vụ'}`
-            )
-            .setTimestamp();
-          await channel.send({
-            content: `<@${interaction.user.id}> đã mở Ticket tư vấn!`,
-            embeds: [embed],
-            components: [buildTicketControlsRow(order.id, false)]
+        let order;
+        let channel;
+        try {
+          order = createDraftOrder({
+            guildId,
+            userId: interaction.user.id,
+            customerName: interaction.user.username,
+            customerEmail: tickets.formValue(form, 'contact'),
+            customerNote: tickets.formValue(form, 'note'),
+            status: typeKey === 'buy' ? 'DRAFT' : 'TICKET'
           });
-        } else {
-          const products = listProducts(guildId, { type, activeOnly: true });
-          if (!products.length) {
-            await channel.send({
-              content: `⚠️ Hiện chưa có gói **${type}** nào đang mở bán. Nhân viên nhận đơn sẽ hỗ trợ <@${interaction.user.id}> ngay!`,
-              components: [buildTicketControlsRow(order.id, false)]
-            });
-          } else {
-            await channel.send({
-              content: `🎫 Chào <@${interaction.user.id}>! Ticket đơn **${order.orderNo}** đã sẵn sàng.`,
-              ...buildPlanSelectPayload(order, products)
-            });
-          }
+          ({ channel } = await tickets.openTicket({
+            client, guild: interaction.guild, user: interaction.user, typeKey, form, settings, order
+          }));
+        } catch (err) {
+          clearTicketCooldown(cooldownKey);
+          console.error('[ticket-open]', err);
+          return interaction.editReply({
+            content: '❌ Không tạo được ticket. Nhờ quản trị viên kiểm tra quyền **Quản lý kênh / Quản lý vai trò** của bot và category ticket.'
+          });
+        }
+
+        if (typeKey === 'buy') {
+          let products = listProducts(guildId, { type: category || null, activeOnly: true });
+          if (!products.length) products = listProducts(guildId, { activeOnly: true });
+          if (products.length) await channel.send(buildPlanSelectPayload(order, products));
         }
 
         return interaction.editReply({ content: `✅ Đã tạo Ticket riêng tư của bạn tại <#${channel.id}>!` });
       }
 
-      /* --- 3.5) Staff bấm Nhận đơn (nhanh nhất toàn quyền quản lý) --- */
+      /* --- 3.5) Staff bấm Nhận (nhanh nhất toàn quyền quản lý) --- */
       if (interaction.isButton() && customId.startsWith('store:claim:')) {
         if (!claimInteraction(interaction.id)) return;
         if (!isStaff(interaction.member, settings)) {
-          return interaction.reply({ content: '❌ Chỉ Staff / Quản trị mới được nhận đơn hàng.', flags: MessageFlags.Ephemeral }).catch(() => {});
+          return interaction.reply({ content: '❌ Chỉ Staff / Quản trị mới được nhận ticket.', flags: MessageFlags.Ephemeral }).catch(() => {});
         }
         const orderId = Number(customId.slice('store:claim:'.length));
+        const current = getTicketByOrder(orderId);
+        if (current && current.status !== 'OPEN') {
+          return interaction.reply({ content: '⚠️ Ticket này đã đóng.', flags: MessageFlags.Ephemeral }).catch(() => {});
+        }
         const staffName = interaction.member?.displayName || interaction.user.globalName || interaction.user.username;
         const res = claimOrder(orderId, interaction.user.id, staffName);
 
         if (!res.ok) {
           if (res.reason === 'ALREADY_CLAIMED') {
             return interaction.reply({
-              content: `⚠️ Đơn **\`${res.order?.orderNo || orderId}\`** đã được <@${res.claimedBy}> nhận trước mất rồi!`,
+              content: `⚠️ Ticket **\`${res.order?.orderNo || orderId}\`** đã được <@${res.claimedBy}> nhận trước mất rồi!`,
               flags: MessageFlags.Ephemeral
             }).catch(() => {});
           }
-          return interaction.reply({ content: '❌ Không tìm thấy đơn hàng để nhận.', flags: MessageFlags.Ephemeral }).catch(() => {});
+          return interaction.reply({ content: '❌ Không tìm thấy ticket để nhận.', flags: MessageFlags.Ephemeral }).catch(() => {});
         }
 
         const claimedOrder = res.order;
+        let ticket = getTicketByOrder(orderId);
+        // Nút "Nhận" nằm trên thẻ ticket (kể cả thẻ kiểu cũ), hoặc trên thanh duyệt thanh toán / nhắc nhở ẩn
+        const onCard = Boolean(ticket) && (interaction.message?.id === ticket.panelMessageId
+          || Boolean(interaction.message?.embeds?.[0]?.title?.includes('Đơn Hàng Mới')));
+        if (onCard) {
+          ticket = updateTicket(ticket.channelId, { panelMessageId: interaction.message.id });
+          await interaction.update(tickets.buildTicketCard(claimedOrder, ticket)).catch(() => {});
+        } else {
+          await interaction.update({
+            content: `🛡️ <@${interaction.user.id}> đã nhận toàn quyền quản lý đơn **\`${claimedOrder.orderNo}\`** (**${formatVnd(claimedOrder.amountVnd)}**). Vui lòng kiểm tra và thao tác bên dưới:`,
+            components: [buildStaffControlsRow(claimedOrder.id, claimedOrder.claimedBy)]
+          }).catch(() => {});
+        }
 
-        // Cập nhật quyền kênh Ticket: trao toàn quyền chat/quản lý cho Staff nhận đơn, Staff khác chỉ xem
+        // Staff nhận được toàn quyền chat; các role staff khác chỉ xem
         if (interaction.channel?.permissionOverwrites) {
-          if (settings.staffRoleId) {
-            await interaction.channel.permissionOverwrites.edit(settings.staffRoleId, {
-              ViewChannel: true,
-              SendMessages: false,
-              ReadMessageHistory: true
-            }).catch(() => {});
-          }
-          await interaction.channel.permissionOverwrites.edit(interaction.user.id, {
+          const granted = await interaction.channel.permissionOverwrites.edit(interaction.user.id, {
             ViewChannel: true,
             SendMessages: true,
             ManageMessages: true,
             AttachFiles: true,
             ReadMessageHistory: true
-          }).catch(() => {});
-        }
-
-        const isClaimCard = Boolean(interaction.message?.embeds?.[0]?.title?.includes('Đơn Hàng Mới'));
-        if (isClaimCard) {
-          await interaction.update(buildClaimCardPayload(claimedOrder, settings)).catch(() => {});
-        } else {
-          // Bấm nút "Nhận đơn trước" từ thanh duyệt thanh toán hoặc nhắc nhở ẩn
-          await interaction.update({
-            content: `🛡️ <@${interaction.user.id}> đã nhận toàn quyền quản lý đơn **\`${claimedOrder.orderNo}\`** (**${formatVnd(claimedOrder.amountVnd)}**). Vui lòng kiểm tra và thao tác bên dưới:`,
-            components: [buildStaffControlsRow(claimedOrder.id, claimedOrder.claimedBy)]
-          }).catch(() => {});
-          if (interaction.channel?.send) {
-            await interaction.channel.send({
-              content: `🙋 <@${interaction.user.id}> đã tiếp nhận **toàn quyền quản lý** đơn hàng **\`${claimedOrder.orderNo}\`**!`
+          }).then(() => true).catch(() => false);
+          // Không cấp được quyền riêng thì không khoá chat của role, tránh staff nhận mà không nhắn được.
+          for (const roleId of granted ? tickets.staffRoleIds(interaction.guild, settings) : []) {
+            await interaction.channel.permissionOverwrites.edit(roleId, {
+              ViewChannel: true,
+              SendMessages: false,
+              ReadMessageHistory: true
             }).catch(() => {});
           }
         }
+        if (!onCard && ticket) await tickets.refreshTicketCard(interaction.channel, ticket);
+        await interaction.channel?.send?.({
+          content: `🙋 <@${interaction.user.id}> đã tiếp nhận ticket **\`${claimedOrder.orderNo}\`**!`,
+          allowedMentions: { parse: [] }
+        }).catch(() => {});
 
-        const logEmbed = new EmbedBuilder()
-          .setColor(0x3b82f6)
-          .setTitle(`🙋 Staff Nhận Đơn • ${claimedOrder.orderNo}`)
-          .setDescription(
-            `Nhân viên <@${interaction.user.id}> đã nhận toàn quyền quản lý đơn của <@${claimedOrder.userId}>.\n` +
-            `Kênh Ticket: <#${interaction.channelId}>`
-          )
-          .setTimestamp();
-        await sendGuildLog(client, settings.adminLogChannelId, logEmbed);
+        await tickets.sendTicketLog(client, guildId, {
+          embeds: [new EmbedBuilder()
+            .setColor(COLORS.blue)
+            .setTitle(`🙋 Staff Nhận Ticket • ${claimedOrder.orderNo}`)
+            .setDescription(`<@${interaction.user.id}> nhận ticket của <@${claimedOrder.userId}>.\nKênh: <#${interaction.channelId}>`)
+            .setTimestamp()]
+        });
         return;
       }
 
@@ -345,21 +310,21 @@ module.exports = {
         }
         const prevClaimer = order.claimedBy;
         const updated = unclaimOrder(order.id);
+        const ticket = getTicketByOrder(order.id);
+        if (ticket) await interaction.update(tickets.buildTicketCard(updated, ticket)).catch(() => {});
 
         if (interaction.channel?.permissionOverwrites) {
-          if (settings.staffRoleId) {
-            await interaction.channel.permissionOverwrites.edit(settings.staffRoleId, {
+          for (const roleId of tickets.staffRoleIds(interaction.guild, settings)) {
+            await interaction.channel.permissionOverwrites.edit(roleId, {
               ViewChannel: true,
               SendMessages: true,
               ReadMessageHistory: true
             }).catch(() => {});
           }
-          if (prevClaimer) {
+          if (prevClaimer && prevClaimer !== order.userId) {
             await interaction.channel.permissionOverwrites.delete(prevClaimer).catch(() => {});
           }
         }
-
-        await interaction.update(buildClaimCardPayload(updated, settings)).catch(() => {});
         return;
       }
 
@@ -380,6 +345,9 @@ module.exports = {
           return interaction.reply({ content: '❌ Gói dịch vụ không tồn tại.', flags: MessageFlags.Ephemeral }).catch(() => {});
         }
         updateOrderPlan(order.id, prod);
+        const planTicket = getTicketByOrder(order.id);
+        const answers = planTicket ? tickets.formOf(planTicket, order) : [];
+        const preset = { name: tickets.formValue(answers, 'service_name'), note: tickets.formValue(answers, 'note') };
 
         const modal = new ModalBuilder()
           .setCustomId(`store:modal_extras:${order.id}`)
@@ -393,6 +361,7 @@ module.exports = {
                 .setPlaceholder('vd: gzw-vps-01 hoặc my-discord-bot')
                 .setRequired(true)
                 .setMaxLength(60)
+                .setValue(preset.name.slice(0, 60))
             ),
             new ActionRowBuilder().addComponents(
               new TextInputBuilder()
@@ -401,6 +370,7 @@ module.exports = {
                 .setStyle(TextInputStyle.Paragraph)
                 .setRequired(false)
                 .setMaxLength(300)
+                .setValue(preset.note.slice(0, 300))
             )
           );
         return interaction.showModal(modal);
@@ -430,7 +400,7 @@ module.exports = {
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
         const { attachment, imageUrl } = await fetchOrderQrAttachment(order.amountVnd, order.orderNo);
         const qrEmbed = new EmbedBuilder()
-          .setColor(0x7c3aed)
+          .setColor(0x8b5cf6)
           .setTitle(`💳 Quét Mã QR Thanh Toán • ${order.orderNo}`)
           .setDescription('Quét mã QR bên dưới bằng app ngân hàng. Nội dung và số tiền đã được điền sẵn!')
           .addFields(
@@ -462,7 +432,7 @@ module.exports = {
         }
         const pingTarget = order.claimedBy
           ? `<@${order.claimedBy}> `
-          : (settings.staffRoleId ? `<@&${settings.staffRoleId}> ` : '');
+          : tickets.staffRoleIds(interaction.guild, settings).map((id) => `<@&${id}> `).join('');
         const claimHint = order.claimedBy
           ? `Chỉ <@${order.claimedBy}> (Staff phụ trách) có quyền xác nhận đơn này:`
           : 'Staff vui lòng bấm **🙋 Nhận đơn trước** rồi kiểm tra & xác nhận bên dưới:';
@@ -493,7 +463,7 @@ module.exports = {
             components: []
           });
           const logEmbed = new EmbedBuilder()
-            .setColor(0xef4444)
+            .setColor(0xec4899)
             .setTitle(`❌ Từ Chối Thanh Toán • ${order.orderNo}`)
             .setDescription(`Nhân viên <@${interaction.user.id}> đã từ chối đơn của <@${order.userId}> (\`${formatVnd(order.amountVnd)}\`).`)
             .setTimestamp();
@@ -608,7 +578,7 @@ module.exports = {
         }
 
         const adminEmbed = new EmbedBuilder()
-          .setColor(0x10b981)
+          .setColor(0x38bdf8)
           .setTitle(`✅ Duyệt Đơn Thành Công • ${paidOrder.orderNo}`)
           .setDescription(
             `Nhân viên <@${interaction.user.id}> đã duyệt đơn của <@${paidOrder.userId}> (**${formatVnd(paidOrder.amountVnd)}**).\n` +
@@ -619,79 +589,115 @@ module.exports = {
         return;
       }
 
-      /* --- 9) Đóng / Mở lại Ticket (chỉ Staff đã nhận đơn) --- */
-      if (interaction.isButton() && (customId.startsWith('store:ticket_close:') || customId.startsWith('store:ticket_reopen:'))) {
+      /* --- 9) Đóng ticket (có hoặc không kèm lý do) --- */
+      const closeMatch = /^store:(ticket_close|ticket_reason|modal_close):(\d+)$/.exec(customId);
+      if (closeMatch && (interaction.isButton() || interaction.isModalSubmit())) {
         if (!claimInteraction(interaction.id)) return;
-        const isClose = customId.startsWith('store:ticket_close:');
-        const orderId = Number(customId.slice(isClose ? 'store:ticket_close:'.length : 'store:ticket_reopen:'.length));
-        const order = getOrderById(orderId);
-        const access = checkOrderExclusiveAccess(interaction, order, settings);
+        const [, action, orderId] = closeMatch;
+        const ticket = getTicketByChannel(interaction.channelId);
+        if (!ticket || ticket.orderId !== Number(orderId)) {
+          return interaction.reply({ content: '❌ Không tìm thấy ticket của kênh này.', flags: MessageFlags.Ephemeral }).catch(() => {});
+        }
+        const access = tickets.canManageTicket(interaction.member, interaction.user.id, ticket, settings, { allowOpener: true });
         if (!access.ok) {
-          return interaction.reply({ content: access.message, components: access.components || [], flags: MessageFlags.Ephemeral }).catch(() => {});
+          return interaction.reply({ content: access.message, flags: MessageFlags.Ephemeral }).catch(() => {});
         }
-        const ticket = getTicketByChannel(interaction.channelId) || getTicketByOrder(orderId);
-        const buyerId = ticket?.userId || order.userId;
-
-        if (buyerId) {
-          await interaction.channel.permissionOverwrites.edit(buyerId, {
-            ViewChannel: !isClose,
-            SendMessages: !isClose
-          }).catch(() => {});
+        if (ticket.status !== 'OPEN') {
+          return interaction.reply({ content: '⚠️ Ticket này đã đóng rồi.', flags: MessageFlags.Ephemeral }).catch(() => {});
         }
-        if (ticket) {
-          setTicketStatus(ticket.channelId, isClose ? 'CLOSED' : 'OPEN');
+        if (action === 'ticket_reason') {
+          return interaction.showModal(new ModalBuilder()
+            .setCustomId(`store:modal_close:${orderId}`)
+            .setTitle('Đóng ticket')
+            .addComponents(new ActionRowBuilder().addComponents(
+              new TextInputBuilder().setCustomId('reason').setLabel('Lý do đóng')
+                .setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(500)
+            )));
         }
 
-        await interaction.update({
-          content: isClose
-            ? `🔒 Ticket đã được đóng bởi <@${interaction.user.id}>.`
-            : `🔓 Ticket đã được mở lại bởi <@${interaction.user.id}>.`,
-          components: [buildTicketControlsRow(orderId, isClose)]
-        });
-
-        const logEmbed = new EmbedBuilder()
-          .setColor(isClose ? 0x6b7280 : 0x3b82f6)
-          .setTitle(isClose ? '🔒 Đóng Ticket' : '🔓 Mở Lại Ticket')
-          .setDescription(`Kênh: <#${interaction.channelId}>\nThực hiện bởi: <@${interaction.user.id}>`)
-          .setTimestamp();
-        await sendGuildLog(client, settings.adminLogChannelId, logEmbed);
-        return;
+        const reason = action === 'modal_close' ? interaction.fields.getTextInputValue('reason').trim() : '';
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        const res = await tickets.closeTicket(client, interaction.channel, { closedBy: interaction.user.id, reason });
+        if (!res.ok) return interaction.editReply({ content: '⚠️ Ticket này đã đóng rồi.' }).catch(() => {});
+        const notes = ['✅ Đã đóng ticket.'];
+        if (res.logStatus === 'failed') notes.push('⚠️ Chưa gửi được log/transcript, hãy kiểm tra quyền của bot ở kênh log.');
+        if (res.dmFailed.length) notes.push(`⚠️ Không DM được: ${res.dmFailed.map((id) => `<@${id}>`).join(', ')} (đang tắt tin nhắn riêng).`);
+        // Người mở đã bị ẩn kênh nên câu trả lời ẩn có thể không còn gửi được.
+        return interaction.editReply({ content: notes.join('\n') }).catch(() => {});
       }
 
-      /* --- 10) Xoá hẳn kênh Ticket (chỉ Staff đã nhận đơn) --- */
-      if (interaction.isButton() && customId.startsWith('store:ticket_delete:')) {
+      /* --- 10) Mở lại / Xoá ticket (Staff) --- */
+      const manageMatch = /^store:(ticket_reopen|ticket_delete):(\d+)$/.exec(customId);
+      if (manageMatch && interaction.isButton()) {
         if (!claimInteraction(interaction.id)) return;
-        const orderId = Number(customId.slice('store:ticket_delete:'.length));
-        const order = getOrderById(orderId);
-        const access = checkOrderExclusiveAccess(interaction, order, settings);
+        const [, action, orderId] = manageMatch;
+        let ticket = getTicketByChannel(interaction.channelId);
+        if (!ticket || ticket.orderId !== Number(orderId)) {
+          return interaction.reply({ content: '❌ Không tìm thấy ticket của kênh này.', flags: MessageFlags.Ephemeral }).catch(() => {});
+        }
+        const access = tickets.canManageTicket(interaction.member, interaction.user.id, ticket, settings);
         if (!access.ok) {
-          return interaction.reply({ content: access.message, components: access.components || [], flags: MessageFlags.Ephemeral }).catch(() => {});
-        }
-        const ticket = getTicketByChannel(interaction.channelId);
-        const channelName = interaction.channel?.name || interaction.channelId;
-        if (ticket) {
-          setTicketStatus(ticket.channelId, 'DELETED');
+          return interaction.reply({ content: access.message, flags: MessageFlags.Ephemeral }).catch(() => {});
         }
 
-        await interaction.update({
-          content: `🗑️ Ticket sẽ bị **xoá vĩnh viễn** sau 5 giây bởi <@${interaction.user.id}>...`,
-          components: []
-        }).catch(() => {});
+        if (action === 'ticket_reopen') {
+          if (ticket.status !== 'CLOSED') {
+            return interaction.reply({ content: '⚠️ Ticket này đang mở.', flags: MessageFlags.Ephemeral }).catch(() => {});
+          }
+          ticket = setTicketStatus(ticket.channelId, 'OPEN');
+          await interaction.update({
+            content: `🔓 Ticket đã được mở lại bởi <@${interaction.user.id}>.`,
+            embeds: [],
+            components: [buildTicketControlsRow(ticket.orderId, false)]
+          });
+          await interaction.channel.permissionOverwrites.edit(ticket.userId, {
+            ViewChannel: true,
+            SendMessages: true
+          }).catch(() => {});
+          await tickets.refreshTicketCard(interaction.channel, ticket);
+          await tickets.sendTicketLog(client, guildId, {
+            embeds: [new EmbedBuilder()
+              .setColor(COLORS.blue)
+              .setTitle('🔓 Mở Lại Ticket')
+              .setDescription(`Kênh: <#${interaction.channelId}>\nThực hiện bởi: <@${interaction.user.id}>`)
+              .setTimestamp()]
+          });
+          return;
+        }
 
-        const logEmbed = new EmbedBuilder()
-          .setColor(0xef4444)
-          .setTitle('🗑️ Xoá Ticket')
-          .setDescription(`Kênh: \`#${channelName}\`\nThực hiện bởi: <@${interaction.user.id}>`)
-          .setTimestamp();
-        await sendGuildLog(client, settings.adminLogChannelId, logEmbed);
-
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        // Xoá thẳng ticket đang mở: đóng trước để có log + DM như bình thường.
+        if (ticket.status === 'OPEN') {
+          await tickets.closeTicket(client, interaction.channel, { closedBy: interaction.user.id, reason: 'Xoá ticket' });
+          ticket = getTicketByChannel(interaction.channelId);
+        }
+        // Ghi log lại nếu lần trước lỗi hoặc có người chat thêm sau khi đóng.
+        const recent = await interaction.channel.messages.fetch({ limit: 100 }).catch(() => null);
+        const chattedAfterClose = recent && [...recent.values()].some((m) => !m.author.bot && m.createdTimestamp > (ticket.closedAt || 0));
+        if (!ticket.logged || chattedAfterClose) {
+          const { status } = await tickets.logClosedTicket(client, interaction.channel, ticket);
+          if (status !== 'sent') {
+            return interaction.editReply({ content: '⚠️ Chưa lưu được transcript vào kênh log nên **chưa xoá** kênh. Kiểm tra kênh log và quyền của bot ở đó (hoặc đặt `/store setup kenh-admin-log`) rồi bấm lại.' });
+          }
+        }
+        setTicketStatus(ticket.channelId, 'DELETED');
+        await interaction.editReply({ content: '🗑️ Ticket sẽ bị **xoá vĩnh viễn** sau 5 giây.' }).catch(() => {});
+        await tickets.sendTicketLog(client, guildId, {
+          embeds: [new EmbedBuilder()
+            .setColor(COLORS.pink)
+            .setTitle('🗑️ Xoá Ticket')
+            .setDescription(`Kênh: \`#${interaction.channel.name}\`\nThực hiện bởi: <@${interaction.user.id}>`)
+            .setTimestamp()]
+        });
         setTimeout(() => {
-          interaction.channel?.delete('Store ticket deleted by staff').catch(() => {});
+          interaction.channel?.delete('Ticket deleted by staff').catch(() => {});
         }, 5000).unref();
       }
     } catch (err) {
       console.error('[commerce-interaction]', err);
-      if (!interaction.replied && !interaction.deferred) {
+      if (interaction.deferred && !interaction.replied) {
+        await interaction.editReply({ content: '❌ Đã xảy ra lỗi khi xử lý yêu cầu.' }).catch(() => {});
+      } else if (!interaction.replied && !interaction.deferred) {
         await interaction.reply({ content: '❌ Đã xảy ra lỗi khi xử lý yêu cầu Store.', flags: MessageFlags.Ephemeral }).catch(() => {});
       }
     }

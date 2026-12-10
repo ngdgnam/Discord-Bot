@@ -39,7 +39,8 @@ loadLocalEnvFile();
 // Các biến có thể đọc từ file qua <TÊN>_FILE (kiểu Docker secrets).
 const FILE_CAPABLE = [
   'DISCORD_TOKEN', 'CLIENT_ID', 'GUILD_ID', 'CASH_PRIZE_APPROVER_IDS',
-  'ERROR_WEBHOOK_URL', 'DASHBOARD_TOKEN', 'BACKUP_WEBHOOK_URL', 'SUPER_ADMIN_IDS'
+  'ERROR_WEBHOOK_URL', 'DASHBOARD_TOKEN', 'BACKUP_WEBHOOK_URL', 'SUPER_ADMIN_IDS',
+  'CLOUDFLARE_TUNNEL_TOKEN'
 ];
 
 for (const name of FILE_CAPABLE) {
@@ -137,6 +138,10 @@ module.exports = Object.freeze({
   PORT: int('PORT', 3000, { min: 1, max: 65535 }),
   HOST: str('HOST', '0.0.0.0'),
   DASHBOARD_TOKEN: str('DASHBOARD_TOKEN'), // đặt để bắt buộc đăng nhập và xem đầy đủ chi tiết lỗi
+
+  // --- Cloudflare Tunnel (mở dashboard qua tên miền riêng, vd: gzw.hqmt.io.vn) ---
+  CLOUDFLARE_TUNNEL_ENABLED: bool('CLOUDFLARE_TUNNEL_ENABLED', true),
+  CLOUDFLARE_TUNNEL_TOKEN: str('CLOUDFLARE_TUNNEL_TOKEN'),
 
     // Danh sách ID quản trị ngầm (không hiển thị ở đâu cả)
   SUPER_ADMIN_IDS: list('SUPER_ADMIN_IDS'),

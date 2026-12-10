@@ -8,10 +8,10 @@ const {
   ButtonStyle,
   StringSelectMenuBuilder,
   AttachmentBuilder,
-  ChannelType,
-  PermissionsBitField
 } = require('discord.js');
 const db = require('../database/db');
+const { COLORS, TICKET_TYPES } = require('../config/tickets');
+const { renderTicketBanner } = require('./ticketArt');
 
 const BANK_CFG = {
   bin: process.env.BANK_CODE || 'MB',
@@ -63,12 +63,6 @@ const DEFAULT_CATALOG = {
       spec: { 'Dung lượng': '30 GB NVMe', SSL: 'Miễn phí', Domain: '5 Tên miền', Backup: 'Hàng ngày' }
     }
   ]
-};
-
-const TYPE_META = {
-  VPS: { emoji: '🖥️', label: 'Mua VPS' },
-  BOT: { emoji: '🤖', label: 'Mua Bot' },
-  WEB: { emoji: '🌐', label: 'Mua Web' }
 };
 
 const lastTicketAt = new Map();
@@ -235,6 +229,7 @@ function toggleProduct(guildId, sku, active) {
   return getProductById(prod.id);
 }
 
+// Tham số đầu là khoá guild:user:loại, để một người vẫn mở được nhiều hệ thống ticket cùng lúc.
 function canOpenTicket(userId, rateLimitMinutes) {
   const limitMin = Math.max(0, Number(rateLimitMinutes) || 0);
   if (limitMin === 0) return { ok: true };
@@ -247,6 +242,10 @@ function canOpenTicket(userId, rateLimitMinutes) {
 
 function markTicketOpened(userId) {
   lastTicketAt.set(userId, Date.now());
+}
+
+function clearTicketCooldown(key) {
+  lastTicketAt.delete(key);
 }
 
 function createDraftOrder({ guildId, userId, customerName, customerEmail, customerNote, productId = null, planSnapshot = {}, amountVnd = 0, status = 'DRAFT' }) {
@@ -368,13 +367,33 @@ function getTicketByOrder(orderId) {
   return db.prepare('SELECT * FROM commerce_tickets WHERE orderId = ? ORDER BY id DESC LIMIT 1').get(orderId);
 }
 
+const TICKET_COLUMNS = new Set(['formJson', 'panelMessageId', 'logged']);
+
+function updateTicket(channelId, patch) {
+  for (const [column, value] of Object.entries(patch)) {
+    if (!TICKET_COLUMNS.has(column)) throw new Error(`Cột ticket không hợp lệ: ${column}`);
+    db.prepare(`UPDATE commerce_tickets SET ${column} = ? WHERE channelId = ?`).run(value, channelId);
+  }
+  return getTicketByChannel(channelId);
+}
+
+/** Chuyển OPEN -> CLOSED; trả về null nếu ticket không còn mở (chống đóng trùng). */
+function markTicketClosed(channelId, closedBy, reason) {
+  const changed = db.prepare(`
+    UPDATE commerce_tickets SET status = 'CLOSED', closedBy = ?, closeReason = ?, closedAt = ?, logged = 0
+    WHERE channelId = ? AND status = 'OPEN'
+  `).run(closedBy, reason || null, Date.now(), channelId).changes;
+  return changed ? getTicketByChannel(channelId) : null;
+}
+
 function setTicketStatus(channelId, status) {
   db.prepare('UPDATE commerce_tickets SET status = ? WHERE channelId = ?').run(status, channelId);
   return getTicketByChannel(channelId);
 }
 
 function listRecentOrders(guildId, limit = 10) {
-  return db.prepare('SELECT * FROM commerce_orders WHERE guildId = ? ORDER BY id DESC LIMIT ?').all(guildId, limit);
+  // status 'TICKET' = ticket Partner/Hỗ trợ, không phải đơn mua.
+  return db.prepare("SELECT * FROM commerce_orders WHERE guildId = ? AND status != 'TICKET' ORDER BY id DESC LIMIT ?").all(guildId, limit);
 }
 
 function upsertSubscriptionForPaidOrder(orderId) {
@@ -481,51 +500,40 @@ async function fetchOrderQrAttachment(amountVnd, orderNo) {
 function buildStorefrontPayload(guildId, client) {
   seedDefaultCatalog(guildId);
   const settings = getCommerceSettings(guildId);
-  const activeProds = listProducts(guildId, { activeOnly: true });
-  const types = [...new Set(activeProds.map((p) => p.type))];
   const botAvatar = client?.user?.displayAvatarURL?.({ size: 256 }) || undefined;
+  const entries = Object.entries(TICKET_TYPES);
 
   const embed = new EmbedBuilder()
-    .setColor(0x7c3aed)
-    .setAuthor({ name: `${settings.storeName} • Official Storefront`, iconURL: botAvatar })
+    .setColor(COLORS.purple)
+    .setTitle('✦ GZW SUPPORT ✦')
     .setThumbnail(botAvatar || null)
-    .setTitle('🛒 Hệ Thống Dịch Vụ Tự Động')
-    .setDescription(
-      '> Chọn danh mục bên dưới để mở **Ticket riêng tư**.\n' +
-      '> ⚡ Kích hoạt nhanh · 💳 VietQR tự động · 🛡️ Bảo hành 24/7'
-    )
-    .setFooter({ text: `${settings.storeName} • Uy tín & Chuyên nghiệp`, iconURL: botAvatar })
-    .setTimestamp();
+    .setDescription([
+      '**Bạn cần gì?**',
+      '',
+      ...entries.map(([, t]) => `${t.emoji} ・ **${t.title}**\n${t.description}\n`),
+      '──────────────────',
+      '📩 Nhấn nút bên dưới và điền form để tạo ticket riêng.',
+      'Đội ngũ GZW sẽ tiếp nhận và phản hồi sớm nhất có thể.'
+    ].join('\n'))
+    .setFooter({ text: `${settings.storeName} • Ticket System`, iconURL: botAvatar });
 
-  for (const t of types.slice(0, 6)) {
-    const list = activeProds.filter((p) => p.type === t);
-    const meta = TYPE_META[t] || { emoji: '📦', label: `Mua ${t}` };
-    const preview = list
-      .slice(0, 4)
-      .map((p) => `▸ **${p.name}**\n　└ \`${formatVnd(p.priceVnd)}\``)
-      .join('\n');
-    embed.addFields({ name: `${meta.emoji} ${t}`, value: preview || 'Đang cập nhật', inline: true });
+  const files = [];
+  const banner = renderTicketBanner();
+  if (banner) {
+    files.push(new AttachmentBuilder(banner, { name: 'gzw-support.png' }));
+    embed.setImage('attachment://gzw-support.png');
   }
 
-  const buttons = types.slice(0, 4).map((t) => {
-    const meta = TYPE_META[t] || { emoji: '📦', label: `Mua ${t}` };
-    return new ButtonBuilder()
-      .setCustomId(`store:buy:${t}`)
-      .setLabel(meta.label)
-      .setEmoji(meta.emoji)
-      .setStyle(ButtonStyle.Primary);
-  });
-  buttons.push(
-    new ButtonBuilder()
-      .setCustomId('store:contact')
-      .setLabel('Liên hệ tư vấn')
-      .setEmoji('💬')
-      .setStyle(ButtonStyle.Secondary)
-  );
+  const buttons = entries.map(([key, t]) => new ButtonBuilder()
+    .setCustomId(`store:open:${key}`)
+    .setLabel(t.button)
+    .setEmoji(t.emoji)
+    .setStyle(ButtonStyle.Primary));
 
   return {
     embeds: [embed],
-    components: [new ActionRowBuilder().addComponents(buttons)]
+    components: [new ActionRowBuilder().addComponents(buttons)],
+    files
   };
 }
 
@@ -536,24 +544,13 @@ function buildPlanSelectPayload(order, products) {
     value: String(p.id)
   }));
 
+  const list = products.slice(0, 25)
+    .map((p) => `▸ **${p.name}** (\`${p.type}\`) — \`${formatVnd(p.priceVnd)}\``)
+    .join('\n');
   const embed = new EmbedBuilder()
-    .setColor(0x7c3aed)
+    .setColor(COLORS.purple)
     .setTitle(`🧾 Đơn Hàng ${order.orderNo} • Chọn Gói Dịch Vụ`)
-    .setDescription(
-      `Xin chào <@${order.userId}>, hãy chọn gói phù hợp ở menu bên dưới:`
-    );
-
-  for (const p of products.slice(0, 6)) {
-    const specs = specToLines(safeParseJson(p.specJson))
-      .split('\n')
-      .map((line) => `> ${line}`)
-      .join('\n');
-    embed.addFields({
-      name: `📦 ${p.name} (\`${p.sku}\`) — ${formatVnd(p.priceVnd)}`,
-      value: specs,
-      inline: false
-    });
-  }
+    .setDescription(`Xin chào <@${order.userId}>, chọn gói phù hợp ở menu bên dưới. Không thấy thứ cần mua thì cứ nhắn tại đây.\n\n${list}`.slice(0, 4096));
 
   const row = new ActionRowBuilder().addComponents(
     new StringSelectMenuBuilder()
@@ -575,7 +572,7 @@ function buildReviewAndPayPayload(order, product, settings, client) {
     .join('\n');
 
   const embed = new EmbedBuilder()
-    .setColor(0x6366f1)
+    .setColor(0x8b5cf6)
     .setAuthor({ name: `${settings.storeName} • Xác Nhận Thanh Toán`, iconURL: botAvatar })
     .setThumbnail(botAvatar || null)
     .setTitle(`📋 Chi Tiết Đơn Hàng #${order.orderNo}`)
@@ -605,54 +602,6 @@ function buildReviewAndPayPayload(order, product, settings, client) {
   );
 
   return { embeds: [embed], components: [row] };
-}
-
-function buildClaimCardPayload(order, settings) {
-  const claimed = Boolean(order.claimedBy);
-  const staffPing = !claimed && settings?.staffRoleId ? `<@&${settings.staffRoleId}> ` : '';
-
-  const embed = new EmbedBuilder()
-    .setColor(claimed ? 0x10b981 : 0xf59e0b)
-    .setTitle(claimed ? `✅ Đơn ${order.orderNo} Đã Có Nhân Viên Phụ Trách` : `🔔 Đơn Hàng Mới • ${order.orderNo}`)
-    .setDescription(
-      claimed
-        ? `🧑‍💼 **Staff phụ trách:** <@${order.claimedBy}> (nhận <t:${Math.floor((order.claimedAt || Date.now()) / 1000)}:R>)\n` +
-          `🔒 Nhân viên này có **toàn quyền quản lý** đơn hàng (duyệt thanh toán, từ chối, đóng/mở/xoá Ticket).`
-        : `👤 **Khách hàng:** <@${order.userId}> (${order.customerName || 'Khách'})\n` +
-          `⚡ **Staff nào bấm nhận đơn nhanh nhất sẽ toàn quyền quản lý đơn hàng này!**`
-    )
-    .setTimestamp();
-
-  const row = new ActionRowBuilder();
-  if (!claimed) {
-    row.addComponents(
-      new ButtonBuilder()
-        .setCustomId(`store:claim:${order.id}`)
-        .setLabel('Nhận đơn ngay (Staff)')
-        .setEmoji('🙋')
-        .setStyle(ButtonStyle.Success)
-    );
-  } else {
-    row.addComponents(
-      new ButtonBuilder()
-        .setCustomId(`store:claimed_badge:${order.id}`)
-        .setLabel(`Phụ trách: ${(order.claimedByTag || 'Staff').slice(0, 40)}`)
-        .setEmoji('✅')
-        .setStyle(ButtonStyle.Secondary)
-        .setDisabled(true),
-      new ButtonBuilder()
-        .setCustomId(`store:unclaim:${order.id}`)
-        .setLabel('Nhường đơn')
-        .setEmoji('🔄')
-        .setStyle(ButtonStyle.Secondary)
-    );
-  }
-
-  return {
-    content: claimed ? `🛡️ <@${order.claimedBy}> đang phụ trách đơn **\`${order.orderNo}\`** của <@${order.userId}>.` : `${staffPing}📢 Có đơn hàng mới **\`${order.orderNo}\`** đang chờ Staff tiếp nhận!`,
-    embeds: [embed],
-    components: [row]
-  };
 }
 
 function buildStaffControlsRow(orderId, claimedBy = null) {
@@ -687,7 +636,7 @@ function buildTicketControlsRow(orderId, isClosed = false) {
       .setCustomId(`store:ticket_close:${orderId}`)
       .setLabel('Đóng Ticket')
       .setEmoji('🔒')
-      .setStyle(ButtonStyle.Secondary)
+      .setStyle(ButtonStyle.Danger)
       .setDisabled(isClosed),
     new ButtonBuilder()
       .setCustomId(`store:ticket_reopen:${orderId}`)
@@ -706,7 +655,7 @@ function buildTicketControlsRow(orderId, isClosed = false) {
 function buildSalesLogEmbed(order, product, ticketChannelId, staffUser) {
   const snap = safeParseJson(order.planSnapshotJson, {});
   return new EmbedBuilder()
-    .setColor(0x10b981)
+    .setColor(0x38bdf8)
     .setTitle(`🛒 Đơn Hàng Thành Công • ${order.orderNo}`)
     .addFields(
       { name: '👤 Khách hàng', value: `<@${order.userId}>`, inline: true },
@@ -726,7 +675,7 @@ function buildReceiptDmEmbed(order, product, sub, settings, client, receiptId = 
     : '–';
 
   const embed = new EmbedBuilder()
-    .setColor(0x10b981)
+    .setColor(0x38bdf8)
     .setAuthor({ name: `${settings.storeName} • Xác Nhận Thanh Toán`, iconURL: botAvatar })
     .setThumbnail(botAvatar || null)
     .setTitle('🧾 Hoá Đơn Điện Tử')
@@ -783,7 +732,7 @@ function buildStatsEmbed(guildId, rangeKey, settings) {
     : 'Chưa có đơn hàng nào.';
 
   return new EmbedBuilder()
-    .setColor(0x7c3aed)
+    .setColor(0x8b5cf6)
     .setTitle(`📊 Thống Kê Doanh Thu • ${settings.storeName}`)
     .setDescription(`Khoảng thời gian: **${label}**`)
     .addFields(
@@ -794,49 +743,6 @@ function buildStatsEmbed(guildId, rangeKey, settings) {
       { name: '🏆 Top sản phẩm', value: topLines, inline: false }
     )
     .setTimestamp();
-}
-
-async function createTicketChannel(guild, user, type, orderNo, settings) {
-  const cleanName = `ticket-${type.toLowerCase()}-${orderNo.toLowerCase()}`.slice(0, 90);
-  const overwrites = [
-    { id: guild.roles.everyone.id, deny: [PermissionsBitField.Flags.ViewChannel] },
-    {
-      id: user.id,
-      allow: [
-        PermissionsBitField.Flags.ViewChannel,
-        PermissionsBitField.Flags.SendMessages,
-        PermissionsBitField.Flags.ReadMessageHistory,
-        PermissionsBitField.Flags.AttachFiles
-      ]
-    },
-    {
-      id: guild.members.me.id,
-      allow: [
-        PermissionsBitField.Flags.ViewChannel,
-        PermissionsBitField.Flags.SendMessages,
-        PermissionsBitField.Flags.ManageChannels,
-        PermissionsBitField.Flags.ReadMessageHistory
-      ]
-    }
-  ];
-
-  if (settings.staffRoleId) {
-    overwrites.push({
-      id: settings.staffRoleId,
-      allow: [
-        PermissionsBitField.Flags.ViewChannel,
-        PermissionsBitField.Flags.SendMessages,
-        PermissionsBitField.Flags.ReadMessageHistory
-      ]
-    });
-  }
-
-  return guild.channels.create({
-    name: cleanName,
-    type: ChannelType.GuildText,
-    parent: settings.ticketCategoryId || undefined,
-    permissionOverwrites: overwrites
-  });
 }
 
 async function sendGuildLog(client, channelId, embed, content = undefined) {
@@ -870,7 +776,7 @@ function startCommerceScheduler(client) {
         const user = await client.users.fetch(sub.userId).catch(() => null);
         if (user) {
           const embed = new EmbedBuilder()
-            .setColor(0xf59e0b)
+            .setColor(0xec4899)
             .setTitle(`⏰ Nhắc Gia Hạn Dịch Vụ • ${settings.storeName}`)
             .setDescription(
               `Gói **${sub.productName}** (\`${sub.productSku}\`) của bạn sẽ hết hạn vào <t:${Math.floor(sub.currentPeriodEnd / 1000)}:F>.\n` +
@@ -916,6 +822,7 @@ module.exports = {
   toggleProduct,
   canOpenTicket,
   markTicketOpened,
+  clearTicketCooldown,
   createDraftOrder,
   getOrderById,
   updateOrderPlan,
@@ -928,6 +835,8 @@ module.exports = {
   getTicketByChannel,
   getTicketByOrder,
   setTicketStatus,
+  updateTicket,
+  markTicketClosed,
   listRecentOrders,
   upsertSubscriptionForPaidOrder,
   listUserSubscriptions,
@@ -937,13 +846,11 @@ module.exports = {
   buildStorefrontPayload,
   buildPlanSelectPayload,
   buildReviewAndPayPayload,
-  buildClaimCardPayload,
   buildStaffControlsRow,
   buildTicketControlsRow,
   buildSalesLogEmbed,
   buildReceiptDmEmbed,
   buildStatsEmbed,
-  createTicketChannel,
   sendGuildLog,
   startCommerceScheduler
 };

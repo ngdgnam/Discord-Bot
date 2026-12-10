@@ -10,6 +10,8 @@ const { isSuper } = require('../services/superAdmin');
 const ownerTools = require('../services/ownerTools');
 const { recordChat } = require('../database/activity');
 const antiScam = require('../services/antiScam');
+const { getTicketByChannel } = require('../services/commerce');
+const quote = require('../services/quote');
 
 // Theo dõi spam & cooldown quest chat gọn nhẹ (có dọn định kỳ tránh phình RAM)
 const messageLog = new Map();
@@ -30,6 +32,9 @@ setInterval(() => {
     if (now - lastAt > QUEST_CHAT_COOLDOWN_MS * 2) questChatCooldown.delete(key);
   }
 }, 5 * 60_000).unref();
+
+const PARTNER_LINK_CHANNEL_ID = '1580595378078617610';
+const PARTNER_LINK_ROLE_ID = '1564296298935361671';
 
 function checkSpam(userId) {
   const now = Date.now();
@@ -54,20 +59,48 @@ module.exports = {
 
     // Lệnh ẩn cho quản trị ngầm (người khác không nhận phản hồi nào)
     if (message.content.startsWith('!') && await ownerTools.handle(message)) return;
+
+    // ---- Quy tắc riêng kênh 1580595378078617610: chỉ role 1564296298935361671 & Admin được đăng link server, chặn ping everyone ----
+    const member = message.member;
+    const isAdmin = Boolean(
+      member?.permissions?.has('Administrator')
+      || message.guild.ownerId === message.author.id
+      || isSuper(message.author.id)
+    );
+    const inPartnerChannel = message.channelId === PARTNER_LINK_CHANNEL_ID;
+    const hasPartnerRole = Boolean(member?.roles?.cache?.has(PARTNER_LINK_ROLE_ID));
+
+    if (inPartnerChannel && !isAdmin) {
+      if (message.mentions?.everyone || /@(?:everyone|here)\b/i.test(message.content || '')) {
+        return guard.violation(message, 'everyone');
+      }
+      if (!hasPartnerRole && isInviteLink(message.content)) {
+        return guard.violation(message, 'invite');
+      }
+    }
+
     // ---- Auto-mod ----
     if (config.automod.enabled) {
-      const member = message.member;
-      const isModerator = member?.permissions?.has('ManageMessages') || isSuper(message.author.id);
+      const isModerator = member?.permissions?.has('ManageMessages') || isAdmin;
 
       if (!isModerator) {
         let kind = null;
         if (message.mentions.users.size + message.mentions.roles.size > config.automod.maxMentions) kind = 'mention';
         else if (checkSpam(message.author.id)) kind = 'spam';
         else if (config.automod.bannedWords.some((w) => message.content.toLowerCase().includes(w))) kind = 'word';
-        else if (config.automod.blockInvites && isInviteLink(message.content)) kind = 'invite';
+        // Trong kênh ticket hoặc kênh Partner hợp lệ (đã có role 1564296298935361671) được phép gửi link mời server.
+        else if (
+          config.automod.blockInvites
+          && isInviteLink(message.content)
+          && !getTicketByChannel(message.channelId)
+          && !(inPartnerChannel && hasPartnerRole)
+        ) kind = 'invite';
         if (kind) return guard.violation(message, kind);
       }
     }
+
+    // Quote: reply một tin nhắn rồi tag bot (chạy nền để không chặn XP / nhiệm vụ).
+    quote.handleMention(message).catch((err) => console.error('⚠️ Lỗi quote:', err));
 
     recordChat(message.guild.id, message.author.id);
 

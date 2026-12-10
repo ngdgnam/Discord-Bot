@@ -95,7 +95,7 @@ module.exports = {
     .setDMPermission(false)
     .addSubcommand((sub) => sub
       .setName('open')
-      .setDescription('Mở bảng Storefront (Mua VPS, Bot, Web & Liên hệ tư vấn)'))
+      .setDescription('Mở bảng Ticket GZW: Mua hàng, Partner, Hỗ trợ & Liên hệ BQT'))
     .addSubcommand((sub) => sub
       .setName('subscriptions')
       .setDescription('Xem các gói dịch vụ đang hoạt động của bạn'))

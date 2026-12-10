@@ -1,6 +1,24 @@
 {
   "releases": [
     {
+      "id": "v2.8.0",
+      "version": "v2.8.0",
+      "type": "major",
+      "date": "10/12/2026",
+      "title": "Ra mắt GZW Quote — biến tin nhắn thành ảnh quote với 16 font & 15 màu",
+      "summary": "Reply một tin nhắn rồi tag bot (hoặc dùng /social quote) để tạo thẻ quote mang phong cách GZW, tuỳ chỉnh font, màu và bố cục ngay trên tin nhắn.",
+      "added": [
+        "Reply tin nhắn + tag bot để tạo ảnh quote; có thể kèm tên font/màu, ví dụ: @bot sakura script.",
+        "/social quote: trích dẫn bằng link tin nhắn hoặc tự nhập câu đứng tên bạn, chọn sẵn font và màu.",
+        "16 font hỗ trợ đầy đủ tiếng Việt và 15 bảng màu, kèm nút Sáng/Tối, ảnh trắng đen, đảo bên, chữ đậm, ngẫu nhiên và lấy GIF.",
+        "Người tạo, người được trích dẫn hoặc quản trị viên có thể gỡ quote."
+      ],
+      "improved": [],
+      "fixed": [],
+      "note": "Thử ngay: reply một tin nhắn bất kỳ rồi tag bot!",
+      "author": "GZW Team"
+    },
+    {
       "id": "v2.7.0",
       "version": "v2.7.0",
       "type": "major",

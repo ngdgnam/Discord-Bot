@@ -39,6 +39,14 @@ async function start(client, token) {
     warn(`Không bật được web trạng thái: ${err.message}`);
   }
 
+  // 1b) Cloudflare Tunnel cho dashboard (gzw.hqmt.io.vn): chạy nền độc lập nếu có CLOUDFLARE_TUNNEL_TOKEN.
+  try {
+    const tunnel = load('./cloudflareTunnel');
+    if (tunnel) tunnel.start();
+  } catch (err) {
+    warn(`Không bật được Cloudflare Tunnel: ${err.message}`);
+  }
+
   // 2) Đếm giờ online (lưu trong DB nên cũng được backup).
   try {
     const uptime = require('./uptime');

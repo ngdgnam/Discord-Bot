@@ -7,13 +7,17 @@ const {
 const db = require('../../database/db');
 const core = require('../../config/core');
 const social = require('../../services/social');
+const quote = require('../../services/quote');
+const { FONTS, THEMES } = require('../../services/quoteArt');
+
+const choices = (items) => Object.entries(items).map(([value, item]) => ({ name: item.label, value }));
 
 module.exports = {
   group: 'Cộng đồng',
   cooldown: 5,
   data: new SlashCommandBuilder()
     .setName('social')
-    .setDescription('Hồ sơ tự nguyện, confession và feedback trong server')
+    .setDescription('Quote ảnh GZW, hồ sơ tự nguyện, confession và feedback trong server')
     .setDMPermission(false)
     .addSubcommand((subcommand) => subcommand.setName('profile').setDescription('Tạo/cập nhật hồ sơ; chỉ dành cho người từ 18 tuổi')
       .addIntegerOption((option) => option.setName('tuoi').setDescription('Xác nhận tuổi của bạn').setRequired(true).setMinValue(18).setMaxValue(99))
@@ -28,7 +32,12 @@ module.exports = {
     .addSubcommand((subcommand) => subcommand.setName('confession').setDescription('Gửi confession ẩn danh')
       .addStringOption((option) => option.setName('noi-dung').setDescription('Nội dung confession').setRequired(true).setMinLength(5).setMaxLength(1500)))
     .addSubcommand((subcommand) => subcommand.setName('feedback').setDescription('Gửi feedback tới đội ngũ server')
-      .addStringOption((option) => option.setName('noi-dung').setDescription('Nội dung feedback').setRequired(true).setMinLength(5).setMaxLength(1500))),
+      .addStringOption((option) => option.setName('noi-dung').setDescription('Nội dung feedback').setRequired(true).setMinLength(5).setMaxLength(1500)))
+    .addSubcommand((subcommand) => subcommand.setName('quote').setDescription('Tạo ảnh quote GZW từ một tin nhắn hoặc câu nói của chính bạn')
+      .addStringOption((option) => option.setName('tin-nhan').setDescription('Link hoặc ID tin nhắn muốn trích dẫn'))
+      .addStringOption((option) => option.setName('noi-dung').setDescription('Hoặc tự nhập câu quote đứng tên bạn').setMaxLength(quote.MAX_TEXT))
+      .addStringOption((option) => option.setName('font').setDescription('Font chữ').addChoices(...choices(FONTS)))
+      .addStringOption((option) => option.setName('mau').setDescription('Màu nền').addChoices(...choices(THEMES)))),
 
   async execute(interaction, client) {
     const guildId = interaction.guildId;
@@ -106,6 +115,35 @@ module.exports = {
       const res = await social.postConfession(interaction.guild, { content, topic: 'general', anonymous: true });
       if (res.error === 'NO_CHANNEL') return replyPrivate('Chưa cấu hình kênh confession. Hãy yêu cầu quản trị viên chạy "/setup social".');
       return replyPrivate(`✅ Confession **#${res.confession.seq}** đã được gửi ẩn danh; bot không lưu ID người gửi.`);
+    }
+
+    if (subcommand === 'quote') {
+      const input = interaction.options.getString('tin-nhan');
+      const own = interaction.options.getString('noi-dung');
+      const style = {
+        font: interaction.options.getString('font') ?? undefined,
+        theme: interaction.options.getString('mau') ?? undefined
+      };
+      if (!input === !own) {
+        return replyPrivate('💬 Chọn **một** trong hai: `tin-nhan` (link/ID tin nhắn) hoặc `noi-dung` (câu của chính bạn).\nCách nhanh nhất: **reply tin nhắn rồi tag bot**.');
+      }
+
+      let data;
+      let authorId = userId;
+      if (input) {
+        const found = await quote.resolveMessage(interaction, input);
+        if (found.error) return replyPrivate(`⚠️ ${found.error}`);
+        data = await quote.dataFromMessage(found.message, style);
+        authorId = found.message.author.id;
+      } else {
+        const text = quote.cleanText(own, { guild: interaction.guild });
+        if (quote.hasBannedWord(text)) return replyPrivate('⚠️ Nội dung chứa từ bị cấm trên server.');
+        if (text) data = { text, ...(await quote.authorProfile(interaction.guild, interaction.user)), style };
+      }
+      if (!data) return replyPrivate('⚠️ Không có chữ nào để trích dẫn.');
+
+      await interaction.deferReply();
+      return quote.publish(client, { guildId, quoterId: userId, authorId, data }, (payload) => interaction.editReply(payload));
     }
 
     const settings = social.getSocialSettings(guildId);
