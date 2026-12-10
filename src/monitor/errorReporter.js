@@ -15,8 +15,9 @@ installSafeStdio();
 
 const DEDUPE_MS = 5 * 60_000;
 const CONSOLE_MAX_PER_MINUTE = 15;
-// Log nội bộ của hệ thống giám sát: không được tự gửi lại lên webhook (tránh vòng lặp).
-const INTERNAL_PREFIX = /^\s*\[(?:monitor|webhook|report|backup|dashboard|env|supervisor)\]/i;
+// Log nội bộ của hệ thống giám sát hoặc cảnh báo DeprecationWarning của Node/thư viện ngoài: không gửi lên webhook như lỗi thật.
+const INTERNAL_PREFIX = /^\s*\[(?:monitor|webhook|report|backup|dashboard|env|supervisor|tunnel)\]/i;
+const NODE_BENIGN_WARNING = /\b(?:DeprecationWarning|ExperimentalWarning)\b|\[DEP\d+\]/i;
 
 const clip = (text, n) => (text.length > n ? `${text.slice(0, n - 1)}…` : text);
 const sec = (ts) => Math.floor(ts / 1000);
@@ -77,7 +78,7 @@ function installConsoleTap() {
     busy = true;
     try {
       const text = redact(util.format(...args));
-      if (INTERNAL_PREFIX.test(text)) return;
+      if (INTERNAL_PREFIX.test(text) || NODE_BENIGN_WARNING.test(text)) return;
 
       const now = Date.now();
       while (stamps.length && now - stamps[0] > 60_000) stamps.shift();
