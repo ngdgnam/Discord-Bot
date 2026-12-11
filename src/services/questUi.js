@@ -22,7 +22,7 @@ const PERIOD_META = {
 // Danh sách lệnh thuộc admin, QTV, nhân sự hoặc cấp cao — KHÔNG tính vào nhiệm vụ dùng lệnh thành viên.
 const EXCLUDED_QUEST_COMMANDS = new Set([
   // Admin & Security
-  'announce', 'antinuke', 'ban', 'changelog', 'clear', 'guard', 'kick',
+  'announce', 'antinuke', 'ban', 'changelog', 'clear', 'guard', 'kick', 'nuke',
   'timeout', 'unban', 'warn', 'warnings', 'welcome',
   // Management / QTV / Staff (trừ /report là lệnh thành viên gửi báo cáo)
   'appeal', 'audit-report', 'event', 'member', 'mod', 'server', 'staff',
@@ -35,6 +35,7 @@ const EXCLUDED_QUEST_COMMANDS = new Set([
 const EXCLUDED_SUBCOMMANDS_BY_CMD = {
   tinder: new Set(['setup', 'panel']),
   confession: new Set(['setup', 'panel']),
+  voice: new Set(['default', 'predefined', 'sequence', 'clone', 'channel', 'role', 'bitrate', 'text', 'list', 'set', 'reset', 'interface', 'troubleshoot']),
   store: new Set([
     'create', 'manage', 'update', 'orders', 'stats', 'vnd',
     'setup-tiers', 'add-product', 'set-price', 'toggle-plan', 'list-products', 'setup'

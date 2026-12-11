@@ -4,6 +4,8 @@ const { audit } = require('../../database/safety');
 const perm = require('../../services/perm');
 const { logToStaff, confirmAction, dmUser } = require('../../services/modTools');
 const mg = require('../../config/management');
+const jail = require('../../services/jail');
+const { GZW_COLORS, gzwEmbed } = require('../../services/theme');
 
 const COLORS = { warn: 0xfee75c, timeout: 0xe8a24d, kick: 0xed7b45, ban: 0xed4245, unban: 0x57f287 };
 const ICON = { warn: '⚠️', timeout: '🔇', kick: '👢', ban: '🔨', unban: '✅' };
@@ -48,13 +50,94 @@ module.exports = {
       .addIntegerOption((o) => o.setName('id').setDescription('Số case').setRequired(true).setMinValue(1)))
     .addSubcommand((s) => s.setName('revoke').setDescription('Thu hồi case cảnh cáo (không gỡ timeout/ban)')
       .addIntegerOption((o) => o.setName('id').setDescription('Số case').setRequired(true).setMinValue(1))
-      .addStringOption((o) => o.setName('ly-do').setDescription('Lý do (bắt buộc)').setRequired(true).setMaxLength(300))),
+      .addStringOption((o) => o.setName('ly-do').setDescription('Lý do (bắt buộc)').setRequired(true).setMaxLength(300)))
+    .addSubcommand((s) => s.setName('jail').setDescription('Phạt tù, lưu role cũ & ngắt kết nối voice thành viên')
+      .addUserOption((o) => o.setName('user').setDescription('Thành viên bị phạt tù').setRequired(true))
+      .addIntegerOption((o) => o.setName('so-luong').setDescription('Số lượt lau dọn cần hoàn thành để ra tù (1–200)').setRequired(true).setMinValue(1).setMaxValue(200))
+      .addStringOption((o) => o.setName('ly-do').setDescription('Lý do phạt tù').setRequired(true).setMaxLength(300)))
+    .addSubcommand((s) => s.setName('unjail').setDescription('Ân xá thành viên đang bị phạt tù và trả lại toàn bộ role cũ')
+      .addUserOption((o) => o.setName('user').setDescription('Tù nhân cần ân xá').setRequired(true)))
+    .addSubcommand((s) => s.setName('laudon').setDescription('Lau dọn trong Nhà Tù GZW để giảm án (dành cho tù nhân)')),
 
-  async execute(interaction) {
-    const err = perm.require(interaction, 'mod');
-    if (err) return interaction.reply({ content: err, flags: MessageFlags.Ephemeral });
+  async execute(interaction, client) {
     const guild = interaction.guild, gid = guild.id, actor = interaction.member;
     const sub = interaction.options.getSubcommand();
+
+    // /mod laudon: mở cho mọi tù nhân đang bị giam (không cần quyền mod)
+    if (sub === 'laudon') {
+      const res = await jail.cleanJail(guild, actor);
+      if (!res.ok) {
+        if (res.error === 'NOT_JAILED') {
+          return interaction.reply({ content: 'ℹ️ Bạn không bị phạt tù, không cần phải lau dọn!', flags: MessageFlags.Ephemeral });
+        }
+        return interaction.reply({ content: `⏳ Nghỉ tay chút! Chờ **${res.waitSec}s** nữa mới lau dọn tiếp được.`, flags: MessageFlags.Ephemeral });
+      }
+      if (res.released) {
+        const embed = gzwEmbed(client, {
+          color: GZW_COLORS.success,
+          section: 'GZW Jail • Mãn Hạn Tù!',
+          title: '🎉 Chúc mừng bạn đã hoàn thành cải tạo!',
+          description: `✅ <@${interaction.user.id}> đã hoàn thành đủ **\`${res.completed}/${res.required}\`** lượt lau dọn!\n> 🔓 Đã tự động trả tự do và hoàn trả **\`${res.restoredCount}\`** role cũ.`
+        });
+        return interaction.reply({ embeds: [embed] });
+      }
+      const embed = gzwEmbed(client, {
+        color: GZW_COLORS.info,
+        section: 'GZW Jail • Lao Động Cải Tạo',
+        description: `${res.actionText}\n> 📊 Tiến độ: **\`${res.completed}/${res.required}\`** (còn lại **\`${res.remaining}\`** lượt để ra tù).`
+      });
+      return interaction.reply({ embeds: [embed] });
+    }
+
+    const err = perm.require(interaction, 'mod');
+    if (err) return interaction.reply({ content: err, flags: MessageFlags.Ephemeral });
+
+    if (sub === 'jail') {
+      const targetUser = interaction.options.getUser('user', true);
+      const count = interaction.options.getInteger('so-luong', true);
+      const jailReason = interaction.options.getString('ly-do', true);
+      const targetMember = await guild.members.fetch(targetUser.id).catch(() => null);
+      if (!targetMember) return interaction.reply({ content: '❌ Không tìm thấy thành viên này trong server.', flags: MessageFlags.Ephemeral });
+      const can = perm.canActOn(actor, targetMember);
+      if (!can.ok) return interaction.reply({ content: can.msg, flags: MessageFlags.Ephemeral });
+
+      const res = await jail.jailMember(guild, targetMember, interaction.user.id, count, jailReason);
+      if (!res.ok) {
+        return interaction.reply({
+          content: res.error === 'NOT_SETUP'
+            ? '⚠️ Server chưa thiết lập Nhà Tù. Hãy chạy `/setup jail` trước!'
+            : '❌ Bot không đủ quyền quản lý Role Tù Nhân (hãy kéo role Bot lên cao hơn).',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+      const embed = gzwEmbed(client, {
+        color: GZW_COLORS.danger,
+        section: 'GZW Jail • Đã Phạt Tù',
+        description: [
+          `⛓️ Đã đưa <@${targetUser.id}> vào Nhà Tù <#${res.settings.channelId}> (đã ngắt voice & lưu role cũ).`,
+          `> 🧹 Án phạt: **\`${count}\`** lượt lau dọn · 📝 Lý do: ${jailReason}`
+        ].join('\n')
+      });
+      logToStaff(guild, { embeds: [embed] });
+      return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
+    }
+
+    if (sub === 'unjail') {
+      const targetUser = interaction.options.getUser('user', true);
+      const targetMember = await guild.members.fetch(targetUser.id).catch(() => null);
+      if (!targetMember) return interaction.reply({ content: '❌ Không tìm thấy thành viên này trong server.', flags: MessageFlags.Ephemeral });
+
+      const res = await jail.unjailMember(guild, targetMember, interaction.user.id, false);
+      if (!res.ok) return interaction.reply({ content: `ℹ️ <@${targetUser.id}> hiện không bị phạt tù.`, flags: MessageFlags.Ephemeral });
+
+      const embed = gzwEmbed(client, {
+        color: GZW_COLORS.success,
+        section: 'GZW Jail • Ân Xá Thành Công',
+        description: `🔓 Đã ân xá <@${targetUser.id}> và hoàn trả **\`${res.restoredCount}\`** role cũ!`
+      });
+      logToStaff(guild, { embeds: [embed] });
+      return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
+    }
 
     if (sub === 'history') {
       const user = interaction.options.getUser('user');

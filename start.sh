@@ -1,5 +1,10 @@
 #!/bin/sh
-# Chạy bot. Supervisor trong src/index.js tự bật lại bot khi sập hoặc bị treo.
+# Khởi chạy bot GZW tối ưu cho VPS Linux (Node.js 25 + tự bật Cloudflare Tunnel nếu có CLOUDFLARE_TUNNEL_TOKEN trong .env)
+set -e
 cd "$(dirname "$0")" || exit 1
-echo "Starting discord bot..."
+
+export NODE_ENV="${NODE_ENV:-production}"
+export NODE_OPTIONS="${NODE_OPTIONS:---dns-result-order=ipv4first}"
+
+echo "🚀 Đang khởi động GZW Discord Bot (Node $(node -v))..."
 exec node src/index.js

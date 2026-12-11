@@ -5,6 +5,7 @@ const safety = require('../database/safety');
 const { StrikeCounter } = require('./guardRules');
 
 const ALERT_CHANNEL_ID = '1562827078099796028';
+const SERVER_LOG_CHANNEL_ID = '1562827148149133313';
 const strikes = new StrikeCounter(config.automod.strikeWindowMs);
 const LABEL = {
   mention: 'Tag quá nhiều người',
@@ -22,6 +23,8 @@ const ICON = {
 };
 
 function logChannel(guild) {
+  const fixed = guild.channels.cache.get(SERVER_LOG_CHANNEL_ID);
+  if (fixed && fixed.isTextBased()) return fixed;
   const row = db.prepare('SELECT logChannelId FROM guild_settings WHERE guildId = ?').get(guild.id);
   const ch = row?.logChannelId && guild.channels.cache.get(row.logChannelId);
   return ch && ch.isTextBased() ? ch : null;

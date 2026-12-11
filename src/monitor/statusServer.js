@@ -19,12 +19,10 @@ const ROOT_DIR = path.join(__dirname, '..', '..');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
 const assetCandidates = (name, extra = []) => [
-  path.join(ROOT_DIR, name),
   path.join(PUBLIC_DIR, name),
-  path.join(process.cwd(), name),
   path.join(process.cwd(), 'src', 'monitor', 'public', name),
-  path.join(ROOT_DIR, 'public', name),
-  path.join(ROOT_DIR, 'httpdocs', name),
+  path.join(ROOT_DIR, name),
+  path.join(process.cwd(), name),
   ...extra
 ];
 

@@ -1,42 +1,38 @@
-# systemd unit cho VPS/máy chủ Linux: bot tự chạy khi máy khởi động và tự bật lại khi tiến trình chết.
+# systemd unit tối ưu cho VPS Linux (Node.js 25 + Cloudflare Tunnel tích hợp)
 #
-# Cài đặt (sửa đường dẫn/người dùng cho đúng máy của bạn):
+# Cài đặt (sửa đường dẫn WorkingDirectory & ExecStart nếu cần):
 #   sudo cp deploy/discord-bot.service /etc/systemd/system/discord-bot.service
 #   sudo systemctl daemon-reload
-#   sudo systemctl enable --now discord-bot      # enable = tự chạy sau mỗi lần reboot
-#   journalctl -u discord-bot -f                 # xem log
+#   sudo systemctl enable --now discord-bot      # tự chạy khi reboot VPS
+#   journalctl -u discord-bot -f                 # xem log trực tiếp
 #
-# Token và cấu hình đặt trong file .env cạnh package.json (bot tự đọc), không đặt trong file này.
+# Toàn bộ token (DISCORD_TOKEN, CLOUDFLARE_TUNNEL_TOKEN...) đặt trong file .env cạnh package.json.
 
 [Unit]
-Description=Discord bot
+Description=GZW Discord Bot & Cloudflare Tunnel
 Wants=network-online.target
 After=network-online.target
-# Không bao giờ bỏ cuộc vì "khởi động lại quá nhiều lần".
 StartLimitIntervalSec=0
 
 [Service]
 Type=simple
-# Sửa: thư mục chứa bot. Lấy đường dẫn node bằng lệnh `which node`.
 WorkingDirectory=/opt/discord-bot
 ExecStart=/usr/bin/node src/index.js
 Environment=NODE_ENV=production
-# Nên chạy bằng người dùng thường thay vì root (người đó phải có quyền ghi thư mục data/):
+Environment="NODE_OPTIONS=--max-old-space-size=512 --dns-result-order=ipv4first"
 #User=discordbot
 
-# Bot (kèm supervisor bên trong) tự bật lại tiến trình con; systemd lo phần còn lại: bật lại cả supervisor và chạy khi boot.
 Restart=always
 RestartSec=5
-# Mã 78 = lỗi cấu hình (sai token, thiếu intents): dừng hẳn, không lặp vô hạn gọi Discord với token sai.
 RestartPreventExitStatus=78
 
-# Cho bot đủ thời gian backup lần cuối + đóng database trước khi bị SIGKILL.
+# Tắt gọn cả bot lẫn tiến trình con cloudflared khi restart/stop
+KillMode=control-group
 KillSignal=SIGTERM
 TimeoutStopSec=30
 
 LimitNOFILE=65536
-# Giới hạn RAM (bỏ comment để dùng). Bot tự phát hiện giới hạn này và khởi động lại gọn ở 85% thay vì bị OOM-kill.
-#MemoryMax=512M
+#MemoryMax=768M
 
 [Install]
 WantedBy=multi-user.target

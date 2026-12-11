@@ -2,12 +2,15 @@
 
 const {
   SlashCommandBuilder, EmbedBuilder, MessageFlags, TextDisplayBuilder, ContainerBuilder,
-  ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, ButtonBuilder, ButtonStyle
+  ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, ButtonBuilder, ButtonStyle,
+  ChannelType
 } = require('discord.js');
 const db = require('../../database/db');
 const core = require('../../config/core');
 const social = require('../../services/social');
 const quote = require('../../services/quote');
+const snipe = require('../../services/snipe');
+const { GZW_COLORS, gzwEmbed } = require('../../services/theme');
 const { FONTS, THEMES } = require('../../services/quoteArt');
 
 const choices = (items) => Object.entries(items).map(([value, item]) => ({ name: item.label, value }));
@@ -37,13 +40,99 @@ module.exports = {
       .addStringOption((option) => option.setName('tin-nhan').setDescription('Link hoặc ID tin nhắn muốn trích dẫn'))
       .addStringOption((option) => option.setName('noi-dung').setDescription('Hoặc tự nhập câu quote đứng tên bạn').setMaxLength(quote.MAX_TEXT))
       .addStringOption((option) => option.setName('font').setDescription('Font chữ').addChoices(...choices(FONTS)))
-      .addStringOption((option) => option.setName('mau').setDescription('Màu nền').addChoices(...choices(THEMES)))),
+      .addStringOption((option) => option.setName('mau').setDescription('Màu nền').addChoices(...choices(THEMES))))
+    .addSubcommand((subcommand) => subcommand.setName('snipe').setDescription('Xem lại tin nhắn vừa bị xoá hoặc chỉnh sửa gần nhất trong kênh')
+      .addChannelOption((option) => option.setName('kenh').setDescription('Kênh muốn xem (bỏ trống = kênh hiện tại)').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)))
+    .addSubcommand((subcommand) => subcommand.setName('nick').setDescription('Đổi biệt danh của chính bạn trong máy chủ')
+      .addStringOption((option) => option.setName('biet-danh').setDescription('Biệt danh mới (bỏ trống để đặt lại tên gốc)').setMaxLength(32)))
+    .addSubcommand((subcommand) => subcommand.setName('rdrole').setDescription('Chọn ngẫu nhiên một vai trò trong máy chủ')),
 
   async execute(interaction, client) {
     const guildId = interaction.guildId;
     const userId = interaction.user.id;
     const subcommand = interaction.options.getSubcommand();
     const replyPrivate = (content) => interaction.reply({ content, flags: MessageFlags.Ephemeral });
+
+    if (subcommand === 'snipe') {
+      const targetCh = interaction.options.getChannel('kenh') || interaction.channel;
+      const item = snipe.getLatest(targetCh.id);
+      if (!item) {
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.warning,
+            section: 'GZW Utility • Snipe',
+            description: `ℹ️ Không có tin nhắn nào vừa bị xoá hoặc sửa gần đây tại <#${targetCh.id}>.`
+          })],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+      const ts = Math.floor(item.at / 1000);
+      const embed = gzwEmbed(client, {
+        color: item.type === 'delete' ? GZW_COLORS.danger : GZW_COLORS.info,
+        section: item.type === 'delete' ? 'GZW Snipe • Tin Nhắn Vừa Xoá' : 'GZW Snipe • Tin Nhắn Vừa Sửa',
+        title: item.type === 'delete' ? `🗑️ Tin nhắn bị xoá tại #${targetCh.name}` : `✏️ Tin nhắn được sửa tại #${targetCh.name}`,
+        thumbnail: item.authorAvatar || undefined,
+        description: item.type === 'delete'
+          ? [
+              `👤 **Tác giả:** ${item.authorId ? `<@${item.authorId}>` : item.authorTag} · 🕒 <t:${ts}:R>`,
+              '',
+              item.content ? `> ${item.content}` : '*Không có nội dung văn bản*'
+            ].join('\n')
+          : [
+              `👤 **Tác giả:** ${item.authorId ? `<@${item.authorId}>` : item.authorTag} · 🕒 <t:${ts}:R>`,
+              '',
+              `**Trước khi sửa:**\n> ${item.before}`,
+              '',
+              `**Sau khi sửa:**\n> ${item.after}`
+            ].join('\n')
+      });
+      if (item.attachmentUrl) embed.setImage(item.attachmentUrl);
+      return interaction.reply({ embeds: [embed] });
+    }
+
+    if (subcommand === 'nick') {
+      const newNick = (interaction.options.getString('biet-danh') || '').trim();
+      const member = interaction.member;
+      if (!member?.manageable) {
+        return replyPrivate('❌ Bot không thể đổi biệt danh của bạn (vai trò của bạn cao hơn hoặc bằng Bot, hoặc bạn là chủ server).');
+      }
+      try {
+        await member.setNickname(newNick || null, `GZW /social nick bởi ${interaction.user.tag}`);
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.success,
+            section: 'GZW Utility • Đổi Biệt Danh',
+            description: newNick
+              ? `✅ Đã đổi biệt danh của bạn thành **${newNick}**!`
+              : '✅ Đã khôi phục tên hiển thị gốc của bạn!'
+          })],
+          flags: MessageFlags.Ephemeral
+        });
+      } catch (err) {
+        return replyPrivate(`❌ Không thể đổi biệt danh: ${err.message}`);
+      }
+    }
+
+    if (subcommand === 'rdrole') {
+      const roles = [...interaction.guild.roles.cache.values()]
+        .filter((r) => r.id !== interaction.guild.id && !r.managed);
+      if (!roles.length) {
+        return replyPrivate('ℹ️ Máy chủ chưa có vai trò nào hợp lệ để chọn ngẫu nhiên.');
+      }
+      const picked = roles[Math.floor(Math.random() * roles.length)];
+      return interaction.reply({
+        embeds: [gzwEmbed(client, {
+          color: picked.color || GZW_COLORS.primary,
+          section: 'GZW Utility • Random Role',
+          title: '🎲 Vai Trò Ngẫu Nhiên',
+          description: [
+            `🎯 Vai trò được chọn: <@&${picked.id}> (\`${picked.name}\`)`,
+            `> 👥 Số thành viên đang giữ: **\`${picked.members?.size ?? 0}\`** · 🎨 Màu: \`${picked.hexColor}\``
+          ].join('\n')
+        })],
+        allowedMentions: { parse: [] }
+      });
+    }
 
     if (subcommand === 'profile') {
       const created = social.createDatingProfile(guildId, userId, {

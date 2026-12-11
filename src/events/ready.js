@@ -24,6 +24,7 @@ module.exports = {
     const aborted = abortStaleMatches();
     if (aborted) console.log(`ℹ️  Đã huỷ ${aborted} trận dang dở từ lần chạy trước (không thưởng).`);
     ensureAntiNukeEnabledForAllGuilds(client);
+    try { require('../services/serverLogs').attach(client); } catch (err) { console.error('⚠️  Lỗi gắn serverLogs:', err.message); }
 
     // Khôi phục ngay lập tức các phiên nhạc đang phát trước khi restart (vào lại voice & phát tiếp đúng giây đang dở)
     try {
@@ -57,6 +58,11 @@ module.exports = {
       try {
         require('../services/werewolf').cleanupStaleGames(client).then((cleaned) => {
           if (cleaned) console.log(`ℹ️  Đã dọn ${cleaned} ván/phòng Ma Sói dang dở từ lần chạy trước.`);
+        }).catch(() => {});
+      } catch { /* bỏ qua */ }
+      try {
+        require('../services/tempVoice').cleanupStaleTempVoices(client).then((cleaned) => {
+          if (cleaned) console.log(`ℹ️  [TempVoice] Đã dọn ${cleaned} phòng voice tạm thời trống/cũ từ lần chạy trước.`);
         }).catch(() => {});
       } catch { /* bỏ qua */ }
       try {

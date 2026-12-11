@@ -1,6 +1,16 @@
-FROM node:25-bookworm
+FROM node:25-bookworm-slim
 
 ENV NODE_ENV=production
+ENV NODE_OPTIONS="--dns-result-order=ipv4first"
+
+# Cài chứng chỉ SSL + curl + công cụ biên dịch native (cho better-sqlite3 nếu cần) và tải sẵn cloudflared
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates curl python3 make g++ \
+  && ARCH="$(dpkg --print-architecture)" \
+  && CF_ARCH="$( [ "$ARCH" = "arm64" ] && echo "arm64" || echo "amd64" )" \
+  && curl -fsSL "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-${CF_ARCH}" -o /usr/local/bin/cloudflared \
+  && chmod +x /usr/local/bin/cloudflared \
+  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /usr/src/app
 
@@ -9,15 +19,11 @@ RUN npm install --omit=dev --no-audit --no-fund
 
 COPY . .
 
-# Web trạng thái / health check (đổi bằng biến PORT).
 EXPOSE 3000
 
 STOPSIGNAL SIGTERM
 
-# Báo trạng thái cho Docker/orchestrator: 503 khi bot mất kết nối Discord quá RECOVERY_GRACE_SECONDS.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=90s --retries=3 \
   CMD ["node", "scripts/healthcheck.js"]
 
-# Chạy node trực tiếp (không qua `npm start`) để SIGTERM từ `docker stop` tới thẳng supervisor,
-# bot kịp backup lần cuối và đóng database gọn. Supervisor trong src/index.js tự bật lại bot khi sập hoặc treo.
 CMD ["node", "src/index.js"]

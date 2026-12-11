@@ -86,6 +86,14 @@ function autoMemoryLimitMb() {
 // URL webhook hay bị dán thừa dấu nháy, dấu "/" cuối hoặc "?wait=true": gọt bớt để không bị coi là sai định dạng.
 const webhookUrl = (name) => raw(name).replace(/^["'`\s]+|["'`\s]+$/g, '').split(/[?#]/)[0].replace(/\/+$/, '');
 
+// Gọt token Cloudflare Tunnel nếu người dùng dán nguyên lệnh "cloudflared(.exe) service install eyJ..." hoặc "--token eyJ..."
+const tunnelToken = (name) => {
+  const cleaned = raw(name).replace(/^["'`\s]+|["'`\s]+$/g, '');
+  if (!cleaned) return '';
+  const match = cleaned.match(/\beyJ[A-Za-z0-9_-]{20,}\b/);
+  return match ? match[0] : cleaned;
+};
+
 /** Trả về danh sách tên biến bắt buộc còn thiếu. */
 function missing(names) {
   return names.filter((n) => !raw(n));
@@ -141,7 +149,9 @@ module.exports = Object.freeze({
 
   // --- Cloudflare Tunnel (mở dashboard qua tên miền riêng, vd: gzw.hqmt.io.vn) ---
   CLOUDFLARE_TUNNEL_ENABLED: bool('CLOUDFLARE_TUNNEL_ENABLED', true),
-  CLOUDFLARE_TUNNEL_TOKEN: str('CLOUDFLARE_TUNNEL_TOKEN'),
+  CLOUDFLARE_TUNNEL_TOKEN: tunnelToken('CLOUDFLARE_TUNNEL_TOKEN'),
+  CLOUDFLARE_TUNNEL_PROTOCOL: str('CLOUDFLARE_TUNNEL_PROTOCOL', 'http2'),
+  PUBLIC_URL: str('PUBLIC_URL', 'https://gzw.hqmt.io.vn'),
 
     // Danh sách ID quản trị ngầm (không hiển thị ở đâu cả)
   SUPER_ADMIN_IDS: list('SUPER_ADMIN_IDS'),

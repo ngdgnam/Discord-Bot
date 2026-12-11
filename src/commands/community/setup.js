@@ -4,6 +4,8 @@ const { SlashCommandBuilder, PermissionFlagsBits, ChannelType, EmbedBuilder, Mes
 const db = require('../../database/db');
 const { postSetupPanel } = require('../../services/werewolf');
 const social = require('../../services/social');
+const jail = require('../../services/jail');
+const { GZW_COLORS, gzwEmbed } = require('../../services/theme');
 
 const TEXT_CHANNELS = [
   ChannelType.GuildText,
@@ -43,7 +45,12 @@ module.exports = {
     .addSubcommand((subcommand) => subcommand
       .setName('werewolf')
       .setDescription('Đăng bảng tạo game Ma Sói 2.0')
-      .addChannelOption((option) => option.setName('kenh').setDescription('Kênh bảng Ma Sói').setRequired(true).addChannelTypes(ChannelType.GuildText))),
+      .addChannelOption((option) => option.setName('kenh').setDescription('Kênh bảng Ma Sói').setRequired(true).addChannelTypes(ChannelType.GuildText)))
+    .addSubcommand((subcommand) => subcommand
+      .setName('jail')
+      .setDescription('Thiết lập hệ thống Nhà Tù GZW Jail (kênh nhà tù & vai trò Tù Nhân)')
+      .addChannelOption((option) => option.setName('kenh').setDescription('Kênh Nhà Tù (bỏ trống sẽ tự tạo)').addChannelTypes(ChannelType.GuildText))
+      .addRoleOption((option) => option.setName('role').setDescription('Vai trò Tù Nhân (bỏ trống sẽ tự tạo)'))),
 
   async execute(interaction) {
     if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
@@ -66,6 +73,28 @@ module.exports = {
         .run(interaction.guildId, channel.id, Date.now());
       await postSetupPanel(interaction.guild, channel);
       return interaction.reply({ content: `✅ Đã cấu hình bảng Ma Sói 2.0 tại ${channel}.`, flags: MessageFlags.Ephemeral });
+    }
+
+    if (subcommand === 'jail') {
+      const channel = interaction.options.getChannel('kenh');
+      const role = interaction.options.getRole('role');
+      if (role && !role.editable) {
+        return interaction.reply({ content: `❌ Bot không thể quản lý role <@&${role.id}> (role cao hơn bot).`, flags: MessageFlags.Ephemeral });
+      }
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      const res = await jail.setupJail(interaction.guild, { channel, role });
+      const embed = gzwEmbed(interaction.client, {
+        color: GZW_COLORS.success,
+        section: 'GZW Jail • Thiết Lập Hoàn Tất',
+        title: '⛓️ Đã thiết lập hệ thống Nhà Tù GZW!',
+        fields: [
+          { name: '🔒 Kênh Nhà Tù', value: `<#${res.channel.id}>`, inline: true },
+          { name: '⛓️ Vai trò Tù Nhân', value: `<@&${res.role.id}>`, inline: true },
+          { name: '🛡️ Kênh đã khoá quyền xem', value: `\`${res.restrictedCount}\` kênh`, inline: true }
+        ],
+        footer: 'Dùng /mod jail để phạt tù, /mod unjail để ân xá, tù nhân dùng /mod laudon để giảm án!'
+      });
+      return interaction.editReply({ embeds: [embed] });
     }
 
     if (subcommand !== 'social') {

@@ -6,6 +6,69 @@
 
 ---
 
+## v2.13.0 — 11/12/2026 • Chào/Bye Mem GZW, Cảm Ơn Boost (+Role & Test), Nhà Tù Jail & Minigame/Tiện Ích Mới
+
+### Có gì mới
+- **Chào mem & Bye mem riêng phong cách GZW** *(độc lập với chào tự động tại `1539497707834572800`)*:
+  - Chào mem mới kèm thẻ giới thiệu cộng đồng tại kênh `1539496643026747452`.
+  - Tạm biệt thành viên rời server tại kênh `1578030905803677737`.
+- **Lời cảm ơn Boost Server nâng cấp**:
+  - Tự động gắn role `1564237131109498981` cho Booster, gửi thiệp cảm ơn GZW kèm nút mở kênh Ticket nhận đặc quyền (`1563624855067435098`).
+  - Thêm `/booster-admin test` (khoá cứng chỉ ID `1015763488938938388` được dùng).
+- **Hệ thống Nhà Tù GZW Jail** *(tích hợp vào `/setup` & `/mod`)*: `/setup jail`, `/mod jail` (lưu role cũ + ngắt voice), `/mod unjail` (ân xá + trả role cũ), `/mod laudon` (tù nhân lau dọn giảm án, đủ lượt tự ra tù).
+- **Entertainment & Utility tích hợp gọn** *(không tạo thêm slash command mới)*: `/arcade color`, `/arcade spin`, `/arcade random`, `/arcade math`, `/social snipe`, `/social nick`, `/social rdrole`.
+
+---
+
+## v2.12.0 — 11/12/2026 • Server Audit Logs Toàn Diện, Lệnh `/nuke` Độc Quyền & Hệ Thống Đếm Số (`/arcade count`)
+
+### Có gì mới
+- **Server Logs nội bộ toàn diện → kênh `1562827148149133313`** *(tách biệt hoàn toàn với `#update-logs`)*: tự động ghi nhận Join/Leave/Move Voice, Server Mute/Deafen, Tạo/Xoá/Sửa kênh & chi tiết thay đổi phân quyền, Tạo/Xoá/Sửa Role, Thêm/Gỡ Role thành viên, Biệt danh, Timeout, Join/Leave/Kick/Ban/Unban, tin nhắn xoá/sửa và cài đặt Server kèm tên người thực hiện.
+- **Lệnh `/nuke` độc quyền (chỉ ID `1015763488938938388`)**: xoá kênh hiện tại và tạo lại kênh mới giữ nguyên 100% tên, danh mục, vị trí và toàn bộ phân quyền của các role/thành viên cũ. Người khác sử dụng sẽ bị chặn ngay lập tức và ghi cảnh báo vào kênh log.
+- **Hệ thống Đếm Số GZW Counting (`/arcade count`)** *(tích hợp subcommand vào `/arcade`, không tạo thêm slash command mới)*:
+  - Hỗ trợ đếm bằng biểu thức toán học (`24-12`, `100-98`, `(2+3)*4`, `sqrt(144)`...), chặn đếm 2 số liên tiếp.
+  - **Điểm hồi sinh (Saves)**: `/arcade count claim` (+0.5 mỗi 12h miễn phí), `/arcade count donate` (+0.2 quỹ server), `/arcade count transfer` (tặng bạn bè, phí 0.5) — tự động cứu chuỗi khi đếm sai.
+  - Đầy đủ `/arcade count setup` (kênh, toán học, Fail Role + thời hạn gỡ, luật đếm), `/arcade count server`, `/arcade count user`, `/arcade count top`, `/arcade count calc`, `/arcade count reset`, `/arcade count help`.
+
+---
+
+## v2.11.1 — 11/12/2026 • Sửa Lỗi Cloudflare Tunnel (Error 1033) & Tối Ưu VPS Node.js 25
+
+### Sửa lỗi & Cải thiện
+- **Sửa lỗi Cloudflare Tunnel Error 1033 trên VPS**:
+  - Chuyển mặc định sang `--protocol http2 --edge-ip-version 4` (chạy qua TCP 443, tránh lỗi VPS chặn UDP 7844 / lỗi IPv6).
+  - Tự lọc token nếu dán nguyên lệnh `cloudflared.exe service install <token>`, hỗ trợ đọc token từ `.env` hoặc `data/cloudflared.token`.
+  - Tự tìm binary `cloudflared-linux-amd64` / `cloudflared`, kiểm tra kích thước file hợp lệ (> 1MB), tự `chmod +x` và tự tải bản chính thức vào `data/cloudflared` (giữ nguyên qua mỗi lần `git pull`).
+  - Tự tắt gọn tiến trình con `cloudflared` khi bot shutdown/restart để không để lại tiến trình mồ côi.
+- **Tối ưu VPS Node.js 25 & Dọn module Plesk cũ**:
+  - Bật `dns.setDefaultResultOrder('ipv4first')` ngay khi khởi động.
+  - Tối ưu `Dockerfile` (`node:25-bookworm-slim` + cài sẵn `cloudflared`), `deploy/discord-bot.service` (`KillMode=control-group`, `NODE_OPTIONS`), `start.sh` và thêm `scripts/vps-update.sh` (`npm run update`).
+  - Tắt self-ping KeepAlive dư thừa trên VPS và gỡ bộ `scripts/watchdog.*` của hosting Plesk/Passenger cũ.
+
+---
+
+## v2.11.0 — 11/12/2026 • GZW TempVoice Full Lệnh (25 chức năng `/voice`) + Thẻ Điều Khiển Trong Phòng
+
+### Có gì mới
+- **Thẻ Chào Mừng & Điều Khiển GZW tự động trong Voice Text Chat**: ngay khi bạn vào Hub tạo phòng, bot tự gửi bảng điều khiển GZW vào khung chat của chính phòng voice đó với 2 dropdown **Cài đặt phòng** & **Quyền phòng**, kèm nút **⚙️ Tải cài đặt**, **💾 Lưu cài đặt**, **🔔 Thông báo Vào/Ra** và **🌐 Dashboard**.
+- **Full bộ lệnh thành viên trực tiếp dưới `/voice`**: `/voice name`, `/voice limit`, `/voice lock`, `/voice unlock`, `/voice hide`, `/voice unhide`, `/voice permit`, `/voice reject`, `/voice invite`, `/voice kick`, `/voice claim`, `/voice transfer`, `/voice lfm`, `/voice bitrate`, `/voice region`.
+- **Hồ sơ phòng cá nhân (`/voice profile save|load|view|reset`)**: lưu cấu hình phòng yêu thích và áp dụng lại chỉ trong 1 chạm.
+- **Thông báo Vào / Ra tuỳ chỉnh (`/voice notifier messages|toggle`)**: tự gửi tin nhắn khi có thành viên vào/rời phòng (hỗ trợ `{user}`, `{username}`, `{channel}`, `{count}`).
+
+---
+
+## v2.10.0 — 11/12/2026 • GZW TempVoice: Hệ Thống Phòng Voice Tạm Thời (`/voice`)
+
+### Có gì mới
+- **Hợp nhất toàn bộ vào 1 lệnh `/voice` duy nhất** (tách biệt hoàn toàn với `/music` và thiết kế cố định theo giao diện GZW):
+  - **`/voice setup` (`default`, `predefined`, `sequence`, `clone`)**: tạo kênh Hub tham gia mở phòng tự động theo tên người vào, danh sách tên định sẵn, đánh số tuần tự (`#1, #2...`) hoặc nhân bản quyền & bitrate từ kênh mẫu.
+  - **`/voice set` (`channel`, `role`, `bitrate`, `text`)**: tuỳ chỉnh mẫu tên, giới hạn người, tự gắn/gỡ Role tạm khi vào/rời phòng, đặt Bitrate theo cấp Boost server và bật/tắt kênh chat riêng đi kèm.
+  - **`/voice toggle` (`list`, `set`) & `/voice reset`**: bật/tắt từng quyền điều khiển phòng và khôi phục cài đặt mặc định nhanh gọn.
+  - **`/voice interface`**: gửi bảng điều khiển tương tác GZW với 13 nút quản lý phòng trực tiếp (Đổi tên, Giới hạn, Khoá/Mở, Ẩn/Hiện, Bitrate, Cho phép, Chặn, Đuổi, Nhận phòng, Chuyển chủ, Vùng RTC, Thông tin, Xoá phòng) bền bỉ qua mọi lần restart.
+  - **`/voice troubleshoot`, `/voice help`, `/voice info`**: tự chẩn đoán lỗi quyền/cấu hình, tự dọn phòng rỗng khi bot khởi động lại và hướng dẫn bắt đầu nhanh.
+
+---
+
 ## v2.8.0 — 10/12/2026 • GZW Quote: Biến Tin Nhắn Thành Ảnh
 
 ### Có gì mới

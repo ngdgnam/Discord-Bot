@@ -2,8 +2,10 @@ const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags
 const db = require('../database/db');
 const mg = require('../config/management');
 
-/** Kênh log nhân sự: theo tên trong config, hoặc kênh log đã cấu hình trong guild_settings. */
+/** Kênh log nhân sự: ưu tiên kênh log nội bộ cố định 1562827148149133313, sau đó theo tên hoặc guild_settings. */
 function modLogChannel(guild, name = mg.channels.modLog) {
+  const fixed = guild.channels.cache.get('1562827148149133313');
+  if (fixed && fixed.isTextBased()) return fixed;
   const byName = guild.channels.cache.find((c) => c.name === name && c.isTextBased());
   if (byName) return byName;
   const row = db.prepare('SELECT logChannelId FROM guild_settings WHERE guildId = ?').get(guild.id);

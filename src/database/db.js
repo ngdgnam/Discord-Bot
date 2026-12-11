@@ -1612,7 +1612,132 @@ db.exec(`
     detail TEXT NOT NULL DEFAULT '',
     createdAt INTEGER NOT NULL
   );
+
+  -- ===== GZW TempVoice (Hệ thống tạo phòng Voice tạm thời /voice) =====
+  CREATE TABLE IF NOT EXISTS temp_voice_settings (
+    guildId TEXT PRIMARY KEY,
+    defaultRoleId TEXT,
+    defaultBitrate INTEGER NOT NULL DEFAULT 64000,
+    defaultUserLimit INTEGER NOT NULL DEFAULT 0,
+    defaultTextEnabled INTEGER NOT NULL DEFAULT 0,
+    defaultTextCategoryId TEXT,
+    interfaceChannelId TEXT,
+    interfaceMessageId TEXT,
+    togglesJson TEXT NOT NULL DEFAULT '{}',
+    updatedAt INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS temp_voice_hubs (
+    channelId TEXT PRIMARY KEY,
+    guildId TEXT NOT NULL,
+    categoryId TEXT,
+    mode TEXT NOT NULL DEFAULT 'default' CHECK (mode IN ('default', 'predefined', 'sequence', 'clone')),
+    nameTemplate TEXT NOT NULL DEFAULT '🔊 Phòng của {user}',
+    predefinedNamesJson TEXT NOT NULL DEFAULT '[]',
+    cloneChannelId TEXT,
+    userLimit INTEGER NOT NULL DEFAULT 0,
+    bitrate INTEGER NOT NULL DEFAULT 64000,
+    roleId TEXT,
+    textEnabled INTEGER NOT NULL DEFAULT 0,
+    textCategoryId TEXT,
+    createdAt INTEGER NOT NULL,
+    updatedAt INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_tv_hubs_guild ON temp_voice_hubs (guildId);
+
+  CREATE TABLE IF NOT EXISTS temp_voice_channels (
+    channelId TEXT PRIMARY KEY,
+    guildId TEXT NOT NULL,
+    hubChannelId TEXT NOT NULL,
+    ownerId TEXT NOT NULL,
+    textChannelId TEXT,
+    seqNumber INTEGER,
+    isLocked INTEGER NOT NULL DEFAULT 0,
+    isHidden INTEGER NOT NULL DEFAULT 0,
+    permittedJson TEXT NOT NULL DEFAULT '[]',
+    rejectedJson TEXT NOT NULL DEFAULT '[]',
+    notifierEnabled INTEGER NOT NULL DEFAULT 0,
+    joinMessage TEXT,
+    leaveMessage TEXT,
+    createdAt INTEGER NOT NULL,
+    updatedAt INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_tv_channels_guild ON temp_voice_channels (guildId);
+
+  CREATE TABLE IF NOT EXISTS temp_voice_profiles (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    roomName TEXT,
+    userLimit INTEGER,
+    bitrate INTEGER,
+    rtcRegion TEXT,
+    isLocked INTEGER NOT NULL DEFAULT 0,
+    isHidden INTEGER NOT NULL DEFAULT 0,
+    notifierEnabled INTEGER NOT NULL DEFAULT 0,
+    joinMessage TEXT,
+    leaveMessage TEXT,
+    updatedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId)
+  );
+
+  -- ===== GZW Counting (Hệ thống đếm số đầy đủ tính năng) =====
+  CREATE TABLE IF NOT EXISTS counting_settings (
+    guildId TEXT PRIMARY KEY,
+    channelId TEXT,
+    currentCount INTEGER NOT NULL DEFAULT 0,
+    highScore INTEGER NOT NULL DEFAULT 0,
+    highScoreAt INTEGER NOT NULL DEFAULT 0,
+    totalCounts INTEGER NOT NULL DEFAULT 0,
+    lastUserId TEXT,
+    lastMessageId TEXT,
+    guildSaves REAL NOT NULL DEFAULT 0,
+    mathsEnabled INTEGER NOT NULL DEFAULT 1,
+    oneByOne INTEGER NOT NULL DEFAULT 1,
+    resetOnFail INTEGER NOT NULL DEFAULT 1,
+    failRoleId TEXT,
+    failRoleMinutes INTEGER NOT NULL DEFAULT 0,
+    updatedAt INTEGER NOT NULL DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS counting_users (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    correctCounts INTEGER NOT NULL DEFAULT 0,
+    wrongCounts INTEGER NOT NULL DEFAULT 0,
+    saves REAL NOT NULL DEFAULT 0,
+    lastClaimAt INTEGER NOT NULL DEFAULT 0,
+    bestCount INTEGER NOT NULL DEFAULT 0,
+    updatedAt INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guildId, userId)
+  );
+  CREATE INDEX IF NOT EXISTS idx_counting_users_top ON counting_users (guildId, correctCounts DESC);
+
+  -- ===== GZW Jail (Hệ thống phạt tù / ân xá / lau dọn giảm án) =====
+  CREATE TABLE IF NOT EXISTS jail_settings (
+    guildId TEXT PRIMARY KEY,
+    channelId TEXT NOT NULL,
+    roleId TEXT NOT NULL,
+    updatedAt INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS jail_inmates (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    jailedBy TEXT NOT NULL,
+    reason TEXT,
+    requiredCleans INTEGER NOT NULL DEFAULT 10,
+    completedCleans INTEGER NOT NULL DEFAULT 0,
+    savedRolesJson TEXT NOT NULL DEFAULT '[]',
+    lastCleanAt INTEGER NOT NULL DEFAULT 0,
+    jailedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId)
+  );
 `);
+
+const tvChannelCols = db.prepare('PRAGMA table_info(temp_voice_channels)').all().map((c) => c.name);
+if (!tvChannelCols.includes('notifierEnabled')) db.exec('ALTER TABLE temp_voice_channels ADD COLUMN notifierEnabled INTEGER NOT NULL DEFAULT 0');
+if (!tvChannelCols.includes('joinMessage')) db.exec('ALTER TABLE temp_voice_channels ADD COLUMN joinMessage TEXT');
+if (!tvChannelCols.includes('leaveMessage')) db.exec('ALTER TABLE temp_voice_channels ADD COLUMN leaveMessage TEXT');
 
 db.filePath = DB_FILE;
 module.exports = db;

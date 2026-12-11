@@ -2,3 +2,8 @@ node_modules/
 .env
 data/
 *.log
+.DS_Store
+bin/cloudflared*
+cloudflared
+cloudflared-linux-*
+cloudflared.exe

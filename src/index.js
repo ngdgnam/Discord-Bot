@@ -1,4 +1,6 @@
 require('./monitor/safeStdio').installSafeStdio();
+// Ưu tiên IPv4 trên VPS Linux (Node 25) để tránh treo kết nối Discord/GitHub/Cloudflare khi VPS lỗi định tuyến IPv6.
+try { require('dns').setDefaultResultOrder('ipv4first'); } catch { /* bỏ qua */ }
 const env = require('./config/env');
 
 /**

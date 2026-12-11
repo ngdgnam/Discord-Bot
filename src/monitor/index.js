@@ -109,12 +109,15 @@ async function start(client, token) {
   try { require('./periodicReport').start(client); } catch (err) { warn(`Không bật được báo cáo định kỳ: ${err.message}`); }
   try { if (backup) backup.startScheduler(); } catch (err) { warn(`Không bật được backup định kỳ: ${err.message}`); }
 
-  // 6) Tự ping web của mình để hosting không tắt tiến trình lúc rảnh (chỉ khi đặt KEEPALIVE_URL).
-  try { require('../services/keepAlive').start(); } catch (err) { warn(`Không bật được keep-alive: ${err.message}`); }
+  // 6) KeepAlive: trên VPS không cần tự ping 25s/lần; chỉ chạy khi người dùng chủ động đặt KEEPALIVE_URL.
+  if (env.KEEPALIVE_URL) {
+    try { require('../services/keepAlive').start(); } catch (err) { warn(`Không bật được keep-alive: ${err.message}`); }
+  }
 
   const configured = notifier && notifier.isConfigured();
   const problem = notifier && notifier.configProblem();
-  console.log(`📡 Webhook báo lỗi: ${configured ? `BẬT (báo cáo mỗi ${env.REPORT_INTERVAL_MINUTES} phút)` : `TẮT (${problem || 'không nạp được module webhook'})`} | 🔧 Tự sửa lỗi: ${env.AUTO_FIX ? 'BẬT' : 'TẮT'} | 💾 Backup: ${backup && backup.enabled() ? `BẬT (mỗi ${env.BACKUP_INTERVAL_MINUTES} phút)` : 'TẮT'} | 🌐 Web: ${env.DASHBOARD_ENABLED ? `cổng ${env.PORT}` : 'TẮT'}`);
+  const tunnelEnabled = env.CLOUDFLARE_TUNNEL_ENABLED && Boolean(env.CLOUDFLARE_TUNNEL_TOKEN);
+  console.log(`📡 Webhook báo lỗi: ${configured ? `BẬT (báo cáo mỗi ${env.REPORT_INTERVAL_MINUTES} phút)` : `TẮT (${problem || 'không nạp được module webhook'})`} | 🔧 Tự sửa lỗi: ${env.AUTO_FIX ? 'BẬT' : 'TẮT'} | 💾 Backup: ${backup && backup.enabled() ? `BẬT (mỗi ${env.BACKUP_INTERVAL_MINUTES} phút)` : 'TẮT'} | 🌐 Web: ${env.DASHBOARD_ENABLED ? `cổng ${env.PORT}` : 'TẮT'} | ☁️ Tunnel: ${tunnelEnabled ? 'BẬT' : 'TẮT'}`);
 
   if (recovery) return recovery.loginWithRetry();
   return client.login(token);

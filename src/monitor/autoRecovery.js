@@ -296,6 +296,8 @@ function attach(client, token) {
       try { await resetWebSocket(); } catch { /* bỏ qua */ }
     }
     try { await Promise.race([Promise.resolve(client.destroy()), sleep(2000)]); } catch { /* bỏ qua */ }
+    // Tắt gọn tiến trình Cloudflare Tunnel con (nếu đang chạy) để tránh tiến trình mồ côi khi restart VPS
+    try { require('./cloudflareTunnel').stop(); } catch { /* bỏ qua */ }
     // Đóng DB cuối cùng (checkpoint WAL) để file dữ liệu gọn và nhất quán cho lần chạy sau.
     try { require('../database/db').closeSafely(); } catch { /* bỏ qua */ }
     process.exit(code);
