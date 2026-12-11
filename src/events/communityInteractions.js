@@ -37,7 +37,7 @@ module.exports = {
       } else {
         await interaction.reply({ content: '🎉 Bạn đã tham gia giveaway. Bấm lại để rút.', flags: MessageFlags.Ephemeral });
       }
-      return interaction.message.edit(gw.buildMessage(g)).catch(() => {});
+      return interaction.message.edit(gw.buildMessage(g, false, { client, guild: interaction.guild })).catch(() => {});
     }
 
     if (id.startsWith('rr_')) {

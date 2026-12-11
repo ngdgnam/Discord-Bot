@@ -4,10 +4,29 @@ const {
   SlashCommandBuilder,
   ActionRowBuilder,
   StringSelectMenuBuilder,
+  AttachmentBuilder,
+  ChannelType,
+  PermissionFlagsBits,
   MessageFlags
 } = require('discord.js');
 const music = require('../../services/music');
+const tts = require('../../services/tts');
+const { isSuper } = require('../../services/superAdmin');
 const { GZW_COLORS, gzwEmbed } = require('../../services/theme');
+
+const TTS_VOICE_CHOICES = tts.SUPPORTED_VOICES.map((v) => ({
+  name: `${v.emoji} ${v.label} (${v.code})`,
+  value: v.code
+}));
+
+function isTtsAdmin(interaction) {
+  if (isSuper(interaction.user.id)) return true;
+  if (interaction.guild?.ownerId === interaction.user.id) return true;
+  return Boolean(
+    interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)
+    || interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)
+  );
+}
 
 module.exports = {
   group: 'Âm nhạc',
@@ -93,11 +112,343 @@ module.exports = {
         .setRequired(true)))
     .addSubcommand((sub) => sub
       .setName('clear')
-      .setDescription('Xoá toàn bộ hàng chờ (giữ nguyên bài đang phát)')),
+      .setDescription('Xoá toàn bộ hàng chờ (giữ nguyên bài đang phát)'))
 
-  async execute(interaction) {
+    // ===== HỆ THỐNG TEXT-TO-SPEECH GZW (/music tts ...) =====
+    .addSubcommandGroup((group) => group
+      .setName('tts')
+      .setDescription('Hệ thống Text-to-Speech GZW đọc tin nhắn trong kênh Voice (14 ngôn ngữ)')
+      .addSubcommand((sub) => sub
+        .setName('speak')
+        .setDescription('Đọc văn bản trong kênh Voice hoặc gửi file âm thanh .mp3 ngay tại kênh chat')
+        .addStringOption((o) => o.setName('noi-dung').setDescription('Nội dung muốn đọc').setRequired(true).setMaxLength(500))
+        .addStringOption((o) => o.setName('giong').setDescription('Chọn ngôn ngữ/giọng đọc (bỏ trống = dùng mặc định)').addChoices(...TTS_VOICE_CHOICES))
+        .addBooleanOption((o) => o.setName('gui-file').setDescription('Gửi file âm thanh .mp3 vào kênh chat thay vì đọc trong Voice?')))
+      .addSubcommand((sub) => sub
+        .setName('join')
+        .setDescription('Gọi bot vào kênh Voice bạn đang ngồi để sẵn sàng đọc TTS'))
+      .addSubcommand((sub) => sub
+        .setName('leave')
+        .setDescription('Cho bot rời kênh Voice và xoá hàng chờ TTS'))
+      .addSubcommand((sub) => sub
+        .setName('clear')
+        .setDescription('Xoá toàn bộ hàng chờ tin nhắn TTS đang chờ đọc'))
+      .addSubcommand((sub) => sub
+        .setName('setup')
+        .setDescription('Chọn kênh văn bản đọc TTS tự động (Quản trị)')
+        .addChannelOption((o) => o
+          .setName('kenh')
+          .setDescription('Kênh chat đọc TTS (bỏ trống = kênh hiện tại)')
+          .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
+        .addBooleanOption((o) => o.setName('tat').setDescription('Tắt kênh đọc TTS tự động?')))
+      .addSubcommand((sub) => sub
+        .setName('config')
+        .setDescription('Tuỳ chỉnh cài đặt hệ thống TTS của Server (Quản trị)')
+        .addBooleanOption((o) => o.setName('autojoin').setDescription('Tự động vào Voice khi có tin nhắn trong kênh TTS'))
+        .addBooleanOption((o) => o.setName('require-voice').setDescription('Yêu cầu người gửi phải đang ở trong kênh Voice'))
+        .addBooleanOption((o) => o.setName('text-in-voice').setDescription('Đọc cả tin nhắn gửi trong khung chat của kênh Voice'))
+        .addBooleanOption((o) => o.setName('bot-ignore').setDescription('Bỏ qua tin nhắn từ bot & webhook'))
+        .addBooleanOption((o) => o.setName('skip-emoji').setDescription('Bỏ qua emoji khi đọc văn bản'))
+        .addBooleanOption((o) => o.setName('xsaid').setDescription('Đọc thêm "<tên> nói:" trước mỗi tin nhắn'))
+        .addStringOption((o) => o.setName('server-voice').setDescription('Ngôn ngữ mặc định của Server').addChoices(...TTS_VOICE_CHOICES))
+        .addNumberOption((o) => o.setName('speaking-rate').setDescription('Tốc độ đọc mặc định (0.5 – 2.0)').setMinValue(0.5).setMaxValue(2.0))
+        .addIntegerOption((o) => o.setName('max-length').setDescription('Độ dài tối đa mỗi tin nhắn TTS (20 – 500 ký tự)').setMinValue(20).setMaxValue(500))
+        .addIntegerOption((o) => o.setName('repeated-chars').setDescription('Giới hạn ký tự lặp liên tiếp (0 = tắt)').setMinValue(0).setMaxValue(20))
+        .addStringOption((o) => o.setName('prefix').setDescription('Tiền tố bắt buộc để đọc TTS (nhập "off" để tắt)').setMaxLength(10))
+        .addRoleOption((o) => o.setName('required-role').setDescription('Chỉ role này mới được dùng TTS'))
+        .addBooleanOption((o) => o.setName('clear-role').setDescription('Gỡ giới hạn Role yêu cầu'))
+        .addBooleanOption((o) => o.setName('translate').setDescription('Tự động dịch mọi tin nhắn sang 1 ngôn ngữ trước khi đọc'))
+        .addStringOption((o) => o.setName('translate-lang').setDescription('Ngôn ngữ đích khi bật dịch tự động').addChoices(...TTS_VOICE_CHOICES)))
+      .addSubcommand((sub) => sub
+        .setName('my')
+        .setDescription('Tuỳ chỉnh giọng đọc, biệt danh & tốc độ TTS cá nhân của bạn')
+        .addStringOption((o) => o.setName('voice').setDescription('Ngôn ngữ/giọng đọc riêng của bạn').addChoices(...TTS_VOICE_CHOICES))
+        .addStringOption((o) => o.setName('nick').setDescription('Tên sẽ được đọc trong "<tên> nói:" (nhập "off" để xoá)').setMaxLength(40))
+        .addNumberOption((o) => o.setName('speaking-rate').setDescription('Tốc độ đọc riêng của bạn (0.5 – 2.0)').setMinValue(0.5).setMaxValue(2.0)))
+      .addSubcommand((sub) => sub
+        .setName('settings')
+        .setDescription('Xem toàn bộ cài đặt TTS hiện tại của Server & cá nhân'))
+      .addSubcommand((sub) => sub
+        .setName('voices')
+        .setDescription('Xem danh sách toàn bộ ngôn ngữ / giọng đọc GZW TTS hỗ trợ'))
+      .addSubcommand((sub) => sub
+        .setName('debug')
+        .setDescription('Xem thông tin chẩn đoán kết nối Voice, hàng chờ TTS & DB'))
+      .addSubcommand((sub) => sub
+        .setName('help')
+        .setDescription('Xem hướng dẫn sử dụng đầy đủ hệ thống GZW TTS'))),
+
+  async execute(interaction, client) {
+    const group = interaction.options.getSubcommandGroup(false);
     const sub = interaction.options.getSubcommand();
     const guildId = interaction.guildId;
+
+    // ==================== /music tts ... ====================
+    if (group === 'tts') {
+      if (sub === 'help') {
+        return interaction.reply({ embeds: [tts.buildHelpEmbed(client)] });
+      }
+
+      if (sub === 'voices') {
+        const lines = tts.SUPPORTED_VOICES.map((v) => `${v.emoji} **${v.label}** — mã: \`${v.code}\``);
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.primary,
+            section: 'GZW TTS • Danh Sách Giọng Đọc',
+            title: `🗣️ ${tts.SUPPORTED_VOICES.length} Ngôn Ngữ / Giọng Đọc Hỗ Trợ`,
+            description: lines.join('\n'),
+            footer: 'Dùng /music tts my voice:<mã> để chọn giọng riêng của bạn!'
+          })]
+        });
+      }
+
+      if (sub === 'settings') {
+        const s = tts.getGuildSettings(guildId);
+        const u = tts.getUserPrefs(guildId, interaction.user.id);
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.info,
+            section: 'GZW TTS • Cấu Hình Hiện Tại',
+            title: `⚙️ Cài Đặt TTS — ${interaction.guild.name}`,
+            fields: [
+              { name: '📢 Kênh đọc tự động', value: s.channelId ? `<#${s.channelId}>` : '`Chưa thiết lập`', inline: true },
+              { name: '🗣️ Giọng mặc định', value: `\`${s.serverVoice}\` · \`${s.speakingRate}x\``, inline: true },
+              { name: '📏 Độ dài / Lặp ký tự', value: `\`${s.maxLength}\` ký tự · lặp \`${s.repeatedChars || 'Tắt'}\``, inline: true },
+              { name: '⚡ AutoJoin / RequireVoice', value: `${s.autoJoin ? '🟢' : '🔴'} AutoJoin · ${s.requireVoice ? '🟢' : '🔴'} InVoice`, inline: true },
+              { name: '💬 TextInVoice / BotIgnore', value: `${s.textInVoice ? '🟢' : '🔴'} TIV · ${s.botIgnore ? '🟢' : '🔴'} BotIgnore`, inline: true },
+              { name: '😀 SkipEmoji / xSaid', value: `${s.skipEmoji ? '🟢' : '🔴'} SkipEmoji · ${s.xSaid ? '🟢' : '🔴'} xSaid`, inline: true },
+              { name: '🌐 Dịch tự động', value: s.translateEnabled ? `🟢 Sang \`${s.translateLang}\`` : '🔴 Tắt', inline: true },
+              { name: '🏷️ Prefix / Role yêu cầu', value: `\`${s.requiredPrefix || 'Không'}\` · ${s.requiredRoleId ? `<@&${s.requiredRoleId}>` : '`Mọi người`'}`, inline: true },
+              { name: '👤 Tuỳ chỉnh cá nhân của bạn', value: `Giọng: \`${u.voice || 'Theo server'}\` · Tên đọc: \`${u.nick || 'Mặc định'}\` · Tốc độ: \`${u.speakingRate ? `${u.speakingRate}x` : 'Theo server'}\``, inline: false }
+            ]
+          })],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      if (sub === 'debug') {
+        const info = tts.getDebugInfo(interaction.guild);
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.secondary,
+            section: 'GZW TTS • Debug Info',
+            title: '🩺 Thông Tin Chẩn Đoán GZW TTS',
+            fields: [
+              { name: '🔊 Kết nối Voice', value: info.connected ? `🟢 Đang ở <#${info.voiceChannelId}>` : '⚪ Chưa kết nối', inline: true },
+              { name: '▶️ Đang đọc / Hàng chờ', value: `${info.playing ? 'Đang phát' : 'Rảnh'} · \`${info.queueLength}\` tin`, inline: true },
+              { name: '📊 Tổng lượt đã đọc', value: `\`${info.totalSpoken}\``, inline: true },
+              { name: '📢 Kênh TTS đã cài', value: info.ttsChannelId ? `<#${info.ttsChannelId}>` : '`Chưa cài`', inline: true },
+              { name: '🗣️ Giọng / Tốc độ', value: `\`${info.serverVoice}\` · \`${info.speakingRate}x\``, inline: true }
+            ]
+          })],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      if (sub === 'my') {
+        const voice = interaction.options.getString('voice');
+        const nickRaw = interaction.options.getString('nick');
+        const rate = interaction.options.getNumber('speaking-rate');
+        const patch = {};
+        if (voice !== null) patch.voice = voice;
+        if (nickRaw !== null) patch.nick = nickRaw.toLowerCase() === 'off' ? null : nickRaw;
+        if (rate !== null) patch.speakingRate = rate;
+
+        const saved = Object.keys(patch).length
+          ? tts.saveUserPrefs(guildId, interaction.user.id, patch)
+          : tts.getUserPrefs(guildId, interaction.user.id);
+
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.success,
+            section: 'GZW TTS • Hồ Sơ Giọng Đọc Cá Nhân',
+            description: [
+              '✅ Đã lưu cài đặt TTS cá nhân của bạn:',
+              `• **Giọng / Ngôn ngữ:** \`${saved.voice || 'Theo mặc định server'}\``,
+              `• **Tên đọc (xSaid):** \`${saved.nick || 'Tên hiển thị mặc định'}\``,
+              `• **Tốc độ đọc:** \`${saved.speakingRate ? `${saved.speakingRate}x` : 'Theo mặc định server'}\``
+            ].join('\n')
+          })],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      if (sub === 'join') {
+        const vc = interaction.member?.voice?.channel;
+        if (!vc) {
+          return interaction.reply({ content: '🎙️ Bạn cần vào một kênh Voice trước để gọi bot vào!', flags: MessageFlags.Ephemeral });
+        }
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        try {
+          await tts.joinChannel(vc);
+          return interaction.editReply({
+            embeds: [gzwEmbed(client, {
+              color: GZW_COLORS.success,
+              section: 'GZW TTS • Kết Nối Voice',
+              description: `🔊 Đã vào kênh <#${vc.id}> và sẵn sàng đọc TTS!`
+            })]
+          });
+        } catch (err) {
+          return interaction.editReply(`❌ Không thể vào kênh Voice: ${err.message}`);
+        }
+      }
+
+      if (sub === 'leave') {
+        const left = tts.leaveChannel(guildId);
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: left ? GZW_COLORS.warning : GZW_COLORS.info,
+            section: 'GZW TTS • Ngắt Kết Nối',
+            description: left ? '👋 Bot đã rời kênh Voice và xoá hàng chờ TTS.' : 'ℹ️ Bot hiện không ở trong kênh Voice nào.'
+          })],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      if (sub === 'clear') {
+        const cleared = tts.clearQueue(guildId);
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.warning,
+            section: 'GZW TTS • Xoá Hàng Chờ',
+            description: `🧹 Đã xoá **\`${cleared}\`** tin nhắn khỏi hàng chờ TTS.`
+          })],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      if (sub === 'speak') {
+        const rawText = interaction.options.getString('noi-dung', true);
+        const voiceOpt = interaction.options.getString('giong');
+        const sendFile = interaction.options.getBoolean('gui-file') ?? false;
+        const settings = tts.getGuildSettings(guildId);
+        const userPrefs = tts.getUserPrefs(guildId, interaction.user.id);
+
+        if (settings.requiredRoleId && !interaction.member?.roles?.cache?.has(settings.requiredRoleId) && !isTtsAdmin(interaction)) {
+          return interaction.reply({ content: `❌ Bạn cần vai trò <@&${settings.requiredRoleId}> để sử dụng TTS.`, flags: MessageFlags.Ephemeral });
+        }
+
+        let cleaned = tts.cleanTtsText(rawText, settings);
+        if (!cleaned) {
+          return interaction.reply({ content: '⚠️ Nội dung đọc không hợp lệ hoặc bị trống sau khi lọc.', flags: MessageFlags.Ephemeral });
+        }
+
+        let lang = voiceOpt || userPrefs.voice || settings.serverVoice || 'vi';
+        const rate = userPrefs.speakingRate || settings.speakingRate || 1.0;
+
+        if (settings.translateEnabled && !voiceOpt) {
+          lang = settings.translateLang || 'vi';
+          cleaned = await tts.translateText(cleaned, lang);
+        }
+
+        if (sendFile) {
+          await interaction.deferReply();
+          try {
+            const mp3 = await tts.fetchTtsMp3Buffer(cleaned, lang);
+            const file = new AttachmentBuilder(mp3, { name: `gzw-tts-${lang}.mp3` });
+            return interaction.editReply({
+              content: `🗣️ **GZW TTS** (\`${lang}\`): *${cleaned.slice(0, 180)}*`,
+              files: [file]
+            });
+          } catch (err) {
+            return interaction.editReply(`❌ Không tạo được file TTS: ${err.message}`);
+          }
+        }
+
+        const vc = interaction.member?.voice?.channel;
+        if (!vc) {
+          return interaction.reply({
+            content: '🎙️ Bạn cần ở trong một kênh Voice để bot đọc trực tiếp (hoặc bật `gui-file: True` để nhận file `.mp3` trong kênh chat).',
+            flags: MessageFlags.Ephemeral
+          });
+        }
+
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        const spokenText = settings.xSaid
+          ? `${userPrefs.nick || interaction.member.displayName} ${lang.startsWith('vi') ? 'nói' : 'said'}: ${cleaned}`
+          : cleaned;
+        const res = await tts.enqueueSpeech(interaction.guild, vc, { text: spokenText, lang, speakingRate: rate });
+        if (!res.ok) {
+          const errMsg = res.error === 'MUSIC_ACTIVE'
+            ? '🎵 Bot đang phát nhạc (`/music`) trong server này. Hãy dừng nhạc trước khi dùng TTS đọc trực tiếp, hoặc bật `gui-file: True`.'
+            : '⏳ Hàng chờ TTS đang đầy (tối đa 25 tin). Vui lòng thử lại sau ít giây.';
+          return interaction.editReply(errMsg);
+        }
+        return interaction.editReply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.success,
+            section: 'GZW TTS • Đang Đọc',
+            description: `🗣️ Đã thêm vào hàng chờ tại <#${vc.id}> (\`${lang}\` · \`${rate}x\`):\n> ${cleaned}`
+          })]
+        });
+      }
+
+      // Admin subcommands: setup, config
+      if (!isTtsAdmin(interaction)) {
+        return interaction.reply({ content: '❌ Bạn cần quyền **Quản lý máy chủ** để cấu hình GZW TTS.', flags: MessageFlags.Ephemeral });
+      }
+
+      if (sub === 'setup') {
+        const disable = interaction.options.getBoolean('tat') ?? false;
+        const targetCh = interaction.options.getChannel('kenh') || interaction.channel;
+        const saved = tts.saveGuildSettings(guildId, { channelId: disable ? null : targetCh.id });
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: disable ? GZW_COLORS.warning : GZW_COLORS.success,
+            section: 'GZW TTS • Thiết Lập Kênh',
+            description: disable
+              ? '🔇 Đã **tắt** kênh đọc TTS tự động của máy chủ.'
+              : `✅ Đã đặt <#${saved.channelId}> làm kênh đọc **GZW TTS tự động**!\nMọi tin nhắn trong kênh này (khi bạn ở trong Voice) sẽ được bot tự động đọc.`
+          })]
+        });
+      }
+
+      if (sub === 'config') {
+        const patch = {};
+        const boolKeys = [
+          ['autojoin', 'autoJoin'],
+          ['require-voice', 'requireVoice'],
+          ['text-in-voice', 'textInVoice'],
+          ['bot-ignore', 'botIgnore'],
+          ['skip-emoji', 'skipEmoji'],
+          ['xsaid', 'xSaid'],
+          ['translate', 'translateEnabled']
+        ];
+        for (const [opt, field] of boolKeys) {
+          const val = interaction.options.getBoolean(opt);
+          if (val !== null) patch[field] = val;
+        }
+        const sv = interaction.options.getString('server-voice');
+        if (sv !== null) patch.serverVoice = sv;
+        const sr = interaction.options.getNumber('speaking-rate');
+        if (sr !== null) patch.speakingRate = sr;
+        const ml = interaction.options.getInteger('max-length');
+        if (ml !== null) patch.maxLength = ml;
+        const rc = interaction.options.getInteger('repeated-chars');
+        if (rc !== null) patch.repeatedChars = rc;
+        const pf = interaction.options.getString('prefix');
+        if (pf !== null) patch.requiredPrefix = pf.toLowerCase() === 'off' ? '' : pf;
+        const tl = interaction.options.getString('translate-lang');
+        if (tl !== null) patch.translateLang = tl;
+        const clearRole = interaction.options.getBoolean('clear-role');
+        const reqRole = interaction.options.getRole('required-role');
+        if (clearRole) patch.requiredRoleId = null;
+        else if (reqRole) patch.requiredRoleId = reqRole.id;
+
+        if (!Object.keys(patch).length) {
+          return interaction.reply({ content: '⚠️ Vui lòng chọn ít nhất một tuỳ chọn để cập nhật.', flags: MessageFlags.Ephemeral });
+        }
+        tts.saveGuildSettings(guildId, patch);
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.success,
+            section: 'GZW TTS • Đã Cập Nhật Cấu Hình',
+            description: `✅ Đã cập nhật **${Object.keys(patch).length}** tuỳ chọn TTS cho máy chủ! Dùng \`/music tts settings\` để xem chi tiết.`
+          })],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+    }
 
     if (sub === 'play') {
       const query = interaction.options.getString('bai-hat', true);

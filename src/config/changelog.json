@@ -1,6 +1,78 @@
 {
   "releases": [
     {
+      "id": "v2.17.0",
+      "version": "v2.17.0",
+      "type": "major",
+      "date": "11/12/2026",
+      "title": "Nâng cấp Giveaway GZW, Đồng Bộ Tức Thì Khi Restart (bootSync) & Sửa Lỗi Counting",
+      "summary": "Làm mới hoàn toàn giao diện /giveaway theo phong cách GZW (hỗ trợ cả ID & Message ID), bổ sung hệ thống đồng bộ tập trung ngay khi bot restart (bootSync) cho toàn bộ hoạt động đang chạy và sửa triệt để lỗi phá chuỗi oan của Counting sau khi restart.",
+      "added": [
+        "Hệ thống bootSync (src/services/bootSync.js): ngay khi bot khởi động lại lập tức đồng bộ toàn bộ hoạt động đang chạy — Counting, Giveaway (chốt đơn quá hạn & làm mới nút), TempVoice, ServerStats và Jail — tránh tuyệt đối tình trạng lệch dữ liệu."
+      ],
+      "improved": [
+        "Nâng cấp giao diện /giveaway (start, end, reroll, cancel, list) theo phong cách GZW với tiêu đề Giveaway đang diễn ra / đã kết thúc, avatar chủ trì, nút đếm số người tham gia trực tiếp, reply chúc mừng người thắng và hỗ trợ thao tác bằng cả ID lẫn Message ID."
+      ],
+      "fixed": [
+        "Sửa triệt để lỗi Counting báo phá chuỗi oan ('không thể đếm 2 số liên tiếp') sau khi bot restart/khôi phục backup: bot tự đồng bộ ngược từ lịch sử kênh thật lúc khởi động VÀ tự đối chiếu lại tin nhắn trước đó ngay trước khi chấm lỗi, đồng thời kích hoạt backup sớm sau mỗi lượt đếm."
+      ],
+      "note": "Kể từ v2.17.0 mọi lần restart/update bot sẽ tự đồng bộ lại toàn bộ Counting, Giveaway, Voice, ServerStats & Jail ngay tức thì!",
+      "author": "GZW Team"
+    },
+    {
+      "id": "v2.16.0",
+      "version": "v2.16.0",
+      "type": "major",
+      "date": "11/12/2026",
+      "title": "Nâng cấp hệ thống Kinh Tế & Gacha Lootium — tích hợp vào /coin, /market & /arcade",
+      "summary": "Tích hợp trọn bộ tính năng kinh tế & giải trí kiểu Lootium vào các lệnh sẵn có (không tạo thêm slash command mới): Redeem Code, Work, Rob, Xổ số, Giao dịch 2 chiều, Độ hiếm & Custom Items Gacha, Coinflip 1v1, Hầm Ngục Dungeon & Mini Cactpot 3x3.",
+      "added": [
+        "/coin work | rob | redeem | top | lottery | code (create/edit/delete/list) | trade (create/accept/cancel): làm việc kiếm Coin, cướp Coin, nhập & quản lý Redeem Code, Xổ Số quỹ thưởng, BXH đại gia và giao dịch Coin/Item 2 chiều.",
+        "/market rarity (create/edit/delete/list) & /market item (create/edit/delete/list/details/give/remove/bag/sell) + nâng cấp /market gacha quay theo bảng Custom Items & độ hiếm riêng của từng server.",
+        "/arcade coinflip (solo hoặc thách đấu 1v1), /arcade dungeon (Hầm Ngục 5 tầng nhân thưởng tới x5) & /arcade cactpot (Mini Cactpot 3x3 Jackpot x10)."
+      ],
+      "improved": [],
+      "fixed": [],
+      "note": "Thử ngay /coin work, /arcade dungeon và /arcade cactpot!",
+      "author": "GZW Team"
+    },
+    {
+      "id": "v2.15.0",
+      "version": "v2.15.0",
+      "type": "major",
+      "date": "11/12/2026",
+      "title": "Ra mắt hệ thống GZW TTS (Text-to-Speech) — tích hợp trọn bộ vào /music tts",
+      "summary": "Bổ sung hệ thống đọc văn bản bằng giọng nói (Text-to-Speech) 14 ngôn ngữ miễn phí 100%, tích hợp gọn qua subcommand /music tts (không tạo thêm slash command mới) với tự động đọc kênh chat/Text-in-Voice, dịch tự động, tốc độ đọc, biệt danh xSaid và xuất file .mp3.",
+      "added": [
+        "/music tts speak | join | leave | clear: đọc văn bản ngay trong kênh Voice (hỗ trợ hàng chờ tối đa 25 tin) hoặc xuất trực tiếp file âm thanh .mp3 vào kênh chat.",
+        "/music tts setup & /music tts config: chọn kênh đọc tự động, tuỳ chỉnh autojoin, require-voice, text-in-voice, bot-ignore, skip-emoji, xsaid, server-voice, speaking-rate (0.5x–2.0x), max-length, repeated-chars, prefix, required-role và tự động dịch ngôn ngữ trước khi đọc.",
+        "/music tts my | settings | voices | debug | help: cá nhân hoá giọng đọc, tên đọc xSaid và tốc độ đọc riêng cho từng thành viên với 14 ngôn ngữ."
+      ],
+      "improved": [],
+      "fixed": [],
+      "note": "Thử ngay /music tts help hoặc /music tts speak để nghe bot đọc giọng Việt cực mượt!",
+      "author": "GZW Team"
+    },
+    {
+      "id": "v2.14.0",
+      "version": "v2.14.0",
+      "type": "major",
+      "date": "11/12/2026",
+      "title": "Sửa lỗi safeDeferUpdate (/love) & Ra mắt hệ thống ServerStats đếm mem/bot/mục tiêu (/server)",
+      "summary": "Khắc phục triệt để lỗi TypeError: safeDeferUpdate is not a function khi bấm nút trong /love và tích hợp trọn bộ hệ thống ServerStats (kênh đếm Tổng thành viên, Thành viên, Bots, Boosts, Ngày hiện tại, Vai trò, Mục tiêu & xuất danh sách mem) vào 1 lệnh /server duy nhất.",
+      "added": [
+        "Hệ thống ServerStats tích hợp trong /server counter (setup, create, change, delete, list, update, reset): 1 chạm tạo Danh mục Ngày tự động (୨ ──── ・ DD/MM/YYYY ・ ──── ୧) + 3 kênh khoá 🌍 Tổng thành viên, 👥 Thành viên, 🤖 Bots, hỗ trợ 13 loại thông số tự cập nhật định kỳ chống rate-limit.",
+        "Hệ thống Mục tiêu Server trong /server goal (create, list, delete): tạo kênh hiển thị tiến độ (vd 🎯 Mục tiêu: 454/500) và tự gửi thông báo chúc mừng khi đạt mốc.",
+        "Thêm /server members (xuất danh sách thành viên ra file .txt) và /server roleinfo (xem thông tin chi tiết vai trò)."
+      ],
+      "improved": [],
+      "fixed": [
+        "Sửa lỗi TypeError: safeDeferUpdate is not a function trong src/events/loveInteractions.js bằng cách bổ sung và export safeDeferUpdate & safeDeferReply an toàn trong src/services/interactionGuard.js."
+      ],
+      "note": "Thử ngay /server counter setup để tạo bảng kênh đếm thành viên & bot phong cách GZW!",
+      "author": "GZW Team"
+    },
+    {
       "id": "v2.13.0",
       "version": "v2.13.0",
       "type": "major",

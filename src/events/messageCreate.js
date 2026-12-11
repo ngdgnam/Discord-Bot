@@ -13,6 +13,7 @@ const antiScam = require('../services/antiScam');
 const { getTicketByChannel } = require('../services/commerce');
 const quote = require('../services/quote');
 const counting = require('../services/counting');
+const tts = require('../services/tts');
 
 // Theo dõi spam & cooldown quest chat gọn nhẹ (có dọn định kỳ tránh phình RAM)
 const messageLog = new Map();
@@ -63,6 +64,9 @@ module.exports = {
 
     // Hệ thống Đếm Số GZW (bỏ qua tức thì nếu không phải kênh đếm số)
     try { await counting.handleMessage(message); } catch { /* không làm lỗi luồng chat chính */ }
+
+    // Hệ thống Đọc Văn Bản GZW TTS (bỏ qua tức thì nếu không phải kênh TTS / voice chat)
+    try { await tts.handleMessage(message); } catch { /* không làm lỗi luồng chat chính */ }
 
     // ---- Quy tắc riêng kênh 1580595378078617610: chỉ role 1564296298935361671 & Admin được đăng link server, chặn ping everyone ----
     const member = message.member;

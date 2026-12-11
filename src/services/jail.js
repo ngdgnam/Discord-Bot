@@ -216,6 +216,26 @@ async function cleanJail(guild, member) {
   };
 }
 
+async function syncOnBoot(client) {
+  if (!client?.guilds?.cache) return 0;
+  let checked = 0;
+  const inmates = db.prepare('SELECT * FROM jail_inmates').all();
+  for (const row of inmates) {
+    const guild = client.guilds.cache.get(row.guildId);
+    if (!guild) continue;
+    const settings = getJailSettings(row.guildId);
+    if (!settings?.roleId) continue;
+    const member = guild.members.cache.get(row.userId)
+      || await guild.members.fetch(row.userId).catch(() => null);
+    if (!member) continue;
+    if (!member.roles.cache.has(settings.roleId)) {
+      await member.roles.add(settings.roleId, 'GZW Jail: đồng bộ lại trạng thái phạt tù sau restart').catch(() => {});
+    }
+    checked += 1;
+  }
+  return checked;
+}
+
 module.exports = {
   CLEAN_COOLDOWN_MS,
   getJailSettings,
@@ -224,5 +244,6 @@ module.exports = {
   setupJail,
   jailMember,
   unjailMember,
-  cleanJail
+  cleanJail,
+  syncOnBoot
 };

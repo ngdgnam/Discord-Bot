@@ -25,11 +25,19 @@ module.exports = {
     if (aborted) console.log(`ℹ️  Đã huỷ ${aborted} trận dang dở từ lần chạy trước (không thưởng).`);
     ensureAntiNukeEnabledForAllGuilds(client);
     try { require('../services/serverLogs').attach(client); } catch (err) { console.error('⚠️  Lỗi gắn serverLogs:', err.message); }
+    try { require('../services/serverStats').startScheduler(client); } catch (err) { console.error('⚠️  Lỗi bật serverStats:', err.message); }
 
     // Khôi phục ngay lập tức các phiên nhạc đang phát trước khi restart (vào lại voice & phát tiếp đúng giây đang dở)
     try {
       require('../services/music').restoreMusicSessions(client).catch((err) => {
         console.error('⚠️  Lỗi khôi phục phiên nhạc:', err.message);
+      });
+    } catch { /* bỏ qua */ }
+
+    // Đồng bộ ngay lập tức toàn bộ hệ thống đang chạy (Counting, Giveaway, TempVoice, ServerStats, Jail) để tránh lệch trạng thái sau restart
+    try {
+      require('../services/bootSync').syncAllActiveSystems(client).catch((err) => {
+        console.error('⚠️  Lỗi bootSync:', err.message);
       });
     } catch { /* bỏ qua */ }
 

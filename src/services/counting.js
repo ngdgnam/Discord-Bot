@@ -469,13 +469,102 @@ async function assignFailRole(member, roleId, durationMinutes) {
   } catch { /* bỏ qua */ }
 }
 
+const VALID_COUNT_EMOJIS = new Set(['✅', '💯', '🔥', '🏆']);
+
+function triggerEarlyBackup() {
+  try {
+    const backup = require('../monitor/backup');
+    if (typeof backup.scheduleEarlyBackup === 'function') backup.scheduleEarlyBackup();
+  } catch { /* bỏ qua */ }
+}
+
+/**
+ * Đồng bộ trạng thái Counting từ lịch sử tin nhắn thật trong kênh Discord.
+ * Giải quyết triệt để lỗi lệch DB khi bot restart hoặc khôi phục từ bản backup cũ hơn vài phút.
+ */
+async function syncGuildFromChannel(guild, { beforeMessageId = null } = {}) {
+  if (!guild) return { synced: false };
+  const settings = getSettings(guild.id);
+  if (!settings.channelId) return { synced: false };
+
+  const ch = guild.channels.cache.get(settings.channelId)
+    || await guild.channels.fetch(settings.channelId).catch(() => null);
+  if (!ch || !ch.isTextBased()) return { synced: false };
+
+  const fetchOpts = { limit: 25 };
+  if (beforeMessageId) fetchOpts.before = beforeMessageId;
+  const messages = await ch.messages.fetch(fetchOpts).catch(() => null);
+  if (!messages || messages.size === 0) return { synced: false };
+
+  const botId = guild.client?.user?.id;
+  // Duyệt từ tin mới nhất lùi về cũ hơn để tìm tin đếm hợp lệ gần nhất đã được bot xác nhận (✅/💯/🔥/🏆)
+  // hoặc tin phá chuỗi (❌) gần nhất
+  const sorted = [...messages.values()].sort((a, b) => b.createdTimestamp - a.createdTimestamp);
+  for (const msg of sorted) {
+    if (msg.author?.bot || msg.system) continue;
+    const val = parseCountInput(msg.content, settings.mathsEnabled);
+    if (val === null) continue;
+
+    // Kiểm tra reaction của chính bot
+    let botMarkedFail = false;
+    let botMarkedValid = false;
+    for (const r of msg.reactions.cache.values()) {
+      const name = r.emoji?.name;
+      if (name === '❌' && (r.me || (botId && r.users?.cache?.has(botId)))) {
+        botMarkedFail = true;
+        break;
+      }
+      if (VALID_COUNT_EMOJIS.has(name) && (r.me || (botId && r.users?.cache?.has(botId)))) {
+        botMarkedValid = true;
+      }
+    }
+
+    if (botMarkedFail) {
+      // Tin gần nhất bị phá chuỗi -> nếu DB vẫn giữ chuỗi cũ thì reset về 0 cho khớp kênh
+      if (settings.resetOnFail && settings.currentCount !== 0 && settings.lastMessageId !== msg.id) {
+        saveSettings(guild.id, { currentCount: 0, lastUserId: null, lastMessageId: msg.id });
+        return { synced: true, count: 0, lastUserId: null };
+      }
+      return { synced: false };
+    }
+
+    if (botMarkedValid) {
+      if (settings.currentCount !== val || settings.lastUserId !== msg.author.id || settings.lastMessageId !== msg.id) {
+        saveSettings(guild.id, {
+          currentCount: val,
+          highScore: Math.max(settings.highScore, val),
+          lastUserId: msg.author.id,
+          lastMessageId: msg.id
+        });
+        return { synced: true, count: val, lastUserId: msg.author.id };
+      }
+      return { synced: false };
+    }
+  }
+  return { synced: false };
+}
+
+async function syncOnBoot(client) {
+  if (!client?.guilds?.cache) return 0;
+  ensureCache();
+  let synced = 0;
+  const rows = db.prepare('SELECT guildId FROM counting_settings WHERE channelId IS NOT NULL').all();
+  for (const row of rows) {
+    const guild = client.guilds.cache.get(row.guildId);
+    if (!guild) continue;
+    const res = await syncGuildFromChannel(guild).catch(() => ({ synced: false }));
+    if (res.synced) synced += 1;
+  }
+  return synced;
+}
+
 async function handleMessage(message) {
   if (!message || !message.guild || message.author?.bot || message.system) return false;
   ensureCache();
   if (!countingChannelCache.has(message.channelId)) return false;
 
   const guildId = message.guild.id;
-  const settings = getSettings(guildId);
+  let settings = getSettings(guildId);
   if (!settings.channelId || settings.channelId !== message.channelId) {
     countingChannelCache.delete(message.channelId);
     return false;
@@ -486,7 +575,18 @@ async function handleMessage(message) {
 
   const userId = message.author.id;
   const userStats = getUserStats(guildId, userId);
-  const expected = settings.currentCount + 1;
+  let expected = settings.currentCount + 1;
+
+  // Trước khi báo lỗi (đếm 2 lần liền hoặc sai số), tự đồng bộ lại với kênh thật 1 lần để chống lệch DB sau restart!
+  const wouldFail = (settings.oneByOne && settings.lastUserId === userId && settings.currentCount > 0)
+    || (parsed !== expected);
+  if (wouldFail) {
+    const resync = await syncGuildFromChannel(message.guild, { beforeMessageId: message.id }).catch(() => ({ synced: false }));
+    if (resync.synced) {
+      settings = getSettings(guildId);
+      expected = settings.currentCount + 1;
+    }
+  }
 
   // Kiểm tra lỗi: đếm 2 lần liên tiếp hoặc sai số
   let failReason = null;
@@ -594,6 +694,7 @@ async function handleMessage(message) {
         ? '🏆'
         : '✅';
   await message.react(reactEmoji).catch(() => {});
+  triggerEarlyBackup();
 
   // Chúc mừng các cột mốc tròn 100
   if (newCount > 0 && newCount % 100 === 0) {
@@ -705,6 +806,8 @@ module.exports = {
   getServerLeaderboard,
   getSavesLeaderboard,
   getHighScoresLeaderboard,
+  syncGuildFromChannel,
+  syncOnBoot,
   handleMessage,
   buildHelpEmbed,
   buildServerStatsEmbed,

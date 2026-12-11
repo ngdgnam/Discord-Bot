@@ -6,6 +6,48 @@
 
 ---
 
+## v2.17.0 — 11/12/2026 • Nâng Cấp Giveaway GZW, Đồng Bộ Tức Thì Khi Restart (`bootSync`) & Sửa Lỗi Counting
+
+### Sửa lỗi & Cải thiện
+- **Sửa triệt để lỗi Counting sau restart**: thêm cơ chế tự đồng bộ ngược từ lịch sử tin nhắn đã tick `✅` trong kênh đếm lúc bot vừa khởi động AND đối chiếu lại kênh thật ngay trước khi báo lỗi phá chuỗi, kết hợp backup sớm sau mỗi lượt đếm — không còn lỗi phá chuỗi oan do lệch DB.
+- **Đồng bộ toàn hệ thống ngay khi restart (`bootSync`)**: ngay khi `clientReady`, bot tự động đồng bộ song song **Counting**, **Giveaways** (chốt giveaway quá hạn & làm mới nút tham gia), **TempVoice**, **ServerStats** và **Jail** (cùng Music & Quest).
+- **Nâng cấp `/giveaway` phong cách GZW** *(giữ nguyên 1 lệnh `/giveaway`, không tạo lệnh mới)*: giao diện thẻ GZW nổi bật (`🎉 Giveaway đang diễn ra` / `🪽 Giveaway đã kết thúc`), nút đếm lượt tham gia thời gian thực, reply chúc mừng người thắng ngay dưới bài giveaway, hỗ trợ `s/m/h/d`, chọn kênh đăng và cho phép `end`/`reroll`/`cancel` bằng cả `id` lẫn `message-id`.
+
+---
+
+## v2.16.0 — 11/12/2026 • Hệ Thống Kinh Tế, Custom Gacha & Minigame Lootium (`/coin`, `/market`, `/arcade`)
+
+### Có gì mới *(tích hợp gọn bằng subcommands, không tạo thêm slash command mới)*
+- **`/coin`**: bổ sung `work` (làm việc kiếm Coin), `rob` (cướp Coin), `redeem` (nhập mã quà tặng), `top` (BXH đại gia), `lottery` (Xổ Số GZW), `code` (`create/edit/delete/list` — quản lý Redeem Code) và `trade` (`create/accept/cancel` — giao dịch Coin & Item 2 chiều).
+- **`/market`**: bổ sung `rarity` (`create/edit/delete/list`), `item` (`create/edit/delete/list/details/give/remove/bag/sell`) và nâng cấp `/market gacha` quay theo bảng Custom Items & độ hiếm riêng của server.
+- **`/arcade`**: bổ sung `coinflip` (solo & thách đấu 1v1), `dungeon` (Hầm Ngục 5 tầng nhân kho báu tới `x5.0`) và `cactpot` (Mini Cactpot 3x3 Jackpot `x10`).
+
+---
+
+## v2.15.0 — 11/12/2026 • Ra Mắt Hệ Thống Đọc Văn Bản GZW TTS (`/music tts`)
+
+### Có gì mới
+- **Hệ thống Text-to-Speech GZW tích hợp gọn vào `/music tts`** *(không tạo thêm slash command mới, hỗ trợ 14 ngôn ngữ miễn phí)*:
+  - `/music tts speak` (đọc trong kênh Voice hoặc xuất file `.mp3` trong kênh chat), `/music tts join`, `/music tts leave`, `/music tts clear`.
+  - `/music tts setup` & `/music tts config`: cài kênh tự động đọc TTS, hỗ trợ `autojoin`, `require-voice`, `text-in-voice`, `bot-ignore`, `skip-emoji`, `xsaid` (`<tên> nói:`), `server-voice`, `speaking-rate` (0.5x–2.0x), `max-length`, `repeated-chars`, `prefix`, `required-role` và **tự động dịch ngôn ngữ** trước khi đọc.
+  - `/music tts my`, `/music tts settings`, `/music tts voices`, `/music tts debug`, `/music tts help`.
+
+---
+
+## v2.14.0 — 11/12/2026 • Sửa Lỗi `safeDeferUpdate` & Ra Mắt Hệ Thống ServerStats (`/server`)
+
+### Sửa lỗi
+- Khắc phục triệt để lỗi `TypeError: safeDeferUpdate is not a function` tại `src/events/loveInteractions.js:209` bằng cách bổ sung hàm `safeDeferUpdate` & `safeDeferReply` vào `src/services/interactionGuard.js`.
+
+### Có gì mới
+- **Hệ thống ServerStats tích hợp gọn trong `/server`** *(không tạo thêm slash command mới)*:
+  - `/server counter setup`: 1 chạm tạo danh mục ngày tự cập nhật (`୨ ──── ・ DD/MM/YYYY ・ ──── ୧`) + 3 kênh voice khoá `🌍 Tổng thành viên`, `👥 Thành viên`, `🤖 Bots`.
+  - `/server counter create|change|delete|list|update|reset`: hỗ trợ đủ 13 loại bộ đếm (Tổng mem, Thành viên, Bots, Boosts, Cấp Boost, Tổng kênh, Kênh chat, Kênh voice, Vai trò, Emojis, Đang Voice, Theo Role riêng, Ngày VN) với cơ chế tự cập nhật chống rate-limit Discord.
+  - `/server goal create|list|delete`: tạo kênh theo dõi mục tiêu (`🎯 Mục tiêu: 454/500`) và tự chúc mừng khi cán mốc.
+  - `/server members` (xuất danh sách thành viên ra `.txt`) & `/server roleinfo` (xem thông tin chi tiết vai trò).
+
+---
+
 ## v2.13.0 — 11/12/2026 • Chào/Bye Mem GZW, Cảm Ơn Boost (+Role & Test), Nhà Tù Jail & Minigame/Tiện Ích Mới
 
 ### Có gì mới

@@ -113,4 +113,30 @@ function armAutoDefer(interaction, { log = () => {} } = {}) {
   return () => { if (timer) { clearTimeout(timer); timer = null; } };
 }
 
-module.exports = { armAutoDefer, isEphemeral, delayFor, DEADLINE_MS };
+/**
+ * Gọi interaction.deferUpdate() an toàn cho button/select menu; trả về true nếu đã defer thành công,
+ * trả về false nếu interaction đã hết hạn (10062) hoặc đã được xác nhận trước đó (40060).
+ */
+async function safeDeferUpdate(interaction) {
+  if (!interaction || typeof interaction.deferUpdate !== 'function') return false;
+  if (interaction.deferred || interaction.replied) return true;
+  try {
+    await interaction.deferUpdate();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function safeDeferReply(interaction, options = undefined) {
+  if (!interaction || typeof interaction.deferReply !== 'function') return false;
+  if (interaction.deferred || interaction.replied) return true;
+  try {
+    await interaction.deferReply(options);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+module.exports = { armAutoDefer, safeDeferUpdate, safeDeferReply, isEphemeral, delayFor, DEADLINE_MS };

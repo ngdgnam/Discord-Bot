@@ -3,6 +3,10 @@
 const {
   SlashCommandBuilder,
   EmbedBuilder,
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  ComponentType,
   PermissionFlagsBits,
   ChannelType,
   MessageFlags
@@ -10,6 +14,7 @@ const {
 const eco = require('../../database/economy');
 const gzw = require('../../config/core');
 const counting = require('../../services/counting');
+const loot = require('../../services/lootium');
 const { GZW_COLORS, gzwEmbed } = require('../../services/theme');
 const { isSuper } = require('../../services/superAdmin');
 
@@ -59,6 +64,17 @@ module.exports = {
       .addIntegerOption((o) => o.setName('min').setDescription('Số nhỏ nhất (mặc định: 1)').setMinValue(0).setMaxValue(999999)))
     .addSubcommand((sub) => sub.setName('math').setDescription('Tính toán nhanh biểu thức toán học')
       .addStringOption((o) => o.setName('bieu-thuc').setDescription('Biểu thức cần tính (vd: (12+8)*3, sqrt(144), 2^10)').setRequired(true).setMaxLength(100)))
+    .addSubcommand((sub) => sub.setName('coinflip').setDescription('Tung đồng xu cược GZW Coin solo hoặc thách đấu thành viên khác')
+      .addStringOption((o) => o.setName('mat').setDescription('Chọn mặt đồng xu').setRequired(true).addChoices(
+        { name: '🪙 Ngửa (Heads)', value: 'heads' },
+        { name: '🦅 Sấp (Tails)', value: 'tails' }
+      ))
+      .addIntegerOption((o) => o.setName('cuoc').setDescription('Số GZW Coin cược (10 – 5000)').setRequired(true).setMinValue(10).setMaxValue(5000))
+      .addUserOption((o) => o.setName('doi-thu').setDescription('Thách đấu 1v1 với người chơi khác (bỏ trống = solo nhà cái)')))
+    .addSubcommand((sub) => sub.setName('dungeon').setDescription('Thám hiểm Hầm Ngục GZW — đi càng sâu thưởng càng lớn, tham sẽ mất trắng!')
+      .addIntegerOption((o) => o.setName('cuoc').setDescription('Số GZW Coin đầu tư (20 – 5000)').setRequired(true).setMinValue(20).setMaxValue(5000)))
+    .addSubcommand((sub) => sub.setName('cactpot').setDescription('Mini Cactpot 3x3 — lật 3 ô bí mật rồi chọn 1 hàng trúng thưởng tới x10!')
+      .addIntegerOption((o) => o.setName('cuoc').setDescription('Số GZW Coin cược (20 – 3000)').setRequired(true).setMinValue(20).setMaxValue(3000)))
 
     // ===== TÍCH HỢP HỆ THỐNG ĐẾM SỐ ĐẦY ĐỦ (/arcade count ...) =====
     .addSubcommandGroup((group) => group
@@ -392,6 +408,284 @@ module.exports = {
           })]
         });
       }
+    }
+
+    // ==================== /arcade coinflip | dungeon | cactpot (Lootium) ====================
+    if (sub === 'coinflip') {
+      const pick = interaction.options.getString('mat', true);
+      const bet = interaction.options.getInteger('cuoc', true);
+      const opponent = interaction.options.getUser('doi-thu');
+      const label = (v) => (v === 'heads' ? '🪙 Ngửa (Heads)' : '🦅 Sấp (Tails)');
+
+      const myWallet = eco.getWallet(guildId, userId);
+      if (myWallet.balance < bet) {
+        return interaction.reply({ content: `❌ Bạn chỉ có \`${myWallet.balance.toLocaleString('vi-VN')}\` ${gzw.currency.emoji}, không đủ cược **${bet}**!`, flags: MessageFlags.Ephemeral });
+      }
+
+      // Solo vs Nhà cái
+      if (!opponent || opponent.bot || opponent.id === userId) {
+        const result = Math.random() < 0.5 ? 'heads' : 'tails';
+        const win = pick === result;
+        const refId = `arcade:cf:${Date.now()}:${userId}`;
+        if (win) eco.addCoins(guildId, userId, bet, 'arcade', 'coinflip-win', refId);
+        else eco.spendCoins(guildId, userId, bet, 'arcade', 'coinflip-loss', refId);
+        eco.progressQuests(guildId, userId, 'play', 1);
+        const after = eco.getWallet(guildId, userId);
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: win ? GZW_COLORS.success : GZW_COLORS.danger,
+            section: 'GZW Arcade • Coinflip',
+            title: win ? '🪙 Tung Đồng Xu — THẮNG!' : '🪙 Tung Đồng Xu — THUA!',
+            description: `• **Bạn chọn:** ${label(pick)}\n• **Kết quả:** ${label(result)}\n• **Biến động:** ${win ? `✅ **+${bet.toLocaleString('vi-VN')}**` : `❌ **-${bet.toLocaleString('vi-VN')}**`} ${gzw.currency.emoji}\n• **Số dư:** \`${after.balance.toLocaleString('vi-VN')}\``
+          })]
+        });
+      }
+
+      // PvP Challenge
+      const oppWallet = eco.getWallet(guildId, opponent.id);
+      if (oppWallet.balance < bet) {
+        return interaction.reply({ content: `⚠️ <@${opponent.id}> hiện không đủ **${bet.toLocaleString('vi-VN')}** ${gzw.currency.emoji} để nhận kèo!`, flags: MessageFlags.Ephemeral });
+      }
+      const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId('cf_accept').setLabel('Chấp nhận kèo').setEmoji('🪙').setStyle(ButtonStyle.Success),
+        new ButtonBuilder().setCustomId('cf_decline').setLabel('Từ chối').setStyle(ButtonStyle.Secondary)
+      );
+      await interaction.reply({
+        content: `<@${opponent.id}>`,
+        embeds: [gzwEmbed(client, {
+          color: GZW_COLORS.primary,
+          section: 'GZW Arcade • Thách Đấu Coinflip',
+          title: '🪙 Kèo Coinflip 1v1!',
+          description: `<@${userId}> thách đấu <@${opponent.id}> với mức cược **${bet.toLocaleString('vi-VN')}** ${gzw.currency.emoji}!\n• <@${userId}> chọn: ${label(pick)}\n• <@${opponent.id}> sẽ cầm mặt còn lại. Bấm nút trong 30 giây!`
+        })],
+        components: [row],
+        allowedMentions: { users: [opponent.id] }
+      });
+      const msg = await interaction.fetchReply();
+      const collector = msg.createMessageComponentCollector({ componentType: ComponentType.Button, filter: (b) => b.user.id === opponent.id, time: 30_000, max: 1 });
+      collector.on('collect', async (btn) => {
+        if (btn.customId === 'cf_decline') {
+          return btn.update({ embeds: [gzwEmbed(client, { color: GZW_COLORS.warning, section: 'GZW Coinflip', description: `❌ <@${opponent.id}> đã từ chối kèo Coinflip.` })], components: [] });
+        }
+        if (eco.getWallet(guildId, userId).balance < bet || eco.getWallet(guildId, opponent.id).balance < bet) {
+          return btn.update({ content: '⚠️ Một trong hai người không còn đủ Coin để chốt kèo.', components: [] });
+        }
+        const result = Math.random() < 0.5 ? 'heads' : 'tails';
+        const winnerId = result === pick ? userId : opponent.id;
+        const loserId = winnerId === userId ? opponent.id : userId;
+        const ts = Date.now();
+        eco.spendCoins(guildId, loserId, bet, 'arcade', 'coinflip-pvp-loss', `cfpvp:l:${ts}:${loserId}`);
+        eco.addCoins(guildId, winnerId, bet, 'arcade', 'coinflip-pvp-win', `cfpvp:w:${ts}:${winnerId}`);
+        return btn.update({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.success,
+            section: 'GZW Arcade • Kết Quả Coinflip 1v1',
+            title: `🏆 <@${winnerId}> Chiến Thắng!`,
+            description: `• **Đồng xu ra:** ${label(result)}\n• **Người thắng:** <@${winnerId}> (**+${bet.toLocaleString('vi-VN')}** ${gzw.currency.emoji})\n• **Người thua:** <@${loserId}> (**-${bet.toLocaleString('vi-VN')}** ${gzw.currency.emoji})`
+          })],
+          components: []
+        });
+      });
+      collector.on('end', (c) => {
+        if (c.size === 0) interaction.editReply({ content: '⌛ Kèo Coinflip đã hết hạn (30s).', components: [] }).catch(() => {});
+      });
+      return;
+    }
+
+    if (sub === 'dungeon') {
+      const bet = interaction.options.getInteger('cuoc', true);
+      const spent = eco.spendCoins(guildId, userId, bet, 'dungeon', 'Vào Hầm Ngục GZW');
+      if (!spent.ok) {
+        return interaction.reply({ content: `❌ Bạn chỉ có \`${spent.balance.toLocaleString('vi-VN')}\` ${gzw.currency.emoji}, không đủ vào Hầm Ngục!`, flags: MessageFlags.Ephemeral });
+      }
+      eco.progressQuests(guildId, userId, 'play', 1);
+
+      const mults = [1.0, 1.3, 1.7, 2.3, 3.2, 5.0];
+      const trapChances = [0, 0.22, 0.28, 0.35, 0.42, 0.5];
+      let floor = 0;
+
+      const buildDungeon = (ended = false, note = '') => {
+        const currentLoot = Math.round(bet * mults[floor]);
+        const embed = gzwEmbed(client, {
+          color: ended ? (note.includes('Bẫy') ? GZW_COLORS.danger : GZW_COLORS.success) : GZW_COLORS.primary,
+          section: 'GZW Dungeon • Hầm Ngục Kho Báu',
+          title: `🏰 Hầm Ngục GZW — Tầng ${floor}/5`,
+          description: [
+            note || 'Bạn đang đứng trước cánh cửa Hầm Ngục. Đi càng sâu kho báu nhân càng lớn, nhưng tham lam gặp bẫy sẽ mất trắng!',
+            '',
+            `> 💰 **Kho báu hiện tại:** **${currentLoot.toLocaleString('vi-VN')}** ${gzw.currency.emoji} (\`x${mults[floor]}\`)`,
+            floor < 5 && !ended ? `> ⚠️ **Rủi ro tầng ${floor + 1}:** \`${Math.round(trapChances[floor + 1] * 100)}%\` gặp bẫy · Thưởng tiếp: \`x${mults[floor + 1]}\`` : null
+          ].filter(Boolean).join('\n')
+        });
+        const row = new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setCustomId('dng_next').setLabel(floor < 5 ? `Tiến vào Tầng ${floor + 1}` : 'Đã đến đáy').setEmoji('⚔️').setStyle(ButtonStyle.Primary).setDisabled(ended || floor >= 5),
+          new ButtonBuilder().setCustomId('dng_cashout').setLabel(`Rút lui (+${currentLoot} Coin)`).setEmoji('🏃').setStyle(ButtonStyle.Success).setDisabled(ended || floor === 0)
+        );
+        return { embeds: [embed], components: ended ? [] : [row] };
+      };
+
+      await interaction.reply(buildDungeon(false));
+      const msg = await interaction.fetchReply();
+      const collector = msg.createMessageComponentCollector({ componentType: ComponentType.Button, filter: (b) => b.user.id === userId, time: 60_000 });
+      let finished = false;
+
+      collector.on('collect', async (btn) => {
+        if (finished) return;
+        if (btn.customId === 'dng_cashout') {
+          finished = true;
+          collector.stop('cashout');
+          const payout = Math.round(bet * mults[floor]);
+          eco.addCoins(guildId, userId, payout, 'dungeon', `Rút lui tầng ${floor}`, `dng:${Date.now()}:${userId}`);
+          return btn.update(buildDungeon(true, `🏃 Bạn rút lui an toàn từ **Tầng ${floor}** và mang về **+${payout.toLocaleString('vi-VN')}** ${gzw.currency.emoji}!`));
+        }
+
+        floor += 1;
+        if (Math.random() < trapChances[floor]) {
+          finished = true;
+          collector.stop('trap');
+          return btn.update(buildDungeon(true, `💀 **Bẫy Hầm Ngục kích hoạt ở Tầng ${floor}!** Quái vật đã cướp sạch **${bet.toLocaleString('vi-VN')}** ${gzw.currency.emoji} của bạn!`));
+        }
+
+        if (floor >= 5) {
+          finished = true;
+          collector.stop('clear');
+          const payout = Math.round(bet * mults[5]);
+          eco.addCoins(guildId, userId, payout, 'dungeon', 'Chinh phục Tầng 5', `dng:${Date.now()}:${userId}`);
+          return btn.update(buildDungeon(true, `👑 **CHINH PHỤC ĐỈNH HẦM NGỤC TẦNG 5!** Bạn ôm trọn kho báu **+${payout.toLocaleString('vi-VN')}** ${gzw.currency.emoji} (\`x5.0\`)!`));
+        }
+        return btn.update(buildDungeon(false, `✨ Bạn vượt qua **Tầng ${floor}** an toàn và tìm thấy rương kho báu!`));
+      });
+
+      collector.on('end', (_, reason) => {
+        if (!finished && reason === 'time') {
+          if (floor > 0) {
+            const payout = Math.round(bet * mults[floor]);
+            eco.addCoins(guildId, userId, payout, 'dungeon', `Tự rút tầng ${floor}`, `dng:to:${Date.now()}:${userId}`);
+            interaction.editReply(buildDungeon(true, `⌛ Hết thời gian — tự động rút lui mang về **+${payout.toLocaleString('vi-VN')}** ${gzw.currency.emoji}!`)).catch(() => {});
+          } else {
+            eco.addCoins(guildId, userId, bet, 'dungeon', 'Hoàn tiền hết giờ', `dng:ref:${Date.now()}:${userId}`);
+            interaction.editReply(buildDungeon(true, '⌛ Hết thời gian, đã hoàn tiền cược.')).catch(() => {});
+          }
+        }
+      });
+      return;
+    }
+
+    if (sub === 'cactpot') {
+      const bet = interaction.options.getInteger('cuoc', true);
+      const spent = eco.spendCoins(guildId, userId, bet, 'cactpot', 'Chơi Mini Cactpot');
+      if (!spent.ok) {
+        return interaction.reply({ content: `❌ Bạn chỉ có \`${spent.balance.toLocaleString('vi-VN')}\` ${gzw.currency.emoji}, không đủ cược Cactpot!`, flags: MessageFlags.Ephemeral });
+      }
+      eco.progressQuests(guildId, userId, 'play', 1);
+
+      const board = loot.generateCactpotBoard();
+      const revealed = new Set([Math.floor(Math.random() * 9)]); // Mở sẵn 1 ô
+      const maxReveals = 4; // Tổng 4 ô được mở (1 mở sẵn + 3 người chơi chọn)
+      const LINES = {
+        r1: { label: 'Hàng 1', idx: [0, 1, 2] },
+        r2: { label: 'Hàng 2', idx: [3, 4, 5] },
+        r3: { label: 'Hàng 3', idx: [6, 7, 8] },
+        c1: { label: 'Cột 1', idx: [0, 3, 6] },
+        c2: { label: 'Cột 2', idx: [1, 4, 7] },
+        c3: { label: 'Cột 3', idx: [2, 5, 8] },
+        d1: { label: 'Chéo ↘', idx: [0, 4, 8] },
+        d2: { label: 'Chéo ↙', idx: [2, 4, 6] }
+      };
+
+      const renderCactpot = (phase = 'reveal', chosenLine = null) => {
+        const showAll = phase === 'done';
+        const rows = [];
+        for (let r = 0; r < 3; r++) {
+          const row = new ActionRowBuilder();
+          for (let c = 0; c < 3; c++) {
+            const idx = r * 3 + c;
+            const isOpen = showAll || revealed.has(idx);
+            const inChosen = chosenLine && LINES[chosenLine].idx.includes(idx);
+            row.addComponents(
+              new ButtonBuilder()
+                .setCustomId(`cp_cell_${idx}`)
+                .setLabel(isOpen ? String(board[idx]) : '?')
+                .setStyle(inChosen ? ButtonStyle.Success : (isOpen ? ButtonStyle.Primary : ButtonStyle.Secondary))
+                .setDisabled(showAll || phase === 'pick_line' || isOpen)
+            );
+          }
+          rows.push(row);
+        }
+
+        if (phase === 'pick_line') {
+          rows.push(
+            new ActionRowBuilder().addComponents(
+              new ButtonBuilder().setCustomId('cp_line_r1').setLabel('Hàng 1').setStyle(ButtonStyle.Success),
+              new ButtonBuilder().setCustomId('cp_line_r2').setLabel('Hàng 2').setStyle(ButtonStyle.Success),
+              new ButtonBuilder().setCustomId('cp_line_r3').setLabel('Hàng 3').setStyle(ButtonStyle.Success),
+              new ButtonBuilder().setCustomId('cp_line_d1').setLabel('Chéo ↘').setStyle(ButtonStyle.Primary)
+            ),
+            new ActionRowBuilder().addComponents(
+              new ButtonBuilder().setCustomId('cp_line_c1').setLabel('Cột 1').setStyle(ButtonStyle.Success),
+              new ButtonBuilder().setCustomId('cp_line_c2').setLabel('Cột 2').setStyle(ButtonStyle.Success),
+              new ButtonBuilder().setCustomId('cp_line_c3').setLabel('Cột 3').setStyle(ButtonStyle.Success),
+              new ButtonBuilder().setCustomId('cp_line_d2').setLabel('Chéo ↙').setStyle(ButtonStyle.Primary)
+            )
+          );
+        }
+
+        let desc;
+        if (phase === 'reveal') {
+          desc = `Lật thêm **${maxReveals - revealed.size} ô** bí mật (1–9), sau đó chọn 1 hàng/cột/chéo!\n> 🏆 Tổng = **6** → **x10 Jackpot** · Tổng = **24** → **x5** · Tổng = **8 / 23** → **x3**`;
+        } else if (phase === 'pick_line') {
+          desc = '🎯 Đã lật đủ 4 ô! Hãy chọn **1 Hàng / Cột / Đường chéo** để tính tổng và nhận thưởng!';
+        } else {
+          const line = LINES[chosenLine];
+          const sum = line.idx.reduce((s, idx) => s + board[idx], 0);
+          const mult = loot.CACTPOT_PAYOUT_MULT[sum] || 1;
+          const payout = Math.round(bet * mult);
+          desc = `🎯 Bạn chọn **${line.label}** (${line.idx.map((i) => board[i]).join(' + ')}) = **\`${sum}\`**!\n> 💰 Hệ số: **\`x${mult}\`** → Nhận **+${payout.toLocaleString('vi-VN')}** ${gzw.currency.emoji}!`;
+        }
+
+        return {
+          embeds: [gzwEmbed(client, {
+            color: showAll ? GZW_COLORS.success : GZW_COLORS.primary,
+            section: 'GZW Arcade • Mini Cactpot 3x3',
+            title: '🌵 Mini Cactpot GZW',
+            description: desc
+          })],
+          components: rows
+        };
+      };
+
+      await interaction.reply(renderCactpot('reveal'));
+      const msg = await interaction.fetchReply();
+      const collector = msg.createMessageComponentCollector({ componentType: ComponentType.Button, filter: (b) => b.user.id === userId, time: 60_000 });
+      let done = false;
+
+      collector.on('collect', async (btn) => {
+        if (done) return;
+        if (btn.customId.startsWith('cp_cell_')) {
+          const idx = Number(btn.customId.split('_')[2]);
+          revealed.add(idx);
+          const nextPhase = revealed.size >= maxReveals ? 'pick_line' : 'reveal';
+          return btn.update(renderCactpot(nextPhase));
+        }
+        if (btn.customId.startsWith('cp_line_')) {
+          done = true;
+          collector.stop('picked');
+          const key = btn.customId.replace('cp_line_', '');
+          const sum = LINES[key].idx.reduce((s, idx) => s + board[idx], 0);
+          const mult = loot.CACTPOT_PAYOUT_MULT[sum] || 1;
+          const payout = Math.round(bet * mult);
+          eco.addCoins(guildId, userId, payout, 'cactpot', `Cactpot sum=${sum} x${mult}`, `cp:${Date.now()}:${userId}`);
+          return btn.update(renderCactpot('done', key));
+        }
+      });
+
+      collector.on('end', () => {
+        if (!done) {
+          eco.addCoins(guildId, userId, bet, 'cactpot', 'Hoàn tiền hết giờ', `cp:ref:${Date.now()}:${userId}`);
+          interaction.editReply({ content: '⌛ Hết thời gian chơi Cactpot — đã hoàn tiền cược.', components: [] }).catch(() => {});
+        }
+      });
+      return;
     }
 
     // ==================== /arcade entertainment mới (color, spin, random, math) ====================

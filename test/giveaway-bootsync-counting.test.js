@@ -1,0 +1,100 @@
+'use strict';
+
+const os = require('node:os');
+const path = require('node:path');
+const fs = require('node:fs');
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+process.env.GZW_DB_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gzw-v217-')), 'bot.sqlite');
+process.env.ERROR_WEBHOOK_URL = '';
+process.env.BACKUP_WEBHOOK_URL = '';
+
+const counting = require('../src/services/counting');
+const giveaways = require('../src/services/giveaways');
+const bootSync = require('../src/services/bootSync');
+const giveawayCmd = require('../src/commands/community/giveaway');
+
+test('counting.syncGuildFromChannel reconciles DB lag after restart (prevents false double-count break)', async () => {
+  const G = 'g-sync-1';
+  // Giả lập DB bị cũ (đang ở số 7 do user HG đếm)
+  counting.saveSettings(G, {
+    channelId: 'ch-count',
+    currentCount: 7,
+    highScore: 7,
+    lastUserId: 'user-hg',
+    lastMessageId: 'msg-7'
+  });
+
+  // Nhưng trên kênh Discord thực tế Vua Hades đã đếm số 8 và bot đã tick ✅
+  const fakeMessages = new Map([
+    ['msg-8', {
+      id: 'msg-8',
+      content: '8',
+      createdTimestamp: 2000,
+      author: { id: 'user-hades', bot: false },
+      system: false,
+      reactions: { cache: new Map([['✅', { emoji: { name: '✅' }, me: true }]]) }
+    }],
+    ['msg-7', {
+      id: 'msg-7',
+      content: '7',
+      createdTimestamp: 1000,
+      author: { id: 'user-hg', bot: false },
+      system: false,
+      reactions: { cache: new Map([['✅', { emoji: { name: '✅' }, me: true }]]) }
+    }]
+  ]);
+
+  const fakeGuild = {
+    id: G,
+    client: { user: { id: 'bot-1' } },
+    channels: {
+      cache: new Map([['ch-count', {
+        id: 'ch-count',
+        isTextBased: () => true,
+        messages: { fetch: async () => fakeMessages }
+      }]])
+    }
+  };
+
+  const res = await counting.syncGuildFromChannel(fakeGuild);
+  assert.equal(res.synced, true);
+  assert.equal(res.count, 8);
+  assert.equal(res.lastUserId, 'user-hades');
+
+  const updated = counting.getSettings(G);
+  assert.equal(updated.currentCount, 8);
+  assert.equal(updated.lastUserId, 'user-hades');
+  assert.equal(updated.highScore, 8);
+});
+
+test('giveaway GZW UI renders active & ended cards and supports id + message-id', () => {
+  const json = giveawayCmd.data.toJSON();
+  assert.equal(json.name, 'giveaway');
+  const endSub = json.options.find((o) => o.name === 'end');
+  assert.ok(endSub.options.some((o) => o.name === 'message-id'));
+
+  const g = {
+    id: 1,
+    guildId: 'g-1',
+    channelId: 'ch-1',
+    prize: 'Daily giveaway 300k owo',
+    winners: 1,
+    hostId: '111',
+    endsAt: Date.now() + 60_000,
+    winnerIds: JSON.stringify(['222'])
+  };
+  const fakeClient = { user: { username: 'GZW Bot', displayAvatarURL: () => null }, users: { cache: new Map() } };
+  const activePayload = giveaways.buildMessage(g, false, { client: fakeClient, guild: { name: 'GZW Kosmos' } });
+  assert.ok(activePayload.content.includes('Giveaway đang diễn ra'));
+  assert.equal(activePayload.embeds.length, 1);
+
+  const endedPayload = giveaways.buildMessage(g, true, { client: fakeClient, guild: { name: 'GZW Kosmos' } });
+  assert.ok(endedPayload.content.includes('Giveaway đã kết thúc'));
+  assert.ok(endedPayload.embeds[0].data.description.includes('<@222>'));
+});
+
+test('bootSync exports syncAllActiveSystems', () => {
+  assert.equal(typeof bootSync.syncAllActiveSystems, 'function');
+});

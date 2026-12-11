@@ -1732,6 +1732,137 @@ db.exec(`
     jailedAt INTEGER NOT NULL,
     PRIMARY KEY (guildId, userId)
   );
+
+  -- ===== GZW ServerStats (Kênh đếm mem, bot, thông số server & mục tiêu) =====
+  CREATE TABLE IF NOT EXISTS server_stats_counters (
+    channelId TEXT PRIMARY KEY,
+    guildId TEXT NOT NULL,
+    type TEXT NOT NULL,
+    template TEXT NOT NULL,
+    roleId TEXT,
+    lastValue TEXT,
+    lastUpdatedAt INTEGER NOT NULL DEFAULT 0,
+    createdAt INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_ss_counters_guild ON server_stats_counters (guildId);
+
+  CREATE TABLE IF NOT EXISTS server_stats_goals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    type TEXT NOT NULL,
+    target INTEGER NOT NULL,
+    channelId TEXT,
+    announceChannelId TEXT,
+    template TEXT NOT NULL,
+    reached INTEGER NOT NULL DEFAULT 0,
+    reachedAt INTEGER NOT NULL DEFAULT 0,
+    createdAt INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_ss_goals_guild ON server_stats_goals (guildId);
+
+  -- ===== GZW TTS (Hệ thống Text-to-Speech đọc tin nhắn trong kênh Voice) =====
+  CREATE TABLE IF NOT EXISTS tts_settings (
+    guildId TEXT PRIMARY KEY,
+    channelId TEXT,
+    autoJoin INTEGER NOT NULL DEFAULT 1,
+    botIgnore INTEGER NOT NULL DEFAULT 1,
+    requireVoice INTEGER NOT NULL DEFAULT 1,
+    textInVoice INTEGER NOT NULL DEFAULT 1,
+    skipEmoji INTEGER NOT NULL DEFAULT 1,
+    xSaid INTEGER NOT NULL DEFAULT 0,
+    serverVoice TEXT NOT NULL DEFAULT 'vi',
+    speakingRate REAL NOT NULL DEFAULT 1.0,
+    maxLength INTEGER NOT NULL DEFAULT 200,
+    repeatedChars INTEGER NOT NULL DEFAULT 4,
+    requiredPrefix TEXT NOT NULL DEFAULT '',
+    requiredRoleId TEXT,
+    translateEnabled INTEGER NOT NULL DEFAULT 0,
+    translateLang TEXT NOT NULL DEFAULT 'vi',
+    updatedAt INTEGER NOT NULL DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS tts_user_prefs (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    voice TEXT,
+    nick TEXT,
+    speakingRate REAL,
+    updatedAt INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guildId, userId)
+  );
+
+  -- ===== GZW Lootium (Redeem Codes, Custom Rarities/Items, Gacha, Lottery, Trades) =====
+  CREATE TABLE IF NOT EXISTS loot_rarities (
+    guildId TEXT NOT NULL,
+    name TEXT NOT NULL,
+    chance REAL NOT NULL DEFAULT 10,
+    color TEXT NOT NULL DEFAULT '#7c3aed',
+    createdAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, name COLLATE NOCASE)
+  );
+
+  CREATE TABLE IF NOT EXISTS loot_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    name TEXT NOT NULL,
+    rarity TEXT NOT NULL,
+    value INTEGER NOT NULL DEFAULT 100,
+    emoji TEXT NOT NULL DEFAULT '🎁',
+    description TEXT NOT NULL DEFAULT '',
+    createdAt INTEGER NOT NULL,
+    UNIQUE (guildId, name COLLATE NOCASE)
+  );
+
+  CREATE TABLE IF NOT EXISTS loot_user_items (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    itemId INTEGER NOT NULL,
+    qty INTEGER NOT NULL DEFAULT 0,
+    updatedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId, itemId)
+  );
+
+  CREATE TABLE IF NOT EXISTS loot_codes (
+    guildId TEXT NOT NULL,
+    code TEXT NOT NULL,
+    coins INTEGER NOT NULL DEFAULT 0,
+    itemId INTEGER,
+    maxUses INTEGER NOT NULL DEFAULT 0,
+    usedCount INTEGER NOT NULL DEFAULT 0,
+    createdBy TEXT NOT NULL,
+    createdAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, code COLLATE NOCASE)
+  );
+
+  CREATE TABLE IF NOT EXISTS loot_code_claims (
+    guildId TEXT NOT NULL,
+    code TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    claimedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, code COLLATE NOCASE, userId)
+  );
+
+  CREATE TABLE IF NOT EXISTS loot_lottery (
+    guildId TEXT NOT NULL,
+    roundId INTEGER NOT NULL,
+    userId TEXT NOT NULL,
+    tickets INTEGER NOT NULL DEFAULT 0,
+    updatedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, roundId, userId)
+  );
+
+  CREATE TABLE IF NOT EXISTS loot_trades (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    fromUserId TEXT NOT NULL,
+    toUserId TEXT NOT NULL,
+    offerCoins INTEGER NOT NULL DEFAULT 0,
+    requestCoins INTEGER NOT NULL DEFAULT 0,
+    offerItemId INTEGER,
+    offerItemQty INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'pending',
+    createdAt INTEGER NOT NULL
+  );
 `);
 
 const tvChannelCols = db.prepare('PRAGMA table_info(temp_voice_channels)').all().map((c) => c.name);
