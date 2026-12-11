@@ -37,6 +37,14 @@ module.exports = {
     .addSubcommand((s) => s.setName('lottery').setDescription('Mua vé Xổ Số GZW (100 Coin/vé), xem quỹ thưởng hoặc quay số')
       .addIntegerOption((o) => o.setName('ve').setDescription('Số vé muốn mua (1–50, bỏ trống để xem quỹ thưởng)').setMinValue(1).setMaxValue(50))
       .addBooleanOption((o) => o.setName('quay-so').setDescription('(Admin) Quay số tìm người trúng giải ngay?')))
+    .addSubcommand((s) => s.setName('exchange').setDescription('Quy đổi giữa GZW Coin và Zeus (THE VEIL)')
+      .addStringOption((o) => o.setName('chieu').setDescription('Chọn hướng quy đổi').setRequired(true).addChoices(
+        { name: '🪙 100 GZW Coin → 1 💎 Zeus', value: 'coin_to_stone' },
+        { name: '💎 1 Zeus → 80 🪙 GZW Coin', value: 'stone_to_coin' }
+      ))
+      .addIntegerOption((o) => o.setName('so-luong').setDescription('Số lượng Zeus quy đổi (1–1000)').setRequired(true).setMinValue(1).setMaxValue(1000)))
+    .addSubcommand((s) => s.setName('reset-economy').setDescription('(Quản trị) Reset toàn bộ ví Coin, túi Custom Items và giao dịch của server')
+      .addBooleanOption((o) => o.setName('xac-nhan').setDescription('Chọn True để xác nhận reset toàn bộ kinh tế server').setRequired(true)))
 
     // /coin code <create|edit|delete|list>
     .addSubcommandGroup((g) => g
@@ -243,6 +251,50 @@ module.exports = {
           title: '💼 Hoàn Thành Công Việc!',
           description: `${res.job}\n\n> 💰 **Tiền công:** **+${res.earned.toLocaleString('vi-VN')}** ${gzw.currency.emoji}\n> 🏦 **Số dư hiện tại:** \`${res.balance.toLocaleString('vi-VN')}\` ${gzw.currency.emoji}`
         })]
+      });
+    }
+
+    if (sub === 'exchange') {
+      const direction = interaction.options.getString('chieu', true);
+      const amount = interaction.options.getInteger('so-luong', true);
+      const res = loot.exchangeCurrency(gid, uid, direction, amount);
+      if (!res.ok) {
+        const msgs = {
+          NO_VEIL_CHAR: '🕯️ Bạn chưa có nhân vật THE VEIL. Dùng `/veil start` để tạo nhân vật trước khi đổi Zeus!',
+          NOT_ENOUGH_COINS: `❌ Không đủ GZW Coin! Cần **${res.need?.toLocaleString('vi-VN')}** ${gzw.currency.emoji} (hiện có \`${res.balance?.toLocaleString('vi-VN')}\`).`,
+          NOT_ENOUGH_STONES: `❌ Không đủ Zeus! Cần **${res.need}** 💎 (hiện có \`${res.spiritStones}\`).`
+        };
+        return interaction.reply({ content: msgs[res.error] || '❌ Không thể quy đổi.', flags: MessageFlags.Ephemeral });
+      }
+      return interaction.reply({
+        embeds: [gzwEmbed(client, {
+          color: GZW_COLORS.success,
+          section: 'GZW Economy • Quy Đổi Tiền Tệ',
+          title: '💱 Quy Đổi Thành Công!',
+          description: [
+            `• **GZW Coin:** ${res.coinsDelta >= 0 ? `+**${res.coinsDelta.toLocaleString('vi-VN')}**` : `**${res.coinsDelta.toLocaleString('vi-VN')}**`} ${gzw.currency.emoji} (còn \`${res.balance.toLocaleString('vi-VN')}\`)`,
+            `• **Zeus:** ${res.stonesDelta >= 0 ? `+**${res.stonesDelta}**` : `**${res.stonesDelta}**`} 💎 (còn \`${res.spiritStones}\`)`
+          ].join('\n')
+        })]
+      });
+    }
+
+    if (sub === 'reset-economy') {
+      if (!isEcoAdmin(interaction)) {
+        return interaction.reply({ content: '❌ Cần quyền Quản trị máy chủ.', flags: MessageFlags.Ephemeral });
+      }
+      if (!interaction.options.getBoolean('xac-nhan', true)) {
+        return interaction.reply({ content: '⚠️ Vui lòng chọn `xac-nhan: True` để xác nhận reset toàn bộ kinh tế server.', flags: MessageFlags.Ephemeral });
+      }
+      const res = loot.resetGuildEconomy(gid);
+      return interaction.reply({
+        embeds: [gzwEmbed(client, {
+          color: GZW_COLORS.danger,
+          section: 'GZW Economy • Reset Server',
+          title: '🔄 Đã Reset Toàn Bộ Kinh Tế Server',
+          description: `• **Ví đã xoá:** \`${res.wallets}\`\n• **Túi Custom Items đã xoá:** \`${res.bags}\`\n• **Giao dịch đã xoá:** \`${res.trades}\``
+        })],
+        flags: MessageFlags.Ephemeral
       });
     }
 

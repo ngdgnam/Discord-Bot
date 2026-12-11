@@ -32,6 +32,8 @@ const GOAL_TYPES = {
 
 let schedulerTimer = null;
 const debouncedGuildTimers = new Map();
+const lastMemberFetchAt = new Map();
+const MEMBER_FETCH_COOLDOWN_MS = 5 * 60_000;
 
 function formatVnDate(now = new Date()) {
   const vn = new Date(now.getTime() + 7 * 60 * 60_000);
@@ -94,18 +96,28 @@ function resetGuildStats(guildId) {
 }
 
 async function computeMetrics(guild, { fetchMembers = false } = {}) {
-  if (fetchMembers && guild.members?.fetch) {
+  const cachedCount = guild.members?.cache?.size || 0;
+  const expectedCount = Number(guild.memberCount) || 0;
+  const now = Date.now();
+  const lastFetch = lastMemberFetchAt.get(guild.id) || 0;
+  const needFetch = fetchMembers || (expectedCount > 0 && cachedCount < expectedCount && (now - lastFetch >= MEMBER_FETCH_COOLDOWN_MS));
+
+  if (needFetch && guild.members?.fetch) {
+    lastMemberFetchAt.set(guild.id, now);
     await guild.members.fetch().catch(() => {});
   }
+
   const memberCache = guild.members?.cache;
-  const total = Number(guild.memberCount) || memberCache?.size || 0;
+  const total = expectedCount || memberCache?.size || 0;
   let bots = 0;
+  let humans = 0;
   if (memberCache && memberCache.size > 0) {
     for (const m of memberCache.values()) {
       if (m.user?.bot) bots += 1;
+      else humans += 1;
     }
   }
-  const members = Math.max(0, total - bots);
+  const members = (memberCache && memberCache.size >= total) ? humans : Math.max(0, total - bots);
   const chCache = guild.channels?.cache;
   let textChannels = 0;
   let voiceChannels = 0;

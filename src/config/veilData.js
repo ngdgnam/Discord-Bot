@@ -286,7 +286,7 @@ const ANOMALIES = [
     rulePuzzle: {
       prompt: 'Ngọn lửa trắng hỏi bạn về tội lỗi lớn nhất:',
       options: [
-        { id: 'r1', text: 'Giữ im lặng và đặt viên Linh Thạch vào tâm lửa.', correct: true },
+        { id: 'r1', text: 'Giữ im lặng và đặt viên Zeus vào tâm lửa.', correct: true },
         { id: 'r2', text: 'Kể ra toàn bộ bí mật của bản thân.', correct: false },
         { id: 'r3', text: 'Chạm tay vào ngọn lửa để chứng minh vô tội.', correct: false }
       ],

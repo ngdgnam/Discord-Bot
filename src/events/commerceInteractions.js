@@ -172,6 +172,33 @@ module.exports = {
             flags: MessageFlags.Ephemeral
           }).catch(() => {});
         }
+        if (TICKET_TYPES[typeKey].skipModal) {
+          await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+          const cooldownKey = `${guildId}:${interaction.user.id}:${typeKey}`;
+          markTicketOpened(cooldownKey);
+          try {
+            const order = createDraftOrder({
+              guildId,
+              userId: interaction.user.id,
+              customerName: interaction.user.username,
+              customerEmail: '',
+              customerNote: '',
+              status: 'TICKET'
+            });
+            const { channel } = await tickets.openTicket({
+              client, guild: interaction.guild, user: interaction.user, typeKey, form: [], settings, order
+            });
+            return interaction.editReply({
+              content: `✅ Đã tạo Ticket Partner của bạn tại <#${channel.id}>!\n📌 Vui lòng vào kênh và dùng lệnh \`/partner apply\` để điền đơn đăng ký.`
+            });
+          } catch (err) {
+            clearTicketCooldown(cooldownKey);
+            console.error('[ticket-open-partner]', err);
+            return interaction.editReply({
+              content: '❌ Không tạo được ticket. Nhờ quản trị viên kiểm tra quyền **Quản lý kênh / Quản lý vai trò** của bot và category ticket.'
+            });
+          }
+        }
         return interaction.showModal(tickets.buildTicketModal(typeKey, category));
       }
 

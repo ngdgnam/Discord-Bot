@@ -44,7 +44,7 @@ function buildMessage(g, ended = false, { client = null, guild = null } = {}) {
       ];
 
   const embed = gzwEmbed(client, {
-    color: ended ? GZW_COLORS.secondary : GZW_COLORS.primary,
+    color: ended ? (winners.length ? 0x22c55e : GZW_COLORS.secondary) : GZW_COLORS.primary,
     section: guild?.name || 'GZW Community • Giveaway',
     title: `🎁 ${g.prize}`,
     thumbnail: hostMeta.avatar || true,
@@ -100,16 +100,17 @@ async function endGiveaway(client, id) {
 
   const { ch, msg } = await refreshMessage(client, g, true);
   if (ch) {
+    const mentionUsers = [...new Set([...winners, g.hostId])];
     const winText = winners.length
       ? `» Chúc mừng, ${winners.map((w) => `<@${w}>`).join(', ')} đã thắng giveaway **__${g.prize}__** tổ chức bởi <@${g.hostId}> «`
-      : `😢 Giveaway **__${g.prize}__** kết thúc mà không có ai tham gia.`;
+      : `😢 Giveaway **__${g.prize}__** (tổ chức bởi <@${g.hostId}>) kết thúc mà không có ai tham gia.`;
 
     if (msg && typeof msg.reply === 'function') {
-      await msg.reply({ content: winText, allowedMentions: { users: winners, repliedUser: false } }).catch(async () => {
-        await ch.send({ content: winText, allowedMentions: { users: winners } }).catch(() => {});
+      await msg.reply({ content: winText, allowedMentions: { users: mentionUsers, repliedUser: false } }).catch(async () => {
+        await ch.send({ content: winText, allowedMentions: { users: mentionUsers } }).catch(() => {});
       });
     } else {
-      await ch.send({ content: winText, allowedMentions: { users: winners } }).catch(() => {});
+      await ch.send({ content: winText, allowedMentions: { users: mentionUsers } }).catch(() => {});
     }
   }
   return { g, winners };

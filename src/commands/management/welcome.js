@@ -4,16 +4,17 @@ const gzw = require('../../config/core');
 const mg = require('../../config/management');
 const perm = require('../../services/perm');
 const { DEFAULT_TITLE, createWelcomePayload } = require('../../services/welcome');
+const { createByePayload } = require('../../events/guildMemberRemove');
 
 function saveSetting(guildId, column, value) {
-  const allowedColumns = ['welcomeChannelId', 'welcomeMessage', 'welcomeTitle', 'autoRoleId'];
+  const allowedColumns = ['welcomeChannelId', 'welcomeMessage', 'welcomeTitle', 'autoRoleId', 'byeChannelId', 'byeMessage'];
   if (!allowedColumns.includes(column)) throw new Error('Unsupported welcome setting');
   db.prepare(`INSERT INTO guild_settings (guildId, ${column}) VALUES (?, ?)
     ON CONFLICT(guildId) DO UPDATE SET ${column} = excluded.${column}`).run(guildId, value);
 }
 
 function getSettings(guildId) {
-  return db.prepare('SELECT welcomeChannelId, welcomeMessage, welcomeTitle, autoRoleId FROM guild_settings WHERE guildId = ?').get(guildId) || {};
+  return db.prepare('SELECT welcomeChannelId, welcomeMessage, welcomeTitle, autoRoleId, byeChannelId, byeMessage FROM guild_settings WHERE guildId = ?').get(guildId) || {};
 }
 
 module.exports = {
@@ -33,7 +34,13 @@ module.exports = {
     .addSubcommand((subcommand) => subcommand.setName('autorole').setDescription('Tự gán role cho thành viên mới')
       .addRoleOption((option) => option.setName('role').setDescription('Role muốn gán').setRequired(true)))
     .addSubcommand((subcommand) => subcommand.setName('clear-autorole').setDescription('Tắt gán role tự động'))
-    .addSubcommand((subcommand) => subcommand.setName('status').setDescription('Xem cấu hình welcome hiện tại')),
+    .addSubcommand((subcommand) => subcommand.setName('bye-channel').setDescription('Chọn kênh gửi thông báo tạm biệt (tách riêng với welcome)')
+      .addChannelOption((option) => option.setName('channel').setDescription('Kênh văn bản').addChannelTypes(ChannelType.GuildText).setRequired(true)))
+    .addSubcommand((subcommand) => subcommand.setName('bye-message').setDescription('Đặt nội dung thông báo tạm biệt')
+      .addStringOption((option) => option.setName('text').setDescription('Hỗ trợ {user}, {tag}, {server}, {count}, {mention}, {id}').setRequired(true).setMaxLength(1000)))
+    .addSubcommand((subcommand) => subcommand.setName('bye-preview').setDescription('Xem trước embed tạm biệt'))
+    .addSubcommand((subcommand) => subcommand.setName('bye-off').setDescription('Tắt thông báo tạm biệt'))
+    .addSubcommand((subcommand) => subcommand.setName('status').setDescription('Xem cấu hình welcome & bye hiện tại')),
 
   async execute(interaction) {
     const denied = perm.require(interaction, 'admin');
@@ -79,15 +86,42 @@ module.exports = {
       return response('✅ Đã tắt gán role tự động.');
     }
 
+    if (subcommand === 'bye-channel') {
+      const channel = interaction.options.getChannel('channel');
+      const me = interaction.guild.members.me;
+      if (!channel.permissionsFor(me)?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks])) {
+        return response(`Bot cần quyền View Channel, Send Messages và Embed Links tại ${channel}.`);
+      }
+      saveSetting(guildId, 'byeChannelId', channel.id);
+      return response(`✅ Thông báo tạm biệt sẽ được gửi vào ${channel}.`);
+    }
+
+    if (subcommand === 'bye-message') {
+      saveSetting(guildId, 'byeMessage', interaction.options.getString('text'));
+      return response('✅ Đã lưu nội dung thông báo tạm biệt.');
+    }
+
+    if (subcommand === 'bye-preview') {
+      return interaction.reply({ ...createByePayload(interaction.member, getSettings(guildId)), flags: MessageFlags.Ephemeral });
+    }
+
+    if (subcommand === 'bye-off') {
+      saveSetting(guildId, 'byeChannelId', 'off');
+      return response('✅ Đã tắt thông báo tạm biệt.');
+    }
+
     const settings = getSettings(guildId);
     const channel = settings.welcomeChannelId ? interaction.guild.channels.cache.get(settings.welcomeChannelId) : null;
+    const byeCh = settings.byeChannelId && settings.byeChannelId !== 'off' ? interaction.guild.channels.cache.get(settings.byeChannelId) : null;
     const role = settings.autoRoleId ? interaction.guild.roles.cache.get(settings.autoRoleId) : null;
-    const embed = new EmbedBuilder().setColor(gzw.brandColor).setTitle('✉️ Cấu hình welcome')
+    const embed = new EmbedBuilder().setColor(gzw.brandColor).setTitle('✉️ Cấu hình Welcome & Bye')
       .addFields(
-        { name: 'Kênh', value: channel ? `${channel}` : 'Chưa đặt', inline: true },
+        { name: 'Kênh Welcome', value: channel ? `${channel}` : 'Chưa đặt (mặc định 1539497707834572800)', inline: true },
+        { name: 'Kênh Bye', value: settings.byeChannelId === 'off' ? 'Đang tắt' : (byeCh ? `${byeCh}` : 'Theo kênh Welcome'), inline: true },
         { name: 'Role tự động', value: role ? `${role}` : 'Tắt', inline: true },
-        { name: 'Tiêu đề', value: settings.welcomeTitle || DEFAULT_TITLE },
-        { name: 'Lời chào', value: settings.welcomeMessage || 'Lời chào mặc định' }
+        { name: 'Tiêu đề Welcome', value: settings.welcomeTitle || DEFAULT_TITLE },
+        { name: 'Lời chào Welcome', value: settings.welcomeMessage || 'Lời chào mặc định' },
+        { name: 'Lời tạm biệt Bye', value: settings.byeMessage || 'Lời tạm biệt mặc định' }
       );
     return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
   }

@@ -42,7 +42,7 @@ module.exports = {
           if (res.error === 'LOW_STAMINA') return interaction.reply({ content: `⚡ Thể lực không đủ (${res.stamina}/12).`, flags: MessageFlags.Ephemeral });
           const payload = veilCmd.buildProfilePayload(guildId, userId, interaction.user);
           return interaction.update({
-            content: `🧘 Tu luyện hoàn tất! **+${res.xpGain} Tu Vi**${res.stoneGain ? ` · **+${res.stoneGain} Linh Thạch**` : ''}`,
+            content: `🧘 Tu luyện hoàn tất! **+${res.xpGain} Tu Vi**${res.stoneGain ? ` · **+${res.stoneGain} Zeus**` : ''}`,
             ...payload
           });
         }
@@ -78,7 +78,7 @@ module.exports = {
             : `💀 Thất Bại Trước ${res.anomaly.name}`;
 
         const extra = res.outcome === 'won'
-          ? `\n🎁 **Phần thưởng:** +**${res.coins}** ${core.currency.emoji} · +**${res.xpGain} Tu Vi** · +**${res.stones} Linh Thạch**`
+          ? `\n🎁 **Phần thưởng:** +**${res.coins}** ${core.currency.emoji} · +**${res.xpGain} Tu Vi** · +**${res.stones} Zeus**`
           : '';
         const embed = new EmbedBuilder()
           .setColor(color)
@@ -93,7 +93,7 @@ module.exports = {
         const res = veil.solveRulePuzzle(guildId, userId, anomalyId, optionId);
         if (res.error) return interaction.reply({ content: '❌ Không thể giải đố quy luật lúc này.', flags: MessageFlags.Ephemeral });
         const msg = res.correct
-          ? `✅ **CHÍNH XÁC!** Bạn đã xác minh đúng quy luật của **${res.anomaly.id}**! (+30% Hồ sơ, +2 Linh Thạch, +35 Tu Vi, +6 SAN)\n> _${res.explanation}_`
+          ? `✅ **CHÍNH XÁC!** Bạn đã xác minh đúng quy luật của **${res.anomaly.id}**! (+30% Hồ sơ, +2 Zeus, +35 Tu Vi, +6 SAN)\n> _${res.explanation}_`
           : `❌ **SAI QUY LUẬT!** Bạn chịu phản phệ tinh thần (-12 SAN, +5 COR).\n> _${res.explanation}_`;
         return interaction.update({ content: msg, components: [] });
       }
@@ -110,7 +110,7 @@ module.exports = {
           .setDescription([
             res.ending.desc,
             '',
-            `🎁 **Phần thưởng:** +**${res.ending.rewardCoins}** ${core.currency.emoji} · +**${res.ending.rewardStones} Linh Thạch**`
+            `🎁 **Phần thưởng:** +**${res.ending.rewardCoins}** ${core.currency.emoji} · +**${res.ending.rewardStones} Zeus**`
           ].join('\n'));
         return interaction.update({ embeds: [embed], components: [] });
       }

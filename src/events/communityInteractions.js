@@ -1,4 +1,4 @@
-const { PermissionFlagsBits, MessageFlags } = require('discord.js');
+const { EmbedBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
 const db = require('../database/db');
 const gw = require('../services/giveaways');
 
@@ -35,7 +35,22 @@ module.exports = {
         db.prepare('DELETE FROM giveaway_entries WHERE giveawayId = ? AND userId = ?').run(gid, interaction.user.id);
         await interaction.reply({ content: '↩️ Bạn đã rút khỏi giveaway.', flags: MessageFlags.Ephemeral });
       } else {
-        await interaction.reply({ content: '🎉 Bạn đã tham gia giveaway. Bấm lại để rút.', flags: MessageFlags.Ephemeral });
+        await interaction.reply({ content: '🎉 Bạn đã tham gia giveaway! Tin nhắn xác nhận đã được gửi vào DM của bạn. Bấm lại để rút.', flags: MessageFlags.Ephemeral });
+        const dmEmbed = new EmbedBuilder()
+          .setColor(0x7c3aed)
+          .setTitle('🎉 Xác Nhận Tham Gia Giveaway')
+          .setDescription([
+            `Bạn đã đăng ký tham gia giveaway tại **${interaction.guild.name}**!`,
+            '',
+            `🎁 **Phần thưởng:** ${g.prize}`,
+            `👤 **Tổ chức bởi:** <@${g.hostId}>`,
+            `⏰ **Kết thúc:** <t:${Math.floor(g.endsAt / 1000)}:R> (<t:${Math.floor(g.endsAt / 1000)}:F>)`,
+            interaction.message?.url ? `🔗 **[Xem bài đăng Giveaway](${interaction.message.url})**` : ''
+          ].filter(Boolean).join('\n'))
+          .setThumbnail(interaction.guild.iconURL({ size: 256 }) || undefined)
+          .setFooter({ text: `Giveaway ID #${g.id} • Chúc bạn may mắn!` })
+          .setTimestamp();
+        interaction.user.send({ embeds: [dmEmbed] }).catch(() => {});
       }
       return interaction.message.edit(gw.buildMessage(g, false, { client, guild: interaction.guild })).catch(() => {});
     }

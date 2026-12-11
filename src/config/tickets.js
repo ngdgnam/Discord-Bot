@@ -44,15 +44,10 @@ const TICKET_TYPES = {
     color: COLORS.pink,
     categoryId: '1563631533728862258',
     channelPrefix: 'partner',
+    skipModal: true,
     modalTitle: '🤝 Đăng ký Partner • GZW',
-    greeting: 'Cảm ơn cậu đã quan tâm hợp tác cùng GZW! Đội ngũ sẽ xem thông tin và phản hồi sớm.',
-    fields: [
-      { id: 'representative', label: 'Đại diện server', placeholder: 'Tên / @tag người đại diện', required: true, max: 100 },
-      { id: 'server_link', label: 'Link Server', placeholder: 'https://discord.gg/...', required: true, max: 200 },
-      { id: 'server_name', label: 'Tên Server', required: true, max: 100 },
-      { id: 'members', label: 'Số lượng thành viên', placeholder: 'vd: 500', max: 20 },
-      { id: 'proposal', label: 'Nội dung muốn hợp tác', paragraph: true, max: 800 }
-    ]
+    greeting: 'Cảm ơn cậu đã quan tâm hợp tác cùng GZW!\n📌 **Vui lòng sử dụng lệnh `/partner apply` ngay tại kênh này để điền đơn đăng ký Partner**, đội ngũ Staff sẽ xem xét và phản hồi sớm nhất.',
+    fields: []
   },
   support: {
     emoji: '🛠️',

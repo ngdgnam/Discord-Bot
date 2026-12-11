@@ -180,6 +180,13 @@ async function openTicket({ client, guild, user, typeKey, dbType = typeKey, form
   });
   ticket = commerce.updateTicket(channel.id, { panelMessageId: card.id });
 
+  if (typeKey === 'partner') {
+    await channel.send({
+      content: `📌 <@${user.id}>, vui lòng sử dụng lệnh **/partner apply** ngay tại kênh này để điền đơn đăng ký Partner nhé!`,
+      allowedMentions: { users: [user.id] }
+    }).catch(() => {});
+  }
+
   const type = TICKET_TYPES[typeKey];
   await sendTicketLog(client, guild.id, {
     embeds: [new EmbedBuilder()

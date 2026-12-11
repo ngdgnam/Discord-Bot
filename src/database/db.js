@@ -1434,6 +1434,10 @@ if (!petColCols.includes('awakened')) db.exec('ALTER TABLE pet_collection ADD CO
 if (!petColCols.includes('transcended')) db.exec('ALTER TABLE pet_collection ADD COLUMN transcended INTEGER NOT NULL DEFAULT 0');
 if (!petColCols.includes('teamSlot')) db.exec('ALTER TABLE pet_collection ADD COLUMN teamSlot INTEGER NOT NULL DEFAULT 0');
 
+const byeSettingsCols = db.prepare('PRAGMA table_info(guild_settings)').all().map((c) => c.name);
+if (!byeSettingsCols.includes('byeChannelId')) db.exec('ALTER TABLE guild_settings ADD COLUMN byeChannelId TEXT');
+if (!byeSettingsCols.includes('byeMessage')) db.exec('ALTER TABLE guild_settings ADD COLUMN byeMessage TEXT');
+
 // ===== THE VEIL: Kỷ Nguyên Quỷ Dị & THE LOST ARCANA & GUILD RPG =====
 db.exec(`
   CREATE TABLE IF NOT EXISTS veil_characters (
@@ -1611,6 +1615,37 @@ db.exec(`
     action TEXT NOT NULL,
     detail TEXT NOT NULL DEFAULT '',
     createdAt INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS partner_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    channelId TEXT NOT NULL DEFAULT '',
+    userId TEXT NOT NULL,
+    representative TEXT NOT NULL,
+    serverLink TEXT NOT NULL,
+    serverName TEXT NOT NULL,
+    memberCount TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',
+    staffId TEXT NOT NULL DEFAULT '',
+    messageId TEXT NOT NULL DEFAULT '',
+    promotedAt INTEGER NOT NULL DEFAULT 0,
+    createdAt INTEGER NOT NULL,
+    updatedAt INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS loot_merges (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    resultItemId INTEGER NOT NULL,
+    ingredientAId INTEGER NOT NULL,
+    qtyA INTEGER NOT NULL DEFAULT 1,
+    ingredientBId INTEGER NOT NULL,
+    qtyB INTEGER NOT NULL DEFAULT 1,
+    costCoins INTEGER NOT NULL DEFAULT 0,
+    createdAt INTEGER NOT NULL,
+    UNIQUE(guildId, resultItemId)
   );
 
   -- ===== GZW TempVoice (Hệ thống tạo phòng Voice tạm thời /voice) =====

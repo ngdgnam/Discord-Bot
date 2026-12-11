@@ -10,6 +10,7 @@ const { getBotAvatar } = require('./theme');
 const { renderUpdateBanner } = require('./updateArt');
 
 const DEFAULT_UPDATE_CHANNEL_ID = '1579683145006055474';
+const DEFAULT_UPDATE_PING_ROLE_ID = '1580871264720125952';
 const CREDIT_USER_ID = '1015763488938938388';
 const CHANGELOG_PATH = path.join(__dirname, '..', 'config', 'changelog.json');
 const REPO_ROOT = path.join(__dirname, '..', '..');
@@ -326,13 +327,18 @@ function buildUpdatePayload(client, release, { ping = '' } = {}) {
   }
 
   const creditLine = `-# ✦ Bản phát hành chính thức • Phụ trách kỹ thuật: <@${creditId}>`;
-  const contentParts = [ping && String(ping).trim() ? String(ping).trim() : '', creditLine].filter(Boolean);
+  const rolePing = `<@&${DEFAULT_UPDATE_PING_ROLE_ID}>`;
+  const customPing = ping && String(ping).trim() ? String(ping).trim() : '';
+  const pingLine = customPing
+    ? (customPing.includes(DEFAULT_UPDATE_PING_ROLE_ID) ? customPing : `${rolePing} ${customPing}`)
+    : rolePing;
+  const contentParts = [pingLine, creditLine].filter(Boolean);
   const payload = {
     content: contentParts.join('\n'),
     embeds: [embed],
     files,
     allowedMentions: {
-      parse: ping && /@(everyone|here)/.test(String(ping)) ? ['everyone', 'roles'] : ['roles'],
+      parse: customPing && /@(everyone|here)/.test(customPing) ? ['everyone', 'roles'] : ['roles'],
       users: [creditId]
     }
   };

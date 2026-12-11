@@ -126,7 +126,7 @@ module.exports = {
       safety.audit(gid, interaction.user.id, 'giveaway.reroll', String(g.id), winners.join(','));
       return interaction.reply({
         content: `🔁 » Chúc mừng người thắng mới ${winners.map((w) => `<@${w}>`).join(', ')} đã thắng giveaway **__${g.prize}__** tổ chức bởi <@${g.hostId}> «`,
-        allowedMentions: { users: winners }
+        allowedMentions: { users: [...new Set([...winners, g.hostId])] }
       });
     }
   }

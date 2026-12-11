@@ -379,6 +379,114 @@ function generateCactpotBoard() {
   return nums;
 }
 
+/* ==================== Ghép vật phẩm (Item Merge) ==================== */
+function createMergeRecipe(guildId, { resultName, itemAName, qtyA = 1, itemBName, qtyB = 1, costCoins = 0 }) {
+  const result = getItemByName(guildId, resultName);
+  const itemA = getItemByName(guildId, itemAName);
+  const itemB = getItemByName(guildId, itemBName);
+  if (!result || !itemA || !itemB) return { ok: false, error: 'ITEM_NOT_FOUND' };
+  if (result.id === itemA.id || result.id === itemB.id) return { ok: false, error: 'SAME_RESULT' };
+
+  const qA = Math.max(1, Number(qtyA) || 1);
+  const qB = Math.max(1, Number(qtyB) || 1);
+  const cost = Math.max(0, Number(costCoins) || 0);
+  const now = Date.now();
+
+  db.prepare(`
+    INSERT INTO loot_merges (guildId, resultItemId, ingredientAId, qtyA, ingredientBId, qtyB, costCoins, createdAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(guildId, resultItemId) DO UPDATE SET
+      ingredientAId = excluded.ingredientAId,
+      qtyA = excluded.qtyA,
+      ingredientBId = excluded.ingredientBId,
+      qtyB = excluded.qtyB,
+      costCoins = excluded.costCoins
+  `).run(guildId, result.id, itemA.id, qA, itemB.id, qB, cost, now);
+
+  return { ok: true, result, itemA, qtyA: qA, itemB, qtyB: qB, costCoins: cost };
+}
+
+function listMergeRecipes(guildId) {
+  const rows = db.prepare('SELECT * FROM loot_merges WHERE guildId = ? ORDER BY id ASC').all(guildId);
+  return rows.map((r) => ({
+    ...r,
+    result: getItemById(r.resultItemId),
+    itemA: getItemById(r.ingredientAId),
+    itemB: getItemById(r.ingredientBId)
+  })).filter((r) => r.result && r.itemA && r.itemB);
+}
+
+const performMerge = db.transaction((guildId, userId, resultName) => {
+  const result = getItemByName(guildId, resultName);
+  if (!result) return { ok: false, error: 'ITEM_NOT_FOUND' };
+  const recipe = db.prepare('SELECT * FROM loot_merges WHERE guildId = ? AND resultItemId = ?').get(guildId, result.id);
+  if (!recipe) return { ok: false, error: 'RECIPE_NOT_FOUND' };
+
+  const itemA = getItemById(recipe.ingredientAId);
+  const itemB = getItemById(recipe.ingredientBId);
+  if (!itemA || !itemB) return { ok: false, error: 'ITEM_NOT_FOUND' };
+
+  if (recipe.ingredientAId === recipe.ingredientBId) {
+    const needTotal = recipe.qtyA + recipe.qtyB;
+    if (!removeUserItem(guildId, userId, recipe.ingredientAId, needTotal)) {
+      return { ok: false, error: 'MISSING_INGREDIENTS', itemA, qtyA: needTotal };
+    }
+  } else {
+    const bagA = db.prepare('SELECT qty FROM loot_user_items WHERE guildId = ? AND userId = ? AND itemId = ?').get(guildId, userId, recipe.ingredientAId)?.qty || 0;
+    const bagB = db.prepare('SELECT qty FROM loot_user_items WHERE guildId = ? AND userId = ? AND itemId = ?').get(guildId, userId, recipe.ingredientBId)?.qty || 0;
+    if (bagA < recipe.qtyA || bagB < recipe.qtyB) {
+      return { ok: false, error: 'MISSING_INGREDIENTS', itemA, qtyA: recipe.qtyA, itemB, qtyB: recipe.qtyB };
+    }
+    removeUserItem(guildId, userId, recipe.ingredientAId, recipe.qtyA);
+    removeUserItem(guildId, userId, recipe.ingredientBId, recipe.qtyB);
+  }
+
+  if (recipe.costCoins > 0) {
+    const paid = eco.spendCoins(guildId, userId, recipe.costCoins, 'merge', `Ghép ${result.name}`);
+    if (!paid.ok) throw new Error('INSUFFICIENT_COINS');
+  }
+
+  addUserItem(guildId, userId, result.id, 1);
+  return { ok: true, result, itemA, qtyA: recipe.qtyA, itemB, qtyB: recipe.qtyB, costCoins: recipe.costCoins };
+});
+
+/* ==================== Quy đổi tiền tệ (Currency Exchange) ==================== */
+function exchangeCurrency(guildId, userId, direction, amount) {
+  const qty = Math.floor(Number(amount) || 0);
+  if (qty <= 0) return { ok: false, error: 'INVALID_AMOUNT' };
+
+  const char = db.prepare('SELECT spiritStones FROM veil_characters WHERE guildId = ? AND userId = ?').get(guildId, userId);
+  if (!char) return { ok: false, error: 'NO_VEIL_CHAR' };
+
+  if (direction === 'coin_to_stone') {
+    const coinCost = qty * 100;
+    const paid = eco.spendCoins(guildId, userId, coinCost, 'exchange', `Đổi ${qty} Zeus`);
+    if (!paid.ok) return { ok: false, error: 'NOT_ENOUGH_COINS', need: coinCost, balance: paid.balance };
+    db.prepare('UPDATE veil_characters SET spiritStones = spiritStones + ?, updatedAt = ? WHERE guildId = ? AND userId = ?')
+      .run(qty, Date.now(), guildId, userId);
+    return { ok: true, direction, stonesDelta: qty, coinsDelta: -coinCost, balance: paid.balance, spiritStones: char.spiritStones + qty };
+  }
+
+  if (direction === 'stone_to_coin') {
+    if (char.spiritStones < qty) return { ok: false, error: 'NOT_ENOUGH_STONES', need: qty, spiritStones: char.spiritStones };
+    const coinGain = qty * 80;
+    db.prepare('UPDATE veil_characters SET spiritStones = spiritStones - ?, updatedAt = ? WHERE guildId = ? AND userId = ?')
+      .run(qty, Date.now(), guildId, userId);
+    const added = eco.addCoins(guildId, userId, coinGain, 'exchange', `Đổi ${qty} Zeus sang Coin`);
+    return { ok: true, direction, stonesDelta: -qty, coinsDelta: coinGain, balance: added.balance, spiritStones: char.spiritStones - qty };
+  }
+
+  return { ok: false, error: 'INVALID_DIRECTION' };
+}
+
+/* ==================== Reset kinh tế server ==================== */
+const resetGuildEconomy = db.transaction((guildId) => {
+  const wallets = db.prepare('DELETE FROM wallets WHERE guildId = ?').run(guildId).changes;
+  const bags = db.prepare('DELETE FROM loot_user_items WHERE guildId = ?').run(guildId).changes;
+  const trades = db.prepare('DELETE FROM loot_trades WHERE guildId = ?').run(guildId).changes;
+  return { wallets, bags, trades };
+});
+
 module.exports = {
   LOTTERY_TICKET_PRICE,
   CACTPOT_PAYOUT_MULT,
@@ -410,5 +518,10 @@ module.exports = {
   acceptTrade,
   cancelTrade,
   getTopBalances,
-  generateCactpotBoard
+  generateCactpotBoard,
+  createMergeRecipe,
+  listMergeRecipes,
+  performMerge,
+  exchangeCurrency,
+  resetGuildEconomy
 };

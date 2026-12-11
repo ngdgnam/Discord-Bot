@@ -84,7 +84,17 @@ module.exports = {
         .addUserOption((o) => o.setName('user').setDescription('Thành viên muốn xem (bỏ trống = bản thân)')))
       .addSubcommand((s) => s.setName('sell').setDescription('Bán Custom Item trong kho để nhận GZW Coin')
         .addStringOption((o) => o.setName('name').setDescription('Tên vật phẩm muốn bán').setRequired(true).setMaxLength(60))
-        .addIntegerOption((o) => o.setName('qty').setDescription('Số lượng muốn bán (mặc định 1)').setMinValue(1).setMaxValue(100)))),
+        .addIntegerOption((o) => o.setName('qty').setDescription('Số lượng muốn bán (mặc định 1)').setMinValue(1).setMaxValue(100)))
+      .addSubcommand((s) => s.setName('merge-list').setDescription('Xem tất cả công thức ghép vật phẩm (Item Merge)'))
+      .addSubcommand((s) => s.setName('merge').setDescription('Ghép nguyên liệu trong kho thành vật phẩm mới')
+        .addStringOption((o) => o.setName('ket-qua').setDescription('Tên vật phẩm kết quả muốn ghép').setRequired(true).setMaxLength(60)))
+      .addSubcommand((s) => s.setName('merge-create').setDescription('(Quản trị) Tạo công thức ghép 2 vật phẩm thành vật phẩm mới')
+        .addStringOption((o) => o.setName('ket-qua').setDescription('Tên vật phẩm kết quả').setRequired(true).setMaxLength(60))
+        .addStringOption((o) => o.setName('nguyen-lieu-1').setDescription('Tên nguyên liệu 1').setRequired(true).setMaxLength(60))
+        .addStringOption((o) => o.setName('nguyen-lieu-2').setDescription('Tên nguyên liệu 2').setRequired(true).setMaxLength(60))
+        .addIntegerOption((o) => o.setName('sl-1').setDescription('Số lượng nguyên liệu 1 (mặc định 1)').setMinValue(1).setMaxValue(50))
+        .addIntegerOption((o) => o.setName('sl-2').setDescription('Số lượng nguyên liệu 2 (mặc định 1)').setMinValue(1).setMaxValue(50))
+        .addIntegerOption((o) => o.setName('phi-coin').setDescription('Phí ghép bằng GZW Coin (mặc định 0)').setMinValue(0).setMaxValue(1000000)))),
 
   async execute(interaction, client) {
     const guildId = interaction.guildId;
@@ -252,6 +262,78 @@ module.exports = {
         return interaction.reply({
           content: ok ? `✅ Đã thu hồi **${qty}x ${item.emoji} ${item.name}** của <@${target.id}>.` : `❌ <@${target.id}> không có đủ số lượng vật phẩm này.`,
           flags: MessageFlags.Ephemeral
+        });
+      }
+      if (sub === 'merge-list') {
+        const list = loot.listMergeRecipes(guildId);
+        const lines = list.length
+          ? list.slice(0, 20).map((r) =>
+              `${r.itemA.emoji} **${r.itemA.name}** x\`${r.qtyA}\` + ${r.itemB.emoji} **${r.itemB.name}** x\`${r.qtyB}\`${r.costCoins ? ` + \`${r.costCoins.toLocaleString('vi-VN')}\` ${gzw.currency.emoji}` : ''} → ${r.result.emoji} **${r.result.name}**`
+            )
+          : ['*Chưa có công thức ghép vật phẩm nào. Admin dùng `/market item merge-create` để tạo.*'];
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.primary,
+            section: 'GZW Market • Ghép Vật Phẩm',
+            title: `⚗️ Công Thức Item Merge (${list.length})`,
+            description: lines.join('\n')
+          })]
+        });
+      }
+      if (sub === 'merge-create') {
+        if (!isMarketAdmin(interaction)) {
+          return interaction.reply({ content: '❌ Cần quyền Quản lý máy chủ.', flags: MessageFlags.Ephemeral });
+        }
+        const res = loot.createMergeRecipe(guildId, {
+          resultName: interaction.options.getString('ket-qua', true),
+          itemAName: interaction.options.getString('nguyen-lieu-1', true),
+          itemBName: interaction.options.getString('nguyen-lieu-2', true),
+          qtyA: interaction.options.getInteger('sl-1') ?? 1,
+          qtyB: interaction.options.getInteger('sl-2') ?? 1,
+          costCoins: interaction.options.getInteger('phi-coin') ?? 0
+        });
+        if (!res.ok) {
+          return interaction.reply({
+            content: res.error === 'SAME_RESULT'
+              ? '❌ Vật phẩm kết quả không được trùng với nguyên liệu.'
+              : '❌ Không tìm thấy một trong các vật phẩm đã nhập.',
+            flags: MessageFlags.Ephemeral
+          });
+        }
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.success,
+            section: 'GZW Market • Item Merge',
+            title: '⚗️ Đã Tạo Công Thức Ghép Mới',
+            description: `${res.itemA.emoji} **${res.itemA.name}** x\`${res.qtyA}\` + ${res.itemB.emoji} **${res.itemB.name}** x\`${res.qtyB}\`${res.costCoins ? ` + \`${res.costCoins.toLocaleString('vi-VN')}\` ${gzw.currency.emoji}` : ''} → ${res.result.emoji} **${res.result.name}**`
+          })],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+      if (sub === 'merge') {
+        const resultName = interaction.options.getString('ket-qua', true);
+        let res;
+        try {
+          res = loot.performMerge(guildId, interaction.user.id, resultName);
+        } catch (err) {
+          if (err.message === 'INSUFFICIENT_COINS') {
+            return interaction.reply({ content: '❌ Bạn không đủ GZW Coin để trả phí ghép!', flags: MessageFlags.Ephemeral });
+          }
+          throw err;
+        }
+        if (!res.ok) {
+          const msg = res.error === 'MISSING_INGREDIENTS'
+            ? `❌ Thiếu nguyên liệu! Cần ${res.itemA.emoji} **${res.itemA.name}** x\`${res.qtyA}\`${res.itemB ? ` và ${res.itemB.emoji} **${res.itemB.name}** x\`${res.qtyB}\`` : ''}.`
+            : '❌ Không tìm thấy công thức ghép cho vật phẩm này.';
+          return interaction.reply({ content: msg, flags: MessageFlags.Ephemeral });
+        }
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.success,
+            section: 'GZW Market • Ghép Thành Công',
+            title: `⚗️ Nhận Được ${res.result.emoji} ${res.result.name}!`,
+            description: `Bạn đã ghép thành công ${res.itemA.emoji} **${res.itemA.name}** x\`${res.qtyA}\` + ${res.itemB.emoji} **${res.itemB.name}** x\`${res.qtyB}\` thành **1x ${res.result.emoji} ${res.result.name}**!`
+          })]
         });
       }
     }

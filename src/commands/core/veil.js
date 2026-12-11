@@ -49,7 +49,7 @@ function buildProfilePayload(guildId, userId, discordUser) {
         name: '🔮 Tu vi & Tài nguyên',
         value: [
           `Tu vi: **${char.realmXp}${nextRealm ? `/${nextRealm.xpNeed}` : ' (Đỉnh)'}**`,
-          `Linh Thạch: **${char.spiritStones}** · Phong Ấn: **${char.ancientSeals}**`,
+          `Zeus: **${char.spiritStones}** · Phong Ấn: **${char.ancientSeals}**`,
           `Quỷ Khí đang đeo: **${eff.equipped.length}**`
         ].join('\n'),
         inline: false
@@ -120,7 +120,7 @@ module.exports = {
       .setName('profile')
       .setDescription('Xem hồ sơ nhân vật THE VEIL (SAN, COR, Cảnh giới, Chỉ số)')
       .addUserOption((o) => o.setName('nguoi').setDescription('Xem hồ sơ người chơi khác (tuỳ chọn)')))
-    .addSubcommand((sub) => sub.setName('train').setDescription('Tu luyện hấp thụ linh khí để tăng Tu Vi & Linh Thạch'))
+    .addSubcommand((sub) => sub.setName('train').setDescription('Tu luyện hấp thụ linh khí để tăng Tu Vi & Zeus'))
     .addSubcommand((sub) => sub.setName('breakthrough').setDescription('Đột phá lên Cảnh Giới tiếp theo'))
     .addSubcommand((sub) => sub
       .setName('map')
@@ -203,7 +203,7 @@ module.exports = {
       if (res.error === 'COOLDOWN') return interaction.reply({ content: `⏳ Cần nghỉ **${res.waitSec}s** trước khi tiếp tục tu luyện.`, flags: MessageFlags.Ephemeral });
       if (res.error === 'LOW_STAMINA') return interaction.reply({ content: `⚡ Thể lực không đủ (${res.stamina}/12). Chờ hồi phục tự động!`, flags: MessageFlags.Ephemeral });
       return interaction.reply({
-        content: `🧘 **Tu luyện hoàn tất!** +**${res.xpGain} Tu Vi**${res.stoneGain ? ` · +**${res.stoneGain} Linh Thạch**` : ''} · Hồi phục một phần HP/SP.`
+        content: `🧘 **Tu luyện hoàn tất!** +**${res.xpGain} Tu Vi**${res.stoneGain ? ` · +**${res.stoneGain} Zeus**` : ''} · Hồi phục một phần HP/SP.`
       });
     }
 
@@ -211,7 +211,7 @@ module.exports = {
       const res = veil.breakthroughRealm(guildId, userId);
       if (res.error === 'MAX_REALM') return interaction.reply({ content: '👑 Bạn đã đạt cảnh giới tối cao **Đạo Chủ (Bậc 10)**!', flags: MessageFlags.Ephemeral });
       if (res.error === 'NEED_XP') return interaction.reply({ content: `⏳ Chưa đủ Tu Vi để đột phá **${res.nextRealm.name}**: **${res.currentXp}/${res.needXp}** XP.`, flags: MessageFlags.Ephemeral });
-      if (res.error === 'NEED_STONES') return interaction.reply({ content: `💎 Cần **${res.needStones} Linh Thạch** để đột phá **${res.nextRealm.name}** (hiện có ${res.currentStones}).`, flags: MessageFlags.Ephemeral });
+      if (res.error === 'NEED_STONES') return interaction.reply({ content: `💎 Cần **${res.needStones} Zeus** để đột phá **${res.nextRealm.name}** (hiện có ${res.currentStones}).`, flags: MessageFlags.Ephemeral });
       return interaction.reply({
         content: `⚡ **ĐỘT PHÁ THÀNH CÔNG!** Bạn đã bước vào cảnh giới **${res.nextRealm.name} (Bậc ${res.nextRealm.level})**! (+${res.nextRealm.hpBonus} HP, +${res.nextRealm.atkBonus} ATK, +${res.nextRealm.defBonus} DEF)`
       });
@@ -252,7 +252,7 @@ module.exports = {
           `> _"${res.anomaly.sign}"_`,
           '',
           `📂 **Hồ sơ giải mã:** **${res.clueRes.discoveryPct}%** (${res.clueRes.cluesFound} manh mối)`,
-          `🪙 **+${res.coinsGain}** ${core.currency.emoji} · **+18 Tu Vi**${res.stoneGain ? ' · 💎 **+1 Linh Thạch**' : ''}`,
+          `🪙 **+${res.coinsGain}** ${core.currency.emoji} · **+18 Tu Vi**${res.stoneGain ? ' · 💎 **+1 Zeus**' : ''}`,
           `🧠 SAN: **-${res.sanLoss}** (${res.character.san}/100) · 🩸 COR: **+${res.corGain}** (${res.character.cor}/100)`,
           res.foundArtifact ? `\n🏺 **NHẶT ĐƯỢC QUỶ KHÍ:** ${res.foundArtifact.emoji} **${res.foundArtifact.name}** (${res.foundArtifact.tierName})!` : '',
           res.foundMemory ? `\n🧩 **MỞ KHÓA KÝ ỨC:** **${res.foundMemory.title}** — _${res.foundMemory.desc}_` : '',
