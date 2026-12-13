@@ -94,10 +94,12 @@ function saveSocialSettings(guildId, patch = {}) {
   return getSocialSettings(guildId);
 }
 
-function buildConfessionPanelPayload() {
+function buildConfessionPanelPayload(guildId = null) {
+  const cPro = require('./confessionPro');
+  const cfg = cPro.getCustomConfig(guildId);
   const embed = new EmbedBuilder()
-    .setColor(0x8b5cf6)
-    .setTitle('🕊️ Góc Confession Ẩn Danh • GZW Community')
+    .setColor(cPro.parseHexColor(cfg.confessionColor, 0x8b5cf6))
+    .setTitle(cfg.confessionMenuTitle || '🕊️ Góc Confession Ẩn Danh • GZW Community')
     .setDescription([
       '> Bạn có điều muốn tâm sự, tỏ tình, hỏi đáp hay chia sẻ ẩn danh?',
       '> Bấm **✉️ Viết Confession** bên dưới (hoặc dùng `/confession send`) — danh tính luôn được bảo mật.',
@@ -143,10 +145,15 @@ async function resolveConfessionChannel(guild) {
 }
 
 function buildConfessionEmbed(row) {
+  const cPro = require('./confessionPro');
+  const cfg = cPro.getCustomConfig(row.guildId);
   const topicMeta = CONFESSION_TOPICS[row.topic] || CONFESSION_TOPICS.general;
+  const authorTitle = cfg.confessionPostTitle
+    ? `${cfg.confessionPostTitle.replace(/\{seq\}/gi, String(row.seq))}`
+    : `${topicMeta.name} • Confession #${row.seq}`;
   const embed = new EmbedBuilder()
-    .setColor(topicMeta.color)
-    .setAuthor({ name: `${topicMeta.name} • Confession #${row.seq}` })
+    .setColor(cfg.confessionColor ? cPro.parseHexColor(cfg.confessionColor, topicMeta.color) : topicMeta.color)
+    .setAuthor({ name: authorTitle.slice(0, 256) })
     .setDescription(row.content)
     .setFooter({
       text: row.authorTag
@@ -180,6 +187,9 @@ function buildConfessionComponents(row) {
 }
 
 async function postConfession(guild, { content, topic = 'general', anonymous = true, authorUser = null, imageUrl = null, bypassApproval = false }) {
+  if (authorUser?.id && require('./confessionPro').isBanned(guild.id, authorUser.id)) {
+    return { error: 'BANNED' };
+  }
   const channel = await resolveConfessionChannel(guild);
   if (!channel) return { error: 'NO_CHANNEL' };
 

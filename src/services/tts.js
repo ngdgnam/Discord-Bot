@@ -302,8 +302,24 @@ function createPcmStreamFromMp3(mp3Buffer, speakingRate = 1.0) {
 
 // ==================== VOICE CONNECTION & QUEUE ====================
 
+/**
+ * Bot nhạc đang chiếm kết nối voice của server: TTS không được vào/rời/gắn player,
+ * nếu không âm nhạc sẽ bị cắt (subscribe của TTS thay thế subscribe của nhạc).
+ */
+function isMusicBusy(guildId) {
+  try {
+    const music = require('./music');
+    return typeof music.isPlayingInGuild === 'function' && music.isPlayingInGuild(guildId);
+  } catch {
+    return false;
+  }
+}
+
 async function joinChannel(voiceChannel) {
   const guild = voiceChannel.guild;
+  if (isMusicBusy(guild.id)) {
+    throw new Error('Bot đang phát nhạc (/music) trong server này — hãy dừng nhạc trước khi dùng TTS.');
+  }
   let conn = getVoiceConnection(guild.id);
   if (conn && conn.joinConfig.channelId !== voiceChannel.id) {
     try { conn.destroy(); } catch { /* ignore */ }
@@ -325,6 +341,7 @@ async function joinChannel(voiceChannel) {
 }
 
 function leaveChannel(guildId) {
+  if (isMusicBusy(guildId)) return false; // không phá kết nối voice của nhạc (dùng /music stop)
   const session = guildSessions.get(guildId);
   if (session) {
     session.queue.length = 0;
@@ -353,6 +370,10 @@ function clearQueue(guildId) {
 async function processQueue(guildId) {
   const session = guildSessions.get(guildId);
   if (!session || session.playing || session.queue.length === 0) return;
+  if (isMusicBusy(guildId)) {
+    session.queue.length = 0;
+    return;
+  }
 
   const conn = getVoiceConnection(guildId);
   if (!conn) {
@@ -379,12 +400,9 @@ async function processQueue(guildId) {
 
 async function enqueueSpeech(guild, voiceChannel, { text, lang = 'vi', speakingRate = 1.0 }) {
   // Kiểm tra xem bot nhạc có đang phát không để tránh đè audio của /music
-  try {
-    const music = require('./music');
-    if (typeof music.isPlayingInGuild === 'function' && music.isPlayingInGuild(guild.id)) {
-      return { ok: false, error: 'MUSIC_ACTIVE' };
-    }
-  } catch { /* bỏ qua */ }
+  if (isMusicBusy(guild.id)) {
+    return { ok: false, error: 'MUSIC_ACTIVE' };
+  }
 
   await joinChannel(voiceChannel);
   const session = getSession(guild.id);
@@ -509,6 +527,7 @@ module.exports = {
   splitChunks,
   translateText,
   fetchTtsMp3Buffer,
+  isMusicBusy,
   joinChannel,
   leaveChannel,
   clearQueue,

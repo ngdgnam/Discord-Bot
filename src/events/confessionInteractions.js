@@ -36,7 +36,7 @@ module.exports = {
           new ActionRowBuilder().addComponents(
             new TextInputBuilder()
               .setCustomId('topic')
-              .setLabel('Chủ đề (tâm sự / tình cảm / học tập / hài / hỏi)')
+              .setLabel('Chủ đề (tâm sự/tình cảm/học tập/hài/hỏi)')
               .setStyle(TextInputStyle.Short)
               .setValue('Tâm sự')
               .setRequired(false)
@@ -180,6 +180,9 @@ module.exports = {
         else if (/hài|vui|meme|funny/.test(rawTopic)) topic = 'funny';
         else if (/hỏi|đáp|question/.test(rawTopic)) topic = 'question';
 
+        if (require('../services/confessionPro').isBanned(interaction.guildId, interaction.user.id)) {
+          return interaction.reply({ content: '🚫 Bạn đang bị hạn chế gửi Confession tại máy chủ này.', flags: MessageFlags.Ephemeral });
+        }
         const res = await social.postConfession(interaction.guild, {
           content,
           topic,

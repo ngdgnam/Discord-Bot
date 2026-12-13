@@ -27,6 +27,11 @@ module.exports = {
     try { require('../services/serverLogs').attach(client); } catch (err) { console.error('⚠️  Lỗi gắn serverLogs:', err.message); }
     try { require('../services/serverStats').startScheduler(client); } catch (err) { console.error('⚠️  Lỗi bật serverStats:', err.message); }
 
+    // Chuẩn bị sẵn yt-dlp/ffmpeg (tự tải & cập nhật bản mới) để lần phát nhạc đầu tiên không bị chậm hay lỗi do bản cũ
+    try {
+      require('../services/music').warmup().catch(() => {});
+    } catch { /* bỏ qua */ }
+
     // Khôi phục ngay lập tức các phiên nhạc đang phát trước khi restart (vào lại voice & phát tiếp đúng giây đang dở)
     try {
       require('../services/music').restoreMusicSessions(client).catch((err) => {

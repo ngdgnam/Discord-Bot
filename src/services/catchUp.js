@@ -18,6 +18,7 @@
 
 const db = require('../database/db');
 const { dispatchWelcome } = require('./welcome');
+const { fetchGuildMembersSafe } = require('./memberFetch');
 
 const MAX_ATTEMPTS = 3;
 const STALE_PENDING_MS = 5 * 60_000;       // lượt 'pending' treo quá lâu (bot chết giữa chừng) thì cho xử lý lại
@@ -143,13 +144,19 @@ async function runCatchUp(client, { reason = 'sweep', fullFetch = false, pace = 
 
     for (const guild of client.guilds.cache.values()) {
       if (budget <= 0) { complete = false; break; }
-      try {
-        if (fullFetch || guild.members.cache.size < Math.min(guild.memberCount || 0, 50)) {
-          await guild.members.fetch({ time: 60_000 });
+      const needFull = fullFetch || guild.members.cache.size < Math.min(guild.memberCount || 0, 50);
+      if (needFull) {
+        const fetchRes = await fetchGuildMembersSafe(guild, { force: false, time: 60_000 });
+        if (!fetchRes.ok) {
+          complete = false;
+          if (fetchRes.rateLimited && fetchRes.retryMs > 0) {
+            setTimeout(() => {
+              runCatchUp(client, { reason: 'sweep', fullFetch: true }).catch(() => {});
+            }, fetchRes.retryMs).unref?.();
+          } else if (fetchRes.error) {
+            console.warn(`⚠️  [catch-up] Không tải được danh sách thành viên ${guild.name}: ${fetchRes.error.message} (dùng cache)`);
+          }
         }
-      } catch (error) {
-        console.warn(`⚠️  [catch-up] Không tải được danh sách thành viên ${guild.name}: ${error.message} (dùng cache)`);
-        complete = false;
       }
 
       const settings = getSettings(guild.id);

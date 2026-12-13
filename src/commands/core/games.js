@@ -6,6 +6,8 @@ const safety = require('../../database/safety');
 const { checkAutoAchievements, flashNotice } = require('../../services/coreLogic');
 const { coin, fmt } = require('../../services/coreUi');
 const gzw = require('../../config/core');
+const party = require('../../services/partyGames');
+const { GZW_COLORS, gzwEmbed } = require('../../services/theme');
 
 const G = gzw.games;
 const LETTERS = ['A', 'B', 'C', 'D'];
@@ -286,20 +288,64 @@ module.exports = {
   cooldown: 3,
   data: new SlashCommandBuilder()
     .setName('games')
-    .setDescription('Game Hub: quiz, duel, xem trận')
+    .setDescription('GZW Game Hub: Quiz, Duel, Bài Gâu Gâu, Mèo Chan, Tiến Lên, Mậu Binh & Cờ Tỷ Phú')
     .addSubcommand((s) => s.setName('play').setDescription('Quiz solo — trả lời đúng để nhận coin (miễn phí)'))
     .addSubcommand((s) => s.setName('duel').setDescription('Thách đấu quiz với thành viên khác (không cược)')
       .addUserOption((o) => o.setName('doi-thu').setDescription('Đối thủ').setRequired(true)))
     .addSubcommand((s) => s.setName('watch').setDescription('Xem các trận đang diễn ra'))
     .addSubcommand((s) => s.setName('rules').setDescription('Luật và giới hạn của Game Hub'))
-    .addSubcommand((s) => s.setName('history').setDescription('Lịch sử trận của bạn')),
+    .addSubcommand((s) => s.setName('history').setDescription('Lịch sử trận của bạn'))
+    .addSubcommand((s) => s.setName('baigaugau').setDescription('Mở bàn Bài Gâu Gâu (UNO GZW): đánh bài trùng màu trùng số, hết bài trước thắng'))
+    .addSubcommand((s) => s.setName('meochan').setDescription('Mở bàn Mèo Chan: đánh bài mèo, đừng làm Đại Ca quạu quá 10!'))
+    .addSubcommand((s) => s.setName('chocameo').setDescription('Mở phiên Chợ Cá Mèo: cùng úp lá cá, sạp đầy thì ôm cả sạp'))
+    .addSubcommand((s) => s.setName('bangmeo').setDescription('Mở bàn Băng Mèo Phố: 2–6 người hợp sức xây băng mèo đánh trùm khu phố'))
+    .addSubcommand((s) => s.setName('tienlen').setDescription('Mở bàn Tiến Lên GZW: Tiến Lên miền Nam 2–4 người'))
+    .addSubcommand((s) => s.setName('maubinh').setDescription('Mở bàn Mậu Binh GZW: xếp 13 lá thành 3 chi so điểm 2–4 người'))
+    .addSubcommand((s) => s.setName('xigau').setDescription('Mở bàn Xì Gâu (Xì Dách nhiều người 2–8 người)'))
+    .addSubcommand((s) => s.setName('cotyphu').setDescription('Mở bàn Cờ Tỷ Phú GZW: du lịch Việt Nam, mua đất, xây Resort'))
+    .addSubcommand((s) => s.setName('bxh').setDescription('Xem bảng xếp hạng Party Games & Minigame của server')
+      .addStringOption((o) => o.setName('tro-choi').setDescription('Lọc theo trò chơi (bỏ trống = tổng hợp)').addChoices(
+        { name: 'Tổng hợp tất cả', value: 'all' },
+        { name: 'Bài Gâu Gâu', value: 'baigaugau' },
+        { name: 'Mèo Chan', value: 'meochan' },
+        { name: 'Chợ Cá Mèo', value: 'chocameo' },
+        { name: 'Băng Mèo Phố', value: 'bangmeo' },
+        { name: 'Tiến Lên GZW', value: 'tienlen' },
+        { name: 'Mậu Binh GZW', value: 'maubinh' },
+        { name: 'Xì Gâu', value: 'xigau' },
+        { name: 'Cờ Tỷ Phú', value: 'cotyphu' }
+      ))),
 
-  async execute(interaction) {
+  async execute(interaction, client) {
     const sub = interaction.options.getSubcommand();
     if (sub === 'play') return soloQuiz(interaction);
     if (sub === 'duel') return duel(interaction);
     if (sub === 'watch') return watch(interaction);
     if (sub === 'rules') return rules(interaction);
     if (sub === 'history') return history(interaction);
+    if (sub === 'baigaugau') return party.runBaiGauGau(interaction, client);
+    if (sub === 'meochan') return party.runMeoChan(interaction, client);
+    if (sub === 'chocameo') return party.runChoCaMeo(interaction, client);
+    if (sub === 'bangmeo') return party.runBangMeo(interaction, client);
+    if (sub === 'tienlen') return party.runTienLen(interaction, client);
+    if (sub === 'maubinh') return party.runMauBinh(interaction, client);
+    if (sub === 'xigau') return party.runXiGau(interaction, client);
+    if (sub === 'cotyphu') return party.runCoTyPhu(interaction, client);
+    if (sub === 'bxh') {
+      const filter = interaction.options.getString('tro-choi') || 'all';
+      const rows = party.getPartyLeaderboard(interaction.guildId, filter, 10);
+      const medals = ['🥇', '🥈', '🥉'];
+      return interaction.reply({
+        embeds: [gzwEmbed(client, {
+          color: GZW_COLORS.primary,
+          section: `${interaction.guild.name} • Bảng Xếp Hạng Party Games`,
+          title: `🏆 Bảng Xếp Hạng Minigame (${filter === 'all' ? 'Tổng Hợp' : filter})`,
+          description: rows.length
+            ? rows.map((r, i) => `${medals[i] || `**#${i + 1}**`} <@${r.userId}> — **${r.points} PTS** (\`${r.wins}\` thắng / \`${r.played}\` ván)`).join('\n')
+            : '*Chưa có dữ liệu xếp hạng Party Games trong server này.*'
+        })],
+        allowedMentions: { parse: [] }
+      });
+    }
   }
 };

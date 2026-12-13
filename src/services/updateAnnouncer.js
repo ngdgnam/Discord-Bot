@@ -24,6 +24,7 @@ const META_KEYS = {
 
 const TYPE_META = {
   major: { color: 0x7c3aed, badge: 'Bản cập nhật lớn', emoji: '🌌' },
+  minor: { color: 0x38bdf8, badge: 'Cập nhật tính năng', emoji: '✨' },
   feature: { color: 0x38bdf8, badge: 'Tính năng mới', emoji: '✨' },
   fix: { color: 0x10b981, badge: 'Bản vá lỗi', emoji: '🛠️' },
   maintenance: { color: 0xf59e0b, badge: 'Tối ưu hệ thống', emoji: '⚙️' }

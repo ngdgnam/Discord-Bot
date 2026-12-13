@@ -14,9 +14,15 @@ const perm = require('../../services/perm');
 const { audit } = require('../../database/safety');
 const { runChecks, format } = require('../../services/serverCheck');
 const serverStats = require('../../services/serverStats');
+const customRole = require('../../services/customRole');
+const netTools = require('../../services/networkTools');
+const statbot = require('../../services/statbot');
 const { GZW_COLORS, gzwEmbed } = require('../../services/theme');
 const mg = require('../../config/management');
 const gzw = require('../../config/core');
+
+// Theo dõi tiến trình /server role add-all / remove-all để hỗ trợ /server role abort-all
+const activeBulkRoleJobs = new Map();
 
 const roleOpts = (s, n = 5) => {
   for (let i = 1; i <= n; i++) {
@@ -53,6 +59,8 @@ module.exports = {
     .addSubcommand((s) => s.setName('members').setDescription('Xuất danh sách thành viên server ra file .txt'))
     .addSubcommand((s) => s.setName('roleinfo').setDescription('Xem thông tin chi tiết về một vai trò trong server')
       .addRoleOption((o) => o.setName('role').setDescription('Vai trò muốn xem').setRequired(true)))
+    .addSubcommand((s) => s.setName('sync').setDescription('(Quản trị) Đồng bộ toàn bộ hệ thống & đẩy Cloud Backup ngay trước/sau khi update bot')
+      .addBooleanOption((o) => o.setName('restore-cloud').setDescription('Khôi phục dữ liệu từ bản Backup Discord mới nhất? (mặc định: Không)')))
 
     // ===== HỆ THỐNG ĐẾM THÔNG SỐ SERVER (/server counter ...) =====
     .addSubcommandGroup((g) => g
@@ -167,12 +175,319 @@ module.exports = {
           .setMinValue(1))
         .addBooleanOption((o) => o
           .setName('delete-channel')
-          .setDescription('Xoá luôn kênh hiển thị mục tiêu? (mặc định: Có)')))),
+          .setDescription('Xoá luôn kênh hiển thị mục tiêu? (mặc định: Có)'))))
+
+    // ===== HỆ THỐNG CUSTOM ROLE (/server customrole ...) =====
+    .addSubcommandGroup((g) => g
+      .setName('customrole')
+      .setDescription('Tạo & quản lý vai trò riêng (Custom Role) cho thành viên')
+      .addSubcommand((s) => s.setName('create').setDescription('(Quản trị) Tạo & gán Custom Role không quyền cho thành viên')
+        .addUserOption((o) => o.setName('user').setDescription('Thành viên nhận Custom Role').setRequired(true))
+        .addStringOption((o) => o.setName('ten').setDescription('Tên vai trò').setRequired(true).setMaxLength(80))
+        .addStringOption((o) => o.setName('mau').setDescription('Mã màu HEX (vd: #A78BFA)').setMaxLength(16)))
+      .addSubcommand((s) => s.setName('edit').setDescription('Tự chỉnh sửa tên & màu Custom Role của chính bạn')
+        .addStringOption((o) => o.setName('ten').setDescription('Tên mới (tuỳ chọn)').setMaxLength(80))
+        .addStringOption((o) => o.setName('mau').setDescription('Mã màu HEX mới (vd: #FF6B9D)').setMaxLength(16)))
+      .addSubcommand((s) => s.setName('migrate').setDescription('(Quản trị) Gắn một Role có sẵn làm Custom Role của thành viên')
+        .addUserOption((o) => o.setName('user').setDescription('Chủ sở hữu Custom Role').setRequired(true))
+        .addRoleOption((o) => o.setName('role').setDescription('Vai trò có sẵn').setRequired(true)))
+      .addSubcommand((s) => s.setName('terminate').setDescription('(Quản trị) Thu hồi Custom Role của thành viên')
+        .addUserOption((o) => o.setName('user').setDescription('Thành viên cần thu hồi').setRequired(true))
+        .addBooleanOption((o) => o.setName('xoa-role').setDescription('Xoá luôn vai trò trên Discord? (mặc định: Có)')))
+      .addSubcommand((s) => s.setName('list').setDescription('Xem danh sách toàn bộ Custom Role của server')))
+
+    // ===== HỆ THỐNG QUẢN LÝ ROLE HÀNG LOẠT (/server role ...) =====
+    .addSubcommandGroup((g) => g
+      .setName('role')
+      .setDescription('(Quản trị) Gán/gỡ vai trò cho 1 thành viên hoặc toàn bộ server')
+      .addSubcommand((s) => s.setName('add').setDescription('Gán vai trò cho một thành viên')
+        .addUserOption((o) => o.setName('user').setDescription('Thành viên').setRequired(true))
+        .addRoleOption((o) => o.setName('role').setDescription('Vai trò cần gán').setRequired(true)))
+      .addSubcommand((s) => s.setName('remove').setDescription('Gỡ vai trò khỏi một thành viên')
+        .addUserOption((o) => o.setName('user').setDescription('Thành viên').setRequired(true))
+        .addRoleOption((o) => o.setName('role').setDescription('Vai trò cần gỡ').setRequired(true)))
+      .addSubcommand((s) => s.setName('add-all').setDescription('Gán 1 vai trò cho toàn bộ thành viên (không tính bot)')
+        .addRoleOption((o) => o.setName('role').setDescription('Vai trò cần gán hàng loạt').setRequired(true)))
+      .addSubcommand((s) => s.setName('remove-all').setDescription('Gỡ 1 vai trò khỏi toàn bộ thành viên trong server')
+        .addRoleOption((o) => o.setName('role').setDescription('Vai trò cần gỡ hàng loạt').setRequired(true)))
+      .addSubcommand((s) => s.setName('abort-all').setDescription('Dừng ngay tiến trình add-all hoặc remove-all đang chạy')))
+
+    // ===== HỆ THỐNG CÔNG CỤ MẠNG (/server network ...) =====
+    .addSubcommandGroup((g) => g
+      .setName('network')
+      .setDescription('Tra cứu DNS/IP, kiểm tra máy chủ online & đo TCP Ping (paping)')
+      .addSubcommand((s) => s.setName('address').setDescription('Tra cứu DNS & thông tin địa chỉ IP / tên miền')
+        .addStringOption((o) => o.setName('host').setDescription('Tên miền hoặc IP (vd: gzw.hqmt.io.vn)').setRequired(true).setMaxLength(150)))
+      .addSubcommand((s) => s.setName('check-host').setDescription('Kiểm tra máy chủ/website có đang hoạt động không')
+        .addStringOption((o) => o.setName('host').setDescription('Tên miền hoặc IP').setRequired(true).setMaxLength(150)))
+      .addSubcommand((s) => s.setName('paping').setDescription('Đo độ trễ kết nối TCP (TCP Ping 4 gói) tới Host:Port')
+        .addStringOption((o) => o.setName('host').setDescription('Tên miền hoặc IP').setRequired(true).setMaxLength(150))
+        .addIntegerOption((o) => o.setName('port').setDescription('Cổng TCP (mặc định: 443)').setMinValue(1).setMaxValue(65535))))
+
+    // ===== HỆ THỐNG PHÂN TÍCH & BIỂU ĐỒ STATBOT (/server stats ...) =====
+    .addSubcommandGroup((g) => g
+      .setName('stats')
+      .setDescription('Thống kê chuyên sâu & Biểu đồ PNG (Tin nhắn, Voice, Kênh, Thành viên, Emoji, Invite, Privacy)')
+      .addSubcommand((s) => s.setName('overview').setDescription('Tổng quan hoạt động Server & Biểu đồ PNG (7 hoặc 14 ngày)')
+        .addIntegerOption((o) => o.setName('ngay').setDescription('Số ngày thống kê (7 hoặc 14, mặc định 7)').addChoices({ name: '7 ngày', value: 7 }, { name: '14 ngày', value: 14 })))
+      .addSubcommand((s) => s.setName('user').setDescription('Xem thống kê & Biểu đồ PNG của bạn (/me) hoặc thành viên khác')
+        .addUserOption((o) => o.setName('thanh-vien').setDescription('Thành viên muốn xem (bỏ trống = bản thân)'))
+        .addIntegerOption((o) => o.setName('ngay').setDescription('Số ngày (7 hoặc 14)').addChoices({ name: '7 ngày', value: 7 }, { name: '14 ngày', value: 14 })))
+      .addSubcommand((s) => s.setName('channel').setDescription('Xem thống kê & Biểu đồ PNG hoạt động của một kênh')
+        .addChannelOption((o) => o.setName('kenh').setDescription('Kênh muốn xem (bỏ trống = kênh hiện tại)'))
+        .addIntegerOption((o) => o.setName('ngay').setDescription('Số ngày (7 hoặc 14)').addChoices({ name: '7 ngày', value: 7 }, { name: '14 ngày', value: 14 })))
+      .addSubcommand((s) => s.setName('emoji').setDescription('Bảng xếp hạng Top Emoji được dùng nhiều nhất trong server'))
+      .addSubcommand((s) => s.setName('invite').setDescription('Thống kê lượt mời (Invites) thành viên vào server'))
+      .addSubcommand((s) => s.setName('privacy').setDescription('Bật / Tắt chế độ ẩn thống kê cá nhân của bạn trên bảng công khai'))
+      .addSubcommand((s) => s.setName('filter').setDescription('(Quản trị) Bỏ qua kênh / thành viên / emoji khỏi thống kê')
+        .addStringOption((o) => o.setName('hanh-dong').setDescription('Thêm, xoá hoặc xem bộ lọc').setRequired(true).addChoices(
+          { name: 'Xem danh sách bộ lọc', value: 'list' },
+          { name: 'Thêm vào bộ lọc', value: 'add' },
+          { name: 'Xoá khỏi bộ lọc', value: 'remove' }
+        ))
+        .addStringOption((o) => o.setName('loai').setDescription('Loại đối tượng lọc').addChoices(
+          { name: 'Kênh (Channel)', value: 'channel' },
+          { name: 'Thành viên (Member)', value: 'member' },
+          { name: 'Emoji ID', value: 'emoji' }
+        ))
+        .addStringOption((o) => o.setName('id').setDescription('ID kênh / ID thành viên / ID emoji').setMaxLength(40)))),
 
   async execute(interaction, client) {
     const guild = interaction.guild;
     const group = interaction.options.getSubcommandGroup(false);
     const sub = interaction.options.getSubcommand();
+
+    // /server stats ... (Statbot Analytics & PNG Charts)
+    if (group === 'stats') {
+      const days = interaction.options.getInteger('ngay') || 7;
+
+      if (sub === 'privacy') {
+        const isPriv = statbot.togglePrivacy(guild.id, interaction.user.id);
+        return interaction.reply({
+          content: isPriv
+            ? '🔒 Đã **BẬT** chế độ riêng tư: người khác không thể xem biểu đồ cá nhân của bạn và bạn được ẩn khỏi Top hoạt động.'
+            : '🔓 Đã **TẮT** chế độ riêng tư: thống kê hoạt động của bạn hiển thị bình thường.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      if (sub === 'filter') {
+        if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild) && !perm.has(interaction.member, 'admin')) {
+          return interaction.reply({ content: '❌ Chỉ Quản trị viên mới được chỉnh bộ lọc thống kê.', flags: MessageFlags.Ephemeral });
+        }
+        const act = interaction.options.getString('hanh-dong', true);
+        if (act === 'list') {
+          const list = statbot.listFilters(guild.id);
+          return interaction.reply({
+            embeds: [gzwEmbed(client, {
+              color: GZW_COLORS.info,
+              section: 'GZW Analytics • Bộ Lọc Thống Kê',
+              title: `🛡️ Danh Sách Đang Lọc (${list.length})`,
+              description: list.length
+                ? list.map((f) => `• \`${f.kind}\` → \`${f.targetId}\``).join('\n')
+                : '*Chưa có kênh, thành viên hay emoji nào bị lọc.*'
+            })],
+            flags: MessageFlags.Ephemeral
+          });
+        }
+        const kind = interaction.options.getString('loai');
+        const targetId = (interaction.options.getString('id') || '').replace(/\D/g, '');
+        if (!kind || !targetId) {
+          return interaction.reply({ content: '⚠️ Vui lòng chọn `loai` và nhập `id` cần lọc.', flags: MessageFlags.Ephemeral });
+        }
+        if (act === 'add') {
+          statbot.addFilter(guild.id, kind, targetId);
+          return interaction.reply({ content: `✅ Đã thêm \`${kind}:${targetId}\` vào danh sách bỏ qua thống kê.`, flags: MessageFlags.Ephemeral });
+        }
+        const ok = statbot.removeFilter(guild.id, kind, targetId);
+        return interaction.reply({ content: ok ? `✅ Đã gỡ \`${kind}:${targetId}\` khỏi bộ lọc.` : '❌ Không tìm thấy mục này trong bộ lọc.', flags: MessageFlags.Ephemeral });
+      }
+
+      if (sub === 'overview') {
+        await interaction.deferReply();
+        const ov = statbot.getServerOverview(guild.id, days);
+        const png = statbot.renderStatsChartPng({
+          title: `${guild.name} • Hoạt Động ${days} Ngày`,
+          subtitle: `Tổng tin nhắn: ${ov.totalMessages.toLocaleString('vi-VN')}  •  Tổng phút Voice: ${ov.totalVoiceMins.toLocaleString('vi-VN')}`,
+          series: ov.series
+        });
+        const files = png ? [new AttachmentBuilder(png, { name: 'gzw-server-chart.png' })] : [];
+        const embed = gzwEmbed(client, {
+          color: GZW_COLORS.primary,
+          section: `${guild.name} • GZW Analytics (${days} ngày)`,
+          title: '📊 Tổng Quan Hoạt Động Máy Chủ',
+          fields: [
+            { name: '💬 Tin nhắn', value: `**${ov.totalMessages.toLocaleString('vi-VN')}** tin`, inline: true },
+            { name: '🎙️ Thời lượng Voice', value: `**${ov.totalVoiceMins.toLocaleString('vi-VN')}** phút`, inline: true },
+            { name: '👥 Thành viên', value: `**${guild.memberCount}**`, inline: true },
+            {
+              name: '🔥 Top Kênh Sôi Nổi',
+              value: ov.topChannels.length
+                ? ov.topChannels.map((c, i) => `**#${i + 1}** <#${c.channelId}> — \`${c.msgs}\` tin · \`${c.voiceMins}\`p`).join('\n')
+                : '*Chưa có dữ liệu*',
+              inline: true
+            },
+            {
+              name: '🏆 Top Thành Viên Năng Nổ',
+              value: ov.topUsers.length
+                ? ov.topUsers.map((u, i) => `**#${i + 1}** <@${u.userId}> — \`${u.msgs}\` tin · \`${u.voiceMins}\`p`).join('\n')
+                : '*Chưa có dữ liệu*',
+              inline: true
+            }
+          ]
+        });
+        if (png) embed.setImage('attachment://gzw-server-chart.png');
+        return interaction.editReply({ embeds: [embed], files, allowedMentions: { parse: [] } });
+      }
+
+      if (sub === 'user') {
+        const target = interaction.options.getUser('thanh-vien') || interaction.user;
+        if (target.id !== interaction.user.id && statbot.isUserPrivate(guild.id, target.id)) {
+          return interaction.reply({ content: '🔒 Thành viên này đang bật chế độ ẩn thống kê cá nhân.', flags: MessageFlags.Ephemeral });
+        }
+        await interaction.deferReply();
+        const st = statbot.getUserStats(guild.id, target.id, days);
+        const png = statbot.renderStatsChartPng({
+          title: `Thống Kê Hoạt Động • ${target.username}`,
+          subtitle: `${days} ngày qua: ${st.periodMessages} tin nhắn • ${st.periodVoiceMins} phút Voice`,
+          series: st.series
+        });
+        const files = png ? [new AttachmentBuilder(png, { name: 'gzw-user-chart.png' })] : [];
+        const embed = gzwEmbed(client, {
+          color: GZW_COLORS.info,
+          section: `${guild.name} • Hồ Sơ Hoạt Động`,
+          title: `📈 Thống Kê Thành Viên — ${target.username}`,
+          thumbnail: target.displayAvatarURL({ size: 256 }),
+          fields: [
+            { name: `💬 Tin nhắn (${days} ngày)`, value: `**${st.periodMessages.toLocaleString('vi-VN')}**`, inline: true },
+            { name: `🎙️ Voice (${days} ngày)`, value: `**${st.periodVoiceMins.toLocaleString('vi-VN')}** phút`, inline: true },
+            { name: '🏆 Tích luỹ toàn thời gian', value: `\`${st.allTimeMessages.toLocaleString('vi-VN')}\` tin · \`${st.allTimeVoiceHours}\` giờ`, inline: true }
+          ]
+        });
+        if (png) embed.setImage('attachment://gzw-user-chart.png');
+        return interaction.editReply({ embeds: [embed], files });
+      }
+
+      if (sub === 'channel') {
+        const ch = interaction.options.getChannel('kenh') || interaction.channel;
+        await interaction.deferReply();
+        const st = statbot.getChannelStats(guild.id, ch.id, days);
+        const png = statbot.renderStatsChartPng({
+          title: `Kênh #${ch.name} • ${days} Ngày Gần Nhất`,
+          subtitle: `Tổng tin nhắn: ${st.totalMessages.toLocaleString('vi-VN')}  •  Tổng phút Voice: ${st.totalVoiceMins.toLocaleString('vi-VN')}`,
+          series: st.series
+        });
+        const files = png ? [new AttachmentBuilder(png, { name: 'gzw-channel-chart.png' })] : [];
+        const embed = gzwEmbed(client, {
+          color: GZW_COLORS.primary,
+          section: `${guild.name} • Thống Kê Kênh`,
+          title: `📺 Hoạt Động Kênh #${ch.name}`,
+          description: `• **Tin nhắn (${days} ngày):** **${st.totalMessages.toLocaleString('vi-VN')}**\n• **Voice (${days} ngày):** **${st.totalVoiceMins.toLocaleString('vi-VN')}** phút`
+        });
+        if (png) embed.setImage('attachment://gzw-channel-chart.png');
+        return interaction.editReply({ embeds: [embed], files });
+      }
+
+      if (sub === 'emoji') {
+        const rows = statbot.getTopEmojis(guild.id, 15);
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.primary,
+            section: `${guild.name} • Emoji Analytics`,
+            title: '😀 Top Emoji Được Dùng Nhiều Nhất',
+            description: rows.length
+              ? rows.map((r, i) => `**#${i + 1}** ${r.emojiDisplay} — **${r.usedCount.toLocaleString('vi-VN')}** lượt`).join('\n')
+              : '*Chưa ghi nhận lượt sử dụng Custom Emoji nào.*'
+          })]
+        });
+      }
+
+      if (sub === 'invite') {
+        await interaction.deferReply();
+        await statbot.cacheInvites(guild);
+        let liveInvites = [];
+        try {
+          const col = await guild.invites.fetch();
+          const map = new Map();
+          for (const inv of col.values()) {
+            if (!inv.inviter?.id) continue;
+            map.set(inv.inviter.id, (map.get(inv.inviter.id) || 0) + (inv.uses || 0));
+          }
+          liveInvites = [...map.entries()].map(([inviterId, uses]) => ({ inviterId, uses })).sort((a, b) => b.uses - a.uses).slice(0, 10);
+        } catch { /* fallback DB */ }
+        const dbInvites = statbot.getTopInvites(guild.id, 10);
+        const list = liveInvites.length ? liveInvites : dbInvites;
+        return interaction.editReply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.success,
+            section: `${guild.name} • Invite Tracker`,
+            title: '📨 Thống Kê Lượt Mời Thành Viên',
+            description: list.length
+              ? list.map((r, i) => `**#${i + 1}** <@${r.inviterId}> — **${r.uses.toLocaleString('vi-VN')}** lượt mời`).join('\n')
+              : '*Chưa có dữ liệu lượt mời trong máy chủ này.*'
+          })],
+          allowedMentions: { parse: [] }
+        });
+      }
+    }
+
+    // /server sync: Đồng bộ toàn hệ thống + Cloud Backup ngay lập tức (trước/sau khi xoá all file update bot)
+    if (!group && sub === 'sync') {
+      const isAdmin = interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)
+        || perm.has(interaction.member, 'admin');
+      if (!isAdmin) {
+        return interaction.reply({ content: '❌ Chỉ Quản trị viên (Manage Server) mới được dùng `/server sync`.', flags: MessageFlags.Ephemeral });
+      }
+      const restoreCloud = interaction.options.getBoolean('restore-cloud') ?? false;
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+      const backup = require('../../monitor/backup');
+      const bootSync = require('../../services/bootSync');
+      const commandSync = require('../../services/commandSync');
+
+      let cloudLine = '⚠️ Backup Webhook chưa bật';
+      if (backup.enabled()) {
+        if (restoreCloud) {
+          const r = await backup.restoreIfNeeded({ mode: 'boot', force: true }).catch((e) => ({ status: 'error', error: e.message }));
+          cloudLine = r.status === 'restored'
+            ? `♻️ Đã khôi phục **\`${r.rows}\`** dòng / \`${r.tables}\` bảng từ Discord Backup!`
+            : `ℹ️ Khôi phục: \`${r.status}\`${r.error ? ` (${r.error})` : ''}`;
+        } else {
+          const b = await backup.runBackup({ reason: 'đồng bộ tay (/server sync)', force: true }).catch((e) => ({ ok: false, error: e }));
+          cloudLine = b.ok
+            ? `☁️ Đã đẩy Cloud Backup \`${b.id}\` (**\`${b.rows}\`** dòng · \`${(b.bytes / 1024).toFixed(1)} KB\`) — *an toàn để xoá all file update!*`
+            : `⚠️ Backup: \`${b.skipped || b.error?.message || 'lỗi'}\``;
+        }
+      }
+
+      const [syncRes, cmdRes] = await Promise.all([
+        bootSync.syncAllActiveSystems(client).catch(() => null),
+        commandSync.syncCommands(client).then(() => '✅ Đã đồng bộ').catch((e) => `⚠️ ${e.message}`)
+      ]);
+
+      return interaction.editReply({
+        embeds: [gzwEmbed(client, {
+          color: GZW_COLORS.success,
+          section: 'GZW Full Sync • Đồng Bộ Toàn Hệ Thống',
+          title: '🔄 Đã Đồng Bộ Toàn Bộ Bot GZW!',
+          description: [
+            `**1. Dữ liệu Cloud (Discord Backup):**\n> ${cloudLine}`,
+            '',
+            `**2. Đồng bộ Slash Commands:**\n> ${cmdRes}`,
+            '',
+            '**3. Đồng bộ hệ thống đang chạy (`bootSync`):**',
+            syncRes
+              ? [
+                  `> 🔢 Counting: \`${syncRes.countingSynced}\` · 🎉 Giveaway: chốt \`${syncRes.giveawaysSettled}\` / làm mới \`${syncRes.giveawaysRefreshed}\``,
+                  `> 🎙️ TempVoice dọn: \`${syncRes.tempVoiceCleaned}\` · 📊 ServerStats: \`${syncRes.serverStatsUpdated}\` · 🔒 Jail: \`${syncRes.jailChecked}\``,
+                  `> 🎨 Custom Roles: \`${syncRes.customRolesChecked}\` · 💖 Donation Roles: \`${syncRes.donationRolesGranted}\``,
+                  `> 🔗 Nối Từ (từ đóng góp): \`${syncRes.noituCustomWords}\` · 🤖 Autoresponder/Tags mirror: ${syncRes.autoresponderMirrored ? '✅' : '⚠️'}`
+                ].join('\n')
+              : '> ⚠️ Có lỗi nhẹ khi chạy bootSync.'
+          ].join('\n')
+        })]
+      });
+    }
 
     // /server roleinfo: mọi thành viên đều xem được
     if (!group && sub === 'roleinfo') {
@@ -193,6 +508,306 @@ module.exports = {
         ]
       });
       return interaction.reply({ embeds: [embed] });
+    }
+
+    // ==================== /server network ... (mọi thành viên dùng được) ====================
+    if (group === 'network') {
+      await interaction.deferReply();
+      if (sub === 'address') {
+        const host = interaction.options.getString('host', true);
+        const res = await netTools.lookupAddress(host);
+        if (!res.ok) return interaction.editReply({ content: `❌ ${res.error}` });
+        const fields = [
+          { name: '🌐 IPv4 (A)', value: res.ipv4.length ? res.ipv4.map((ip) => `\`${ip}\``).join('\n') : '`Không có`', inline: true },
+          { name: '🌐 IPv6 (AAAA)', value: res.ipv6.length ? res.ipv6.map((ip) => `\`${ip}\``).join('\n') : '`Không có`', inline: true }
+        ];
+        if (res.geo) {
+          fields.push({
+            name: '📍 Vị trí & ISP',
+            value: `**Quốc gia:** ${res.geo.country || '—'} · **Thành phố:** ${res.geo.city || res.geo.regionName || '—'}\n**ISP/Org:** ${res.geo.isp || res.geo.org || '—'}\n**ASN:** \`${res.geo.as || '—'}\``,
+            inline: false
+          });
+        }
+        if (res.ns.length) fields.push({ name: '🧭 Nameservers (NS)', value: res.ns.map((n) => `\`${n}\``).join(' · '), inline: false });
+        if (res.mx.length) fields.push({ name: '📧 Mail (MX)', value: res.mx.map((m) => `\`${m}\``).join('\n'), inline: false });
+        return interaction.editReply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.info,
+            section: 'GZW Network • Tra Cứu Địa Chỉ',
+            title: `🔎 DNS & IP — ${res.host}`,
+            fields
+          })]
+        });
+      }
+
+      if (sub === 'check-host') {
+        const host = interaction.options.getString('host', true);
+        const res = await netTools.checkHost(host);
+        if (!res.ok) return interaction.editReply({ content: `❌ ${res.error}` });
+        return interaction.editReply({
+          embeds: [gzwEmbed(client, {
+            color: res.alive ? GZW_COLORS.success : GZW_COLORS.danger,
+            section: 'GZW Network • Check Host',
+            title: `${res.alive ? '🟢 ONLINE' : '🔴 OFFLINE'} — ${res.host}`,
+            fields: [
+              { name: '📍 IP', value: `\`${res.ip}\``, inline: true },
+              { name: '🌍 HTTP/HTTPS', value: res.httpStatus ? `\`${res.protocol.toUpperCase()} ${res.httpStatus}\` (${res.httpMs} ms)` : '`Không phản hồi`', inline: true },
+              { name: '🔌 TCP :80 / :443', value: `:80 ${res.tcp80.ok ? `✅ ${res.tcp80.ms}ms` : '❌'} · :443 ${res.tcp443.ok ? `✅ ${res.tcp443.ms}ms` : '❌'}`, inline: false }
+            ]
+          })]
+        });
+      }
+
+      if (sub === 'paping') {
+        const host = interaction.options.getString('host', true);
+        const port = interaction.options.getInteger('port') ?? 443;
+        const res = await netTools.paping(host, port, 4);
+        if (!res.ok) return interaction.editReply({ content: `❌ ${res.error}` });
+        const lines = res.probes.map((p, i) => p.ok
+          ? `\`#${i + 1}\` Kết nối tới \`${res.ip}:${res.port}\` — **${p.ms} ms** ✅`
+          : `\`#${i + 1}\` Thất bại (${p.error}) ❌`);
+        return interaction.editReply({
+          embeds: [gzwEmbed(client, {
+            color: res.received > 0 ? GZW_COLORS.success : GZW_COLORS.danger,
+            section: 'GZW Network • TCP Paping',
+            title: `📡 Paping ${res.host}:${res.port}`,
+            description: lines.join('\n'),
+            fields: [
+              { name: '📦 Gói tin', value: `Gửi: \`${res.sent}\` · Nhận: \`${res.received}\` · Mất: \`${res.lossPct}%\``, inline: true },
+              { name: '⚡ Độ trễ (ms)', value: res.avgMs !== null ? `Min: \`${res.minMs}\` · Avg: \`${res.avgMs}\` · Max: \`${res.maxMs}\`` : '`N/A`', inline: true }
+            ]
+          })]
+        });
+      }
+    }
+
+    // ==================== /server customrole ... ====================
+    if (group === 'customrole') {
+      const isAdmin = interaction.memberPermissions?.has(PermissionFlagsBits.ManageRoles)
+        || interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)
+        || perm.has(interaction.member, 'admin');
+
+      if (sub === 'list') {
+        const rows = customRole.listByGuild(guild.id);
+        const desc = rows.length
+          ? rows.map((r, i) => `**${i + 1}.** <@${r.userId}> → <@&${r.roleId}>`).join('\n')
+          : '*Chưa có Custom Role nào trong server. Admin dùng `/server customrole create` để tạo.*';
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.primary,
+            section: 'GZW Custom Role • Danh Sách',
+            title: `🎨 Custom Roles (${rows.length})`,
+            description: desc
+          })],
+          allowedMentions: { parse: [] }
+        });
+      }
+
+      if (sub === 'edit') {
+        const rec = customRole.getByUser(guild.id, interaction.user.id);
+        if (!rec) {
+          return interaction.reply({ content: 'ℹ️ Bạn chưa có Custom Role riêng trong server. Hãy liên hệ Quản trị viên để được cấp!', flags: MessageFlags.Ephemeral });
+        }
+        const role = guild.roles.cache.get(rec.roleId) || await guild.roles.fetch(rec.roleId).catch(() => null);
+        if (!role) {
+          return interaction.reply({ content: '❌ Vai trò Custom Role của bạn không còn tồn tại trên Discord.', flags: MessageFlags.Ephemeral });
+        }
+        const newName = interaction.options.getString('ten');
+        const newColorRaw = interaction.options.getString('mau');
+        const patch = {};
+        if (newName) patch.name = newName.trim().slice(0, 80);
+        if (newColorRaw) {
+          const hex = customRole.parseHexColor(newColorRaw);
+          if (!hex) return interaction.reply({ content: '❌ Mã màu HEX không hợp lệ (ví dụ đúng: `#A78BFA`).', flags: MessageFlags.Ephemeral });
+          patch.color = hex;
+        }
+        if (!Object.keys(patch).length) {
+          return interaction.reply({ content: '⚠️ Vui lòng nhập `ten` hoặc `mau` muốn thay đổi.', flags: MessageFlags.Ephemeral });
+        }
+        try {
+          await role.edit(patch, `GZW Custom Role edit bởi ${interaction.user.tag}`);
+          return interaction.reply({
+            embeds: [gzwEmbed(client, {
+              color: role.color || GZW_COLORS.success,
+              section: 'GZW Custom Role • Đã Cập Nhật',
+              description: `✅ Đã cập nhật Custom Role của bạn: <@&${role.id}> (màu \`${role.hexColor}\`)!`
+            })],
+            flags: MessageFlags.Ephemeral
+          });
+        } catch (err) {
+          return interaction.reply({ content: `❌ Không thể sửa vai trò (kiểm tra vị trí Role của Bot): ${err.message}`, flags: MessageFlags.Ephemeral });
+        }
+      }
+
+      if (!isAdmin) {
+        return interaction.reply({ content: '❌ Bạn cần quyền **Quản lý vai trò (Manage Roles)** để dùng lệnh này.', flags: MessageFlags.Ephemeral });
+      }
+
+      if (sub === 'create') {
+        const target = interaction.options.getUser('user', true);
+        const name = interaction.options.getString('ten', true).trim().slice(0, 80);
+        const colorRaw = interaction.options.getString('mau') || '#A78BFA';
+        const hex = customRole.parseHexColor(colorRaw);
+        if (!hex) return interaction.reply({ content: '❌ Mã màu HEX không hợp lệ (vd: `#A78BFA`).', flags: MessageFlags.Ephemeral });
+        const member = await guild.members.fetch(target.id).catch(() => null);
+        if (!member) return interaction.reply({ content: '❌ Không tìm thấy thành viên trong server.', flags: MessageFlags.Ephemeral });
+        try {
+          const role = await guild.roles.create({
+            name,
+            color: hex,
+            permissions: [],
+            reason: `GZW Custom Role cho ${target.tag} bởi ${interaction.user.tag}`
+          });
+          await member.roles.add(role, 'GZW Custom Role');
+          customRole.setCustomRole(guild.id, target.id, role.id, interaction.user.id);
+          return interaction.reply({
+            embeds: [gzwEmbed(client, {
+              color: role.color || GZW_COLORS.success,
+              section: 'GZW Custom Role • Tạo Mới',
+              description: `✅ Đã tạo & gán Custom Role <@&${role.id}> (\`${hex}\`) cho <@${target.id}>!\n> 💡 <@${target.id}> có thể tự đổi tên/màu bất cứ lúc nào bằng \`/server customrole edit\`.`
+            })]
+          });
+        } catch (err) {
+          return interaction.reply({ content: `❌ Không thể tạo Custom Role: ${err.message}`, flags: MessageFlags.Ephemeral });
+        }
+      }
+
+      if (sub === 'migrate') {
+        const target = interaction.options.getUser('user', true);
+        const role = interaction.options.getRole('role', true);
+        if (role.managed || role.id === guild.id) {
+          return interaction.reply({ content: '❌ Không thể chuyển đổi Role hệ thống / bot.', flags: MessageFlags.Ephemeral });
+        }
+        customRole.setCustomRole(guild.id, target.id, role.id, interaction.user.id);
+        const member = await guild.members.fetch(target.id).catch(() => null);
+        if (member && !member.roles.cache.has(role.id)) await member.roles.add(role).catch(() => {});
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.success,
+            section: 'GZW Custom Role • Chuyển Đổi',
+            description: `✅ Đã gán <@&${role.id}> làm Custom Role chính thức của <@${target.id}>.`
+          })]
+        });
+      }
+
+      if (sub === 'terminate') {
+        const target = interaction.options.getUser('user', true);
+        const deleteDiscordRole = interaction.options.getBoolean('xoa-role') ?? true;
+        const removed = customRole.removeCustomRole(guild.id, target.id);
+        if (!removed) return interaction.reply({ content: `ℹ️ <@${target.id}> hiện không có Custom Role nào.`, flags: MessageFlags.Ephemeral });
+        if (deleteDiscordRole) {
+          const role = guild.roles.cache.get(removed.roleId) || await guild.roles.fetch(removed.roleId).catch(() => null);
+          if (role?.editable) await role.delete(`Thu hồi Custom Role bởi ${interaction.user.tag}`).catch(() => {});
+        }
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.warning,
+            section: 'GZW Custom Role • Thu Hồi',
+            description: `🗑️ Đã thu hồi Custom Role của <@${target.id}>${deleteDiscordRole ? ' và xoá vai trò trên Discord' : ''}.`
+          })]
+        });
+      }
+    }
+
+    // ==================== /server role ... (Quản lý Role đơn & hàng loạt) ====================
+    if (group === 'role') {
+      const canManageRoles = interaction.memberPermissions?.has(PermissionFlagsBits.ManageRoles)
+        || perm.has(interaction.member, 'admin');
+      if (!canManageRoles) {
+        return interaction.reply({ content: '❌ Bạn cần quyền **Quản lý vai trò (Manage Roles)** để dùng lệnh này.', flags: MessageFlags.Ephemeral });
+      }
+
+      if (sub === 'abort-all') {
+        const job = activeBulkRoleJobs.get(guild.id);
+        if (!job) return interaction.reply({ content: 'ℹ️ Hiện không có tiến trình `add-all` hay `remove-all` nào đang chạy.', flags: MessageFlags.Ephemeral });
+        job.aborted = true;
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.warning,
+            section: 'GZW Bulk Role • Đã Dừng',
+            description: `🛑 Đã gửi lệnh dừng tiến trình **${job.type}** cho <@&${job.roleId}>!`
+          })]
+        });
+      }
+
+      const role = interaction.options.getRole('role', true);
+      const botTop = guild.members.me.roles.highest.position;
+      if (role.managed || role.id === guild.id || role.position >= botTop) {
+        return interaction.reply({ content: '❌ Bot không thể thao tác với vai trò này (role hệ thống hoặc cao hơn/bằng vai trò cao nhất của Bot).', flags: MessageFlags.Ephemeral });
+      }
+      if (guild.ownerId !== interaction.user.id && role.position >= interaction.member.roles.highest.position) {
+        return interaction.reply({ content: '❌ Bạn không thể gán/gỡ vai trò cao hơn hoặc bằng vai trò cao nhất của mình.', flags: MessageFlags.Ephemeral });
+      }
+
+      if (sub === 'add' || sub === 'remove') {
+        const target = interaction.options.getUser('user', true);
+        const member = await guild.members.fetch(target.id).catch(() => null);
+        if (!member) return interaction.reply({ content: '❌ Không tìm thấy thành viên.', flags: MessageFlags.Ephemeral });
+        try {
+          if (sub === 'add') await member.roles.add(role, `GZW /server role add bởi ${interaction.user.tag}`);
+          else await member.roles.remove(role, `GZW /server role remove bởi ${interaction.user.tag}`);
+          return interaction.reply({
+            embeds: [gzwEmbed(client, {
+              color: GZW_COLORS.success,
+              section: 'GZW Role Manager',
+              description: sub === 'add'
+                ? `✅ Đã gán vai trò <@&${role.id}> cho <@${target.id}>.`
+                : `✅ Đã gỡ vai trò <@&${role.id}> khỏi <@${target.id}>.`
+            })]
+          });
+        } catch (err) {
+          return interaction.reply({ content: `❌ Thao tác thất bại: ${err.message}`, flags: MessageFlags.Ephemeral });
+        }
+      }
+
+      if (sub === 'add-all' || sub === 'remove-all') {
+        if (activeBulkRoleJobs.has(guild.id)) {
+          return interaction.reply({ content: '⏳ Đang có một tiến trình gán/gỡ role hàng loạt chạy trong server. Dùng `/server role abort-all` để dừng trước.', flags: MessageFlags.Ephemeral });
+        }
+        await interaction.deferReply();
+        const members = await guild.members.fetch();
+        const targets = [...members.values()].filter((m) => !m.user.bot && (sub === 'add-all' ? !m.roles.cache.has(role.id) : m.roles.cache.has(role.id)));
+        if (!targets.length) {
+          return interaction.editReply({ content: `ℹ️ Không có thành viên nào cần ${sub === 'add-all' ? 'gán thêm' : 'gỡ'} vai trò <@&${role.id}>.` });
+        }
+
+        const job = { aborted: false, type: sub, roleId: role.id };
+        activeBulkRoleJobs.set(guild.id, job);
+        await interaction.editReply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.info,
+            section: 'GZW Bulk Role • Đang Chạy',
+            description: `⏳ Đang **${sub === 'add-all' ? 'gán' : 'gỡ'}** <@&${role.id}> cho **\`${targets.length}\`** thành viên...\n> 💡 Dùng \`/server role abort-all\` nếu muốn dừng giữa chừng.`
+          })]
+        });
+
+        let okCount = 0;
+        let failCount = 0;
+        for (const m of targets) {
+          if (job.aborted) break;
+          try {
+            if (sub === 'add-all') await m.roles.add(role, `GZW bulk add-all bởi ${interaction.user.tag}`);
+            else await m.roles.remove(role, `GZW bulk remove-all bởi ${interaction.user.tag}`);
+            okCount++;
+          } catch {
+            failCount++;
+          }
+          await new Promise((r) => setTimeout(r, 350));
+        }
+        activeBulkRoleJobs.delete(guild.id);
+
+        return interaction.editReply({
+          embeds: [gzwEmbed(client, {
+            color: job.aborted ? GZW_COLORS.warning : GZW_COLORS.success,
+            section: job.aborted ? 'GZW Bulk Role • Đã Dừng Sớm' : 'GZW Bulk Role • Hoàn Tất',
+            description: [
+              `${job.aborted ? '🛑 Đã dừng theo yêu cầu.' : '✅ Đã hoàn tất xử lý hàng loạt!'}`,
+              `> 🏷️ Vai trò: <@&${role.id}>`,
+              `> ✔️ Thành công: **\`${okCount}/${targets.length}\`** · ❌ Lỗi: **\`${failCount}\`**`
+            ].join('\n')
+          })]
+        }).catch(() => {});
+      }
     }
 
     // Các lệnh còn lại yêu cầu quyền admin

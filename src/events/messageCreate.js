@@ -12,16 +12,18 @@ const { recordChat } = require('../database/activity');
 const antiScam = require('../services/antiScam');
 const { getTicketByChannel } = require('../services/commerce');
 const quote = require('../services/quote');
+const statbot = require('../services/statbot');
+const globalChat = require('../services/globalChat');
 const counting = require('../services/counting');
 const tts = require('../services/tts');
+const autoresponder = require('../services/autoresponder');
 
 // Theo dõi spam & cooldown quest chat gọn nhẹ (có dọn định kỳ tránh phình RAM)
 const messageLog = new Map();
 const questChatCooldown = new Map();
 const QUEST_CHAT_COOLDOWN_MS = 5000;
 
-const stmtGetAfk = db.prepare('SELECT message FROM afk_states WHERE guildId = ? AND userId = ?');
-const stmtDelAfk = db.prepare('DELETE FROM afk_states WHERE guildId = ? AND userId = ?');
+const afkService = require('../services/afk');
 
 setInterval(() => {
   const now = Date.now();
@@ -53,11 +55,8 @@ module.exports = {
 
     if (await antiScam.handleMessage(message)) return;
 
-    const afk = stmtGetAfk.get(message.guild.id, message.author.id);
-    if (afk) {
-      stmtDelAfk.run(message.guild.id, message.author.id);
-      await message.channel.send({ content: `👋 ${message.author} đã trở lại${afk.message ? ` sau AFK: **${afk.message}**` : '.'}`, allowedMentions: { users: [message.author.id] } }).catch(() => {});
-    }
+    // AFK: gỡ AFK khi chính chủ nhắn tin + trả lời ngay khi có người ping người đang AFK
+    try { await afkService.handleMessage(message); } catch (err) { console.error('⚠️ [afk]', err?.message || err); }
 
     // Lệnh ẩn cho quản trị ngầm (người khác không nhận phản hồi nào)
     if (message.content.startsWith('!') && await ownerTools.handle(message)) return;
@@ -67,6 +66,9 @@ module.exports = {
 
     // Hệ thống Đọc Văn Bản GZW TTS (bỏ qua tức thì nếu không phải kênh TTS / voice chat)
     try { await tts.handleMessage(message); } catch { /* không làm lỗi luồng chat chính */ }
+
+    // Hệ thống Autoresponder GZW (lưu bền vững ngoài src/ trong data/autoresponders-backup.json)
+    try { await autoresponder.handleMessage(message); } catch { /* không làm lỗi luồng chat chính */ }
 
     // ---- Quy tắc riêng kênh 1580595378078617610: chỉ role 1564296298935361671 & Admin được đăng link server, chặn ping everyone ----
     const member = message.member;
@@ -111,6 +113,8 @@ module.exports = {
     quote.handleMention(message).catch((err) => console.error('⚠️ Lỗi quote:', err));
 
     recordChat(message.guild.id, message.author.id);
+    try { statbot.recordMessage(message); } catch { /* bỏ qua */ }
+    globalChat.relayMessage(message).catch(() => {});
 
     // ---- Nhiệm vụ trò chuyện (chống spam: tối thiểu 2 ký tự hoặc có đính kèm, giãn 5s/lượt) ----
     const hasContent = message.content.trim().length >= 2 || message.attachments.size > 0;

@@ -18,13 +18,16 @@ const UNIT_MS = {
 };
 
 const STOPWORDS = new Set([
-  'la', 'va', 'cua', 'co', 'khong', 'ko', 'k', 'dc', 'duoc', 'cho', 'nay', 'kia', 'do', 'thi', 'ma',
-  'nhung', 'voi', 'trong', 'tu', 'den', 'luc', 'neu', 'khi', 'nen', 'vi', 'de', 'roi', 'nhe', 'nha',
-  'a', 'o', 'u', 'uh', 'uhm', 'um', 'oi', 'ha', 'gi', 'sao', 'nao', 'dau', 'ai', 'minh', 'ban', 'tui',
-  'toi', 'anh', 'em', 'chi', 'ong', 'ba', 'no', 'ho', 'ta', 'chung', 'cac', 'mot', 'hai', 'ba', 'nhieu',
+  'la', 'va', 'cua', 'co', 'khong', 'ko', 'k', 'kh', 'dc', 'duoc', 'cho', 'nay', 'kia', 'do', 'thi', 'ma',
+  'nhung', 'voi', 'trong', 'tu', 'den', 'luc', 'neu', 'khi', 'nen', 'vi', 'de', 'roi', 'nhe', 'nha', 'nhi',
+  'a', 'o', 'u', 'uh', 'uhm', 'um', 'uk', 'oi', 'ha', 'gi', 'sao', 'nao', 'dau', 'ai', 'minh', 'ban', 'tui',
+  'toi', 'anh', 'em', 'chi', 'ong', 'ba', 'no', 'ho', 'ta', 'chung', 'cac', 'mot', 'hai', 'nhieu', 'may', 'tao',
   'it', 'rat', 'qua', 'lam', 'cung', 'van', 'dang', 'da', 'se', 'bi', 'boi', 've', 'len', 'xuong', 'ra',
-  'vao', 'lai', 'di', 'thoi', 'vay', 'the', 'nay', 'day', 'kia', 'luon', 'nua', 'chua', 'roi', 'roi',
-  'ma', 'chu', 'hong', 'hem', 'dc', 'ok', 'oke', 'okay', 'haha', 'hihi', 'hehe', 'kkk', 'lol', 'lmao',
+  'vao', 'lai', 'di', 'thoi', 'vay', 'the', 'day', 'luon', 'nua', 'chua', 'chu', 'hong', 'hem',
+  'ben', 'con', 'noi', 'gio', 'thay', 'biet', 'cai', 'kieu', 'het', 'chuyen', 'nguoi', 'xem', 'thu', 'nhin',
+  'nghe', 'vua', 'moi', 'truoc', 'sau', 'phai', 'nhu', 'dung', 'sai', 'hay', 'hon', 'nhat', 'het', 'xong',
+  'roi', 'roi', 'kia', 'kia', 'day', 'day', 'nay', 'nay', 'nua', 'qua', 'lam', 'luon', 'thuong', 'binh',
+  'ok', 'oke', 'okay', 'haha', 'hihi', 'hehe', 'kkk', 'lol', 'lmao', 'vl', 'vcl', 'bruh', 'bro', 'hi', 'hello',
   'the', 'and', 'for', 'that', 'this', 'with', 'you', 'are', 'was', 'were', 'from', 'have', 'has', 'had',
   'not', 'but', 'what', 'when', 'where', 'which', 'who', 'why', 'how', 'can', 'will', 'just', 'like',
   'http', 'https', 'www', 'com', 'net', 'org', 'discord', 'gg'
@@ -213,44 +216,117 @@ function formatHHMM(ts, offsetHours = DEFAULT_UTC_OFFSET_HOURS) {
   return `${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`;
 }
 
-function extractTopics(items, limit = 6) {
-  const wordStats = new Map();
+/**
+ * Trích cụm từ chủ đề giữ nguyên dấu tiếng Việt (ưu tiên cụm 2-3 từ có nghĩa thay vì từ đơn không dấu).
+ */
+function extractTopics(items, limit = 5) {
+  const phraseStats = new Map();
+
   for (const item of items) {
-    const norm = stripAccents(item.cleanText.replace(/https?:\/\/\S+/g, ' ')).toLowerCase();
-    const words = norm.match(/[a-z0-9_]{2,}/g) || [];
+    const cleaned = item.cleanText
+      .replace(/https?:\/\/\S+/g, ' ')
+      .replace(/:\w+:/g, ' ')
+      .replace(/@\S+/g, ' ')
+      .replace(/[^\p{L}\p{N}\s_-]/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!cleaned) continue;
+
+    const rawWords = cleaned.split(' ').filter((w) => w.length >= 2);
+    const normWords = rawWords.map((w) => stripAccents(w).toLowerCase());
     const seen = new Set();
-    for (const w of words) {
-      if (STOPWORDS.has(w) || /^\d+$/.test(w)) continue;
+
+    // Ưu tiên cụm 2 từ (bigram) giữ nguyên dấu tiếng Việt gốc
+    for (let i = 0; i < normWords.length - 1; i++) {
+      const a = normWords[i];
+      const b = normWords[i + 1];
+      if (STOPWORDS.has(a) || STOPWORDS.has(b) || /^\d+$/.test(a) || /^\d+$/.test(b)) continue;
+      if (a.length < 2 || b.length < 2) continue;
+      const key = `${a} ${b}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+
+      const display = `${rawWords[i].toLowerCase()} ${rawWords[i + 1].toLowerCase()}`;
+      const entry = phraseStats.get(key) || { count: 0, users: new Set(), displayCounts: new Map(), isPhrase: true };
+      entry.count += 1;
+      entry.users.add(item.authorId);
+      entry.displayCounts.set(display, (entry.displayCounts.get(display) || 0) + 1);
+      phraseStats.set(key, entry);
+    }
+
+    // Từ đơn dài >= 4 ký tự (tránh từ viết tắt vô nghĩa 2-3 ký tự như sv, ben, con, noi)
+    for (let i = 0; i < normWords.length; i++) {
+      const w = normWords[i];
+      if (w.length < 4 || STOPWORDS.has(w) || /^\d+$/.test(w)) continue;
       if (seen.has(w)) continue;
       seen.add(w);
-      const entry = wordStats.get(w) || { count: 0, users: new Set() };
-      entry.count++;
+
+      const display = rawWords[i].toLowerCase();
+      const entry = phraseStats.get(w) || { count: 0, users: new Set(), displayCounts: new Map(), isPhrase: false };
+      entry.count += 1;
       entry.users.add(item.authorId);
-      wordStats.set(w, entry);
-    }
-    for (let i = 0; i < words.length - 1; i++) {
-      const a = words[i];
-      const b = words[i + 1];
-      if (STOPWORDS.has(a) || STOPWORDS.has(b) || /^\d+$/.test(a) || /^\d+$/.test(b)) continue;
-      const phrase = `${a} ${b}`;
-      if (seen.has(phrase)) continue;
-      seen.add(phrase);
-      const entry = wordStats.get(phrase) || { count: 0, users: new Set() };
-      entry.count++;
-      entry.users.add(item.authorId);
-      wordStats.set(phrase, entry);
+      entry.displayCounts.set(display, (entry.displayCounts.get(display) || 0) + 1);
+      phraseStats.set(w, entry);
     }
   }
 
-  return [...wordStats.entries()]
+  const ranked = [...phraseStats.entries()]
     .filter(([, s]) => s.count >= 2)
-    .map(([term, s]) => ({
-      term,
-      score: s.count * (1 + 0.35 * s.users.size) * (term.includes(' ') ? 1.35 : 1)
-    }))
-    .sort((a, b) => b.score - a.score)
-    .slice(0, limit)
-    .map((x) => x.term);
+    .map(([key, s]) => {
+      let bestDisplay = key;
+      let bestCnt = -1;
+      for (const [disp, cnt] of s.displayCounts.entries()) {
+        if (cnt > bestCnt) { bestCnt = cnt; bestDisplay = disp; }
+      }
+      return {
+        key,
+        display: bestDisplay,
+        score: s.count * (1 + 0.4 * s.users.size) * (s.isPhrase ? 2.2 : 1.0)
+      };
+    })
+    .sort((a, b) => b.score - a.score);
+
+  // Loại bỏ từ đơn bị trùng nằm trong cụm 2 từ đã chọn
+  const chosen = [];
+  for (const cand of ranked) {
+    if (chosen.length >= limit) break;
+    if (chosen.some((c) => c.key.includes(cand.key) || cand.key.includes(c.key))) continue;
+    chosen.push(cand);
+  }
+  return chosen.map((x) => x.display);
+}
+
+/**
+ * Gộp các tin nhắn ngắn liên tiếp của cùng 1 người trong vòng 90 giây thành 1 lượt nói hoàn chỉnh
+ * giúp bản tóm tắt đọc tự nhiên, dễ hiểu ngữ cảnh hơn hẳn việc cắt từng dòng lẻ.
+ */
+function mergeAuthorBursts(humanItems) {
+  const utterances = [];
+  for (const item of humanItems) {
+    const prev = utterances[utterances.length - 1];
+    const canMerge = prev
+      && prev.authorId === item.authorId
+      && (item.createdTimestamp - prev.lastTimestamp) <= 90_000
+      && prev.cleanText.length > 0
+      && item.cleanText.length > 0
+      && (prev.cleanText.length + item.cleanText.length) <= 280;
+
+    if (canMerge) {
+      prev.cleanText = `${prev.cleanText}. ${item.cleanText}`;
+      prev.lastTimestamp = item.createdTimestamp;
+      prev.reactionCount += item.reactionCount;
+      prev.hasAttachment = prev.hasAttachment || item.hasAttachment;
+      prev.hasUrl = prev.hasUrl || item.hasUrl;
+      prev.burstCount += 1;
+    } else {
+      utterances.push({
+        ...item,
+        lastTimestamp: item.createdTimestamp,
+        burstCount: 1
+      });
+    }
+  }
+  return utterances;
 }
 
 /**
@@ -303,23 +379,26 @@ function summarizeMessages(messages, { guild = null, guildId, channelId, channel
   }
   const topSpeakers = [...speakerMap.values()].sort((a, b) => b.count - a.count).slice(0, 5);
 
-  const topics = extractTopics(humanItems);
+  const utterances = mergeAuthorBursts(humanItems);
+  const topics = extractTopics(utterances);
+  const normTopics = topics.map((t) => stripAccents(t).toLowerCase());
 
-  // Chấm điểm tin nhắn nổi bật để trích ý chính
-  const scored = humanItems
-    .filter((item) => item.cleanText.length >= 10 || item.hasAttachment || item.hasUrl)
+  // Chấm điểm từng lượt nói đã gộp để trích ý chính rõ ràng theo diễn biến thời gian
+  const scored = utterances
+    .filter((item) => item.cleanText.length >= 12 || item.hasAttachment || item.hasUrl)
     .map((item) => {
       const norm = stripAccents(item.cleanText).toLowerCase();
-      let score = Math.min(3, item.cleanText.length / 60);
+      let score = Math.min(4, item.cleanText.length / 45);
       score += item.reactionCount * 2.5;
       score += (replyTargets.get(item.id) || 0) * 3;
-      if (item.cleanText.includes('?') && item.cleanText.length >= 12) score += 2.5;
-      if (item.hasUrl || item.hasAttachment) score += 1.5;
+      if (item.burstCount > 1) score += 1.2;
+      if (item.cleanText.includes('?') && item.cleanText.length >= 12) score += 2.2;
+      if (item.hasUrl || item.hasAttachment) score += 1.2;
       for (const kw of ACTION_KEYWORDS) {
-        if (norm.includes(kw)) { score += 1.2; break; }
+        if (norm.includes(kw)) { score += 1.8; break; }
       }
-      for (const t of topics) {
-        if (norm.includes(t)) { score += 1.0; break; }
+      for (const t of normTopics) {
+        if (norm.includes(t)) { score += 1.5; break; }
       }
       return { ...item, score };
     })
@@ -330,23 +409,23 @@ function summarizeMessages(messages, { guild = null, guildId, channelId, channel
   for (const item of scored) {
     if (picked.length >= 7) break;
     const used = perUser.get(item.authorId) || 0;
-    if (used >= 2 && scored.length > 7) continue;
+    if (used >= 3 && scored.length > 7) continue;
     perUser.set(item.authorId, used + 1);
     picked.push(item);
   }
   picked.sort((a, b) => a.createdTimestamp - b.createdTimestamp);
 
-  const questions = humanItems
+  const questions = utterances
     .filter((item) => item.cleanText.includes('?') && item.cleanText.length >= 12)
-    .slice(-3);
+    .slice(-4);
 
   const highlightsText = picked.length
     ? picked.map((item) => {
-        const body = item.cleanText ? clip(item.cleanText, 110) : '[Gửi tệp đính kèm]';
+        const body = item.cleanText ? clip(item.cleanText, 130) : '[Gửi tệp đính kèm]';
         const link = guildId && channelId && item.id
           ? ` ([xem](https://discord.com/channels/${guildId}/${channelId}/${item.id}))`
           : '';
-        return `• \`${formatHHMM(item.createdTimestamp)}\` **${clip(item.authorName, 24)}**: ${body}${link}`;
+        return `• \`${formatHHMM(item.createdTimestamp)}\` **${clip(item.authorName, 22)}**: ${body}${link}`;
       }).join('\n')
     : 'Chưa có tin nhắn nội dung dài nổi bật.';
 
@@ -359,31 +438,34 @@ function summarizeMessages(messages, { guild = null, guildId, channelId, channel
     : 'Không có';
 
   const questionsText = questions.length
-    ? questions.map((q) => `• \`${formatHHMM(q.createdTimestamp)}\` **${clip(q.authorName, 20)}**: ${clip(q.cleanText, 100)}`).join('\n')
+    ? questions.map((q) => `• \`${formatHHMM(q.createdTimestamp)}\` **${clip(q.authorName, 20)}**: ${clip(q.cleanText, 110)}`).join('\n')
     : null;
 
   const extras = [];
   if (links.length) extras.push(...links.slice(0, 3).map((u) => `• ${clip(u, 90)}`));
   if (attachmentCount > 0) extras.push(`• 📎 **${attachmentCount}** tệp/ảnh đã được gửi`);
 
-  // Viết 1 đoạn văn ngắn tổng hợp toàn bộ cuộc trò chuyện
+  // Viết đoạn tóm tắt rõ nghĩa: nêu rõ người mở đầu/tham gia, từ khoá có dấu và 2-3 ý chính trực tiếp từ cuộc trò chuyện
   const activityTone = humanItems.length >= 300 ? 'rất sôi nổi' : humanItems.length >= 60 ? 'khá sôi nổi' : 'nhẹ nhàng';
   const leadSpeakers = topSpeakers.slice(0, 2).map((s) => `<@${s.id}>`).join(' và ');
   const topicPhrase = topics.length
-    ? `xoay quanh các chủ đề ${topics.slice(0, 4).map((t) => `\`${t}\``).join(', ')}`
-    : 'với nhiều trao đổi đời thường';
-  const questionNote = questions.length
-    ? `, đồng thời có **${questions.length}** câu hỏi được đặt ra cần chú ý`
-    : '';
-  const mediaNote = attachmentCount > 0 || links.length > 0
-    ? ` (kèm ${attachmentCount > 0 ? `**${attachmentCount}** tệp/ảnh` : ''}${attachmentCount > 0 && links.length > 0 ? ' và ' : ''}${links.length > 0 ? `**${links.length}** liên kết` : ''})`
-    : '';
+    ? `xoay quanh: ${topics.slice(0, 4).map((t) => `**${t}**`).join(', ')}`
+    : 'gồm các trao đổi ngắn trong kênh';
+  const keyRecap = picked.slice(0, 3).map((p) => {
+    const snippet = clip(p.cleanText || '[gửi tệp]', 95);
+    return `— **${clip(p.authorName, 18)}** (${formatHHMM(p.createdTimestamp)}): *"${snippet}"*`;
+  });
 
-  const narrativeText = [
-    `Cuộc trò chuyện tại **#${channelName || 'kênh'}** diễn ra ${activityTone} với **${humanItems.length}** tin nhắn từ **${speakerMap.size}** thành viên`,
-    leadSpeakers ? `, nổi bật nhất là ${leadSpeakers}` : '',
-    `. Nội dung chính tập trung ${topicPhrase}${questionNote}${mediaNote}.`
-  ].join('');
+  const narrativeParts = [
+    `Cuộc trò chuyện tại **#${channelName || 'kênh'}** diễn ra ${activityTone} (**${humanItems.length}** tin nhắn từ **${speakerMap.size}** người${leadSpeakers ? `, chính là ${leadSpeakers}` : ''}), ${topicPhrase}.`
+  ];
+  if (keyRecap.length) {
+    narrativeParts.push('', '**📌 Diễn biến chính:**', ...keyRecap);
+  }
+  if (questions.length) {
+    narrativeParts.push(`❓ Có **${questions.length}** câu hỏi đang cần chú ý bên dưới.`);
+  }
+  const narrativeText = narrativeParts.join('\n');
 
   return {
     channelName,

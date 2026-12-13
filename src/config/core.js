@@ -192,6 +192,7 @@ module.exports = {
   community: {
     suggestionChannelName: 'goi-y',
     birthdayChannelName: 'sinh-nhat',
+    birthdayChannelId: '153949770783457280', // kênh chúc mừng sinh nhật chính thức (ưu tiên trước tên kênh / kênh hệ thống)
     confessionChannelName: 'confession',
     maxWinners: 10,
     maxGiveawayDays: 30

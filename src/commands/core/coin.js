@@ -1,12 +1,27 @@
 'use strict';
 
-const { SlashCommandBuilder, EmbedBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
+const {
+  SlashCommandBuilder, EmbedBuilder, PermissionFlagsBits, MessageFlags,
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, ComponentType
+} = require('discord.js');
 const safety = require('../../database/safety');
 const tr = require('../../database/transfers');
+const eco = require('../../database/economy');
 const loot = require('../../services/lootium');
+const donation = require('../../services/donation');
 const { isSuper } = require('../../services/superAdmin');
 const { GZW_COLORS, gzwEmbed } = require('../../services/theme');
 const gzw = require('../../config/core');
+
+const WISH_COOLDOWN_MS = 24 * 60 * 60_000;
+const wishCooldowns = new Map();
+const WISH_BLESSINGS = [
+  '🌠 Một ngôi sao băng vừa lướt qua bầu trời GZW và lắng nghe điều ước của bạn!',
+  '🌙 Ánh trăng dịu dàng chiếu xuống, gửi tặng bạn một chút may mắn nho nhỏ.',
+  '✨ Bầu trời đêm rực sáng — điều ước của bạn đã chạm tới vũ trụ GZW!',
+  '💫 Cơn gió đêm mang theo lời chúc bình an và một túi lộc nhỏ cho bạn.',
+  '🌟 Ngôi sao may mắn nhấp nháy hai lần — hôm nay sẽ là một ngày tuyệt vời!'
+];
 
 function isEcoAdmin(interaction) {
   if (isSuper(interaction.user.id)) return true;
@@ -45,6 +60,9 @@ module.exports = {
       .addIntegerOption((o) => o.setName('so-luong').setDescription('Số lượng Zeus quy đổi (1–1000)').setRequired(true).setMinValue(1).setMaxValue(1000)))
     .addSubcommand((s) => s.setName('reset-economy').setDescription('(Quản trị) Reset toàn bộ ví Coin, túi Custom Items và giao dịch của server')
       .addBooleanOption((o) => o.setName('xac-nhan').setDescription('Chọn True để xác nhận reset toàn bộ kinh tế server').setRequired(true)))
+    .addSubcommand((s) => s.setName('drop').setDescription('Thả túi GZW Coin vào kênh cho người nhanh tay nhất nhặt')
+      .addIntegerOption((o) => o.setName('so-luong').setDescription('Số GZW Coin muốn thả (10 - 500,000)').setRequired(true).setMinValue(10).setMaxValue(500000)))
+    .addSubcommand((s) => s.setName('wish').setDescription('Ước nguyện dưới bầu trời đêm nhận lộc GZW Coin mỗi ngày'))
 
     // /coin code <create|edit|delete|list>
     .addSubcommandGroup((g) => g
@@ -76,13 +94,165 @@ module.exports = {
       .addSubcommand((s) => s.setName('accept').setDescription('Chấp nhận một đề nghị giao dịch theo ID')
         .addIntegerOption((o) => o.setName('id').setDescription('ID giao dịch').setRequired(true).setMinValue(1)))
       .addSubcommand((s) => s.setName('cancel').setDescription('Huỷ một đề nghị giao dịch đang chờ')
-        .addIntegerOption((o) => o.setName('id').setDescription('ID giao dịch').setRequired(true).setMinValue(1)))),
+        .addIntegerOption((o) => o.setName('id').setDescription('ID giao dịch').setRequired(true).setMinValue(1))))
+
+    // /coin donation <add|subtract|reward-add|reward-remove|userstats|serverstats>
+    .addSubcommandGroup((g) => g
+      .setName('donation')
+      .setDescription('Hệ thống theo dõi Donate & tự động trao Role thưởng theo mốc')
+      .addSubcommand((s) => s.setName('add').setDescription('(Quản trị) Cộng điểm/tiền donate cho thành viên & tự trao Role thưởng')
+        .addUserOption((o) => o.setName('user').setDescription('Nhà tài trợ').setRequired(true))
+        .addIntegerOption((o) => o.setName('so-tien').setDescription('Số tiền / điểm donate cộng thêm').setRequired(true).setMinValue(1).setMaxValue(100000000))
+        .addStringOption((o) => o.setName('ghi-chu').setDescription('Ghi chú (tuỳ chọn)').setMaxLength(150)))
+      .addSubcommand((s) => s.setName('subtract').setDescription('(Quản trị) Trừ điểm/tiền donate của thành viên')
+        .addUserOption((o) => o.setName('user').setDescription('Thành viên').setRequired(true))
+        .addIntegerOption((o) => o.setName('so-tien').setDescription('Số tiền / điểm muốn trừ').setRequired(true).setMinValue(1).setMaxValue(100000000)))
+      .addSubcommand((s) => s.setName('reward-add').setDescription('(Quản trị) Thiết lập mốc donate tự động trao Role thưởng')
+        .addIntegerOption((o) => o.setName('moc').setDescription('Mốc tổng donate cần đạt').setRequired(true).setMinValue(1).setMaxValue(100000000))
+        .addRoleOption((o) => o.setName('role').setDescription('Vai trò thưởng khi đạt mốc').setRequired(true)))
+      .addSubcommand((s) => s.setName('reward-remove').setDescription('(Quản trị) Xoá một mốc thưởng Role donate')
+        .addIntegerOption((o) => o.setName('moc').setDescription('Mốc cần xoá').setRequired(true).setMinValue(1)))
+      .addSubcommand((s) => s.setName('userstats').setDescription('Xem thống kê donate & mốc thưởng của bạn hoặc thành viên')
+        .addUserOption((o) => o.setName('user').setDescription('Thành viên cần xem (bỏ trống = chính bạn)')))
+      .addSubcommand((s) => s.setName('serverstats').setDescription('Xem tổng donate toàn server & Top 10 nhà tài trợ'))),
 
   async execute(interaction, client) {
     const gid = interaction.guild.id;
     const uid = interaction.user.id;
     const group = interaction.options.getSubcommandGroup(false);
     const sub = interaction.options.getSubcommand();
+
+    // ==================== /coin donation ... ====================
+    if (group === 'donation') {
+      if (sub === 'userstats') {
+        const target = interaction.options.getUser('user') || interaction.user;
+        const st = donation.getUserStats(gid, target.id);
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.primary,
+            section: 'GZW Donation • Hồ Sơ Nhà Tài Trợ',
+            title: `💖 Thống Kê Donate — ${target.username}`,
+            thumbnail: target.displayAvatarURL({ size: 256 }),
+            fields: [
+              { name: '💰 Tổng Donate', value: `**\`${st.totalAmount.toLocaleString('vi-VN')}\`**`, inline: true },
+              { name: '🏅 Xếp hạng', value: st.rank ? `\`#${st.rank}\`` : '`Chưa có`', inline: true },
+              { name: '🧾 Số lần ủng hộ', value: `\`${st.donationCount}\` lần`, inline: true },
+              {
+                name: '🎁 Mốc thưởng tiếp theo',
+                value: st.nextReward
+                  ? `<@&${st.nextReward.roleId}> — cần thêm **\`${(st.nextReward.threshold - st.totalAmount).toLocaleString('vi-VN')}\`** (mốc \`${st.nextReward.threshold.toLocaleString('vi-VN')}\`)`
+                  : (st.unlockedRewards.length ? '👑 Đã mở khoá toàn bộ mốc thưởng!' : '*Server chưa cài mốc thưởng.*'),
+                inline: false
+              }
+            ]
+          })],
+          allowedMentions: { parse: [] }
+        });
+      }
+
+      if (sub === 'serverstats') {
+        const srv = donation.getServerStats(gid, 10);
+        const medals = ['🥇', '🥈', '🥉'];
+        const topLines = srv.top.length
+          ? srv.top.map((r, i) => `${medals[i] || `\`#${i + 1}\``} <@${r.userId}> — **${r.totalAmount.toLocaleString('vi-VN')}** *(${r.donationCount} lần)*`).join('\n')
+          : '*Chưa có lượt donate nào được ghi nhận.*';
+        const rewardLines = srv.rewards.length
+          ? srv.rewards.map((r) => `• Mốc **\`${r.threshold.toLocaleString('vi-VN')}\`** → <@&${r.roleId}>`).join('\n')
+          : '*Chưa thiết lập mốc thưởng Role.*';
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.primary,
+            section: 'GZW Donation • Bảng Vinh Danh',
+            title: `💎 Thống Kê Donate — ${interaction.guild.name}`,
+            fields: [
+              { name: '💰 Tổng Quỹ Server', value: `**\`${srv.totalAmount.toLocaleString('vi-VN')}\`**`, inline: true },
+              { name: '👥 Nhà Tài Trợ', value: `\`${srv.donorCount}\` thành viên`, inline: true },
+              { name: '🧾 Tổng Lượt', value: `\`${srv.totalCount}\` lượt`, inline: true },
+              { name: '🏆 Top 10 Nhà Tài Trợ', value: topLines, inline: false },
+              { name: '🎁 Các Mốc Thưởng Role', value: rewardLines, inline: false }
+            ]
+          })],
+          allowedMentions: { parse: [] }
+        });
+      }
+
+      if (!isEcoAdmin(interaction)) {
+        return interaction.reply({ content: '❌ Chỉ Quản trị viên mới được cộng/trừ donate hoặc cài mốc thưởng.', flags: MessageFlags.Ephemeral });
+      }
+
+      if (sub === 'add') {
+        const target = interaction.options.getUser('user', true);
+        const amount = interaction.options.getInteger('so-tien', true);
+        const note = interaction.options.getString('ghi-chu') || '';
+        const res = donation.addDonation(gid, target.id, amount);
+
+        // Tự động cấp Role thưởng cho các mốc vừa mở khoá
+        const grantedRoles = [];
+        if (res.newlyUnlocked.length) {
+          const member = await interaction.guild.members.fetch(target.id).catch(() => null);
+          if (member) {
+            for (const rw of res.newlyUnlocked) {
+              const role = interaction.guild.roles.cache.get(rw.roleId);
+              if (role && role.editable && !member.roles.cache.has(role.id)) {
+                await member.roles.add(role, `GZW Donation đạt mốc ${rw.threshold}`).catch(() => {});
+                grantedRoles.push(`<@&${role.id}>`);
+              }
+            }
+          }
+        }
+
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.success,
+            section: 'GZW Donation • Ghi Nhận Ủng Hộ',
+            title: `💖 Cảm Ơn ${target.username} Đã Ủng Hộ Server!`,
+            description: [
+              `> ➕ **Cộng thêm:** **+${res.added.toLocaleString('vi-VN')}**`,
+              `> 💰 **Tổng tích luỹ:** **\`${res.stats.totalAmount.toLocaleString('vi-VN')}\`** (Hạng \`#${res.stats.rank || 1}\`)`,
+              note ? `> 📝 **Ghi chú:** ${note}` : null,
+              grantedRoles.length ? `> 🎉 **Tự động trao Role thưởng:** ${grantedRoles.join(' ')}` : null
+            ].filter(Boolean).join('\n')
+          })]
+        });
+      }
+
+      if (sub === 'subtract') {
+        const target = interaction.options.getUser('user', true);
+        const amount = interaction.options.getInteger('so-tien', true);
+        const res = donation.subtractDonation(gid, target.id, amount);
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.warning,
+            section: 'GZW Donation • Điều Chỉnh',
+            description: `✅ Đã trừ **${res.subtracted.toLocaleString('vi-VN')}** khỏi <@${target.id}>. Tổng hiện tại: **\`${res.stats.totalAmount.toLocaleString('vi-VN')}\`**.`
+          })],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      if (sub === 'reward-add') {
+        const moc = interaction.options.getInteger('moc', true);
+        const role = interaction.options.getRole('role', true);
+        donation.addReward(gid, moc, role.id, uid);
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.success,
+            section: 'GZW Donation • Mốc Thưởng Role',
+            description: `✅ Đã cài đặt mốc donate **\`${moc.toLocaleString('vi-VN')}\`** → tự động trao <@&${role.id}>!`
+          })],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      if (sub === 'reward-remove') {
+        const moc = interaction.options.getInteger('moc', true);
+        const ok = donation.removeReward(gid, moc);
+        return interaction.reply({
+          content: ok ? `🗑️ Đã xoá mốc thưởng \`${moc.toLocaleString('vi-VN')}\`.` : `❌ Không tìm thấy mốc thưởng \`${moc.toLocaleString('vi-VN')}\`.`,
+          flags: MessageFlags.Ephemeral
+        });
+      }
+    }
 
     // ==================== /coin code ... ====================
     if (group === 'code') {
@@ -415,6 +585,128 @@ module.exports = {
             `👥 **Số người tham gia:** \`${stats.entries.length}\` thành viên`,
             '',
             '👉 Dùng `/coin lottery ve:<số-lượng>` để mua vé tham gia!'
+          ].join('\n')
+        })]
+      });
+    }
+
+    // ==================== /coin drop & /coin wish (Mimu-style) ====================
+    if (sub === 'drop') {
+      const amount = interaction.options.getInteger('so-luong', true);
+      const wallet = eco.getWallet(gid, uid);
+      if (wallet.balance < amount) {
+        return interaction.reply({
+          content: `❌ Bạn chỉ còn **\`${wallet.balance.toLocaleString('vi-VN')}\`** ${gzw.currency.emoji}, không đủ để thả **\`${amount.toLocaleString('vi-VN')}\`**!`,
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      const dropId = `drop_${Date.now()}_${uid}`;
+      eco.spendCoins(gid, uid, amount, 'coin_drop', `Thả túi ${amount} coin`, dropId);
+
+      const grabBtn = new ButtonBuilder()
+        .setCustomId(`coindrop:${dropId}`)
+        .setLabel(`Nhặt ${amount.toLocaleString('vi-VN')} Coin!`)
+        .setEmoji('💰')
+        .setStyle(ButtonStyle.Success);
+
+      const dropEmbed = gzwEmbed(client, {
+        color: GZW_COLORS.primary,
+        section: 'GZW Economy • Thả Túi Coin',
+        title: `🎁 ${interaction.user.username} vừa thả một túi GZW Coin!`,
+        description: [
+          `> 💰 **Giá trị:** **\`${amount.toLocaleString('vi-VN')}\`** ${gzw.currency.emoji}`,
+          `> ⚡ Bấm nút bên dưới nhanh nhất để nhặt trọn túi tiền!`,
+          `> ⏳ Hết hạn sau **60 giây** (nếu không ai nhặt sẽ tự hoàn lại).`
+        ].join('\n')
+      });
+
+      const msg = await interaction.reply({
+        embeds: [dropEmbed],
+        components: [new ActionRowBuilder().addComponents(grabBtn)],
+        fetchReply: true
+      });
+
+      let claimed = false;
+      const collector = msg.createMessageComponentCollector({
+        componentType: ComponentType.Button,
+        time: 60_000
+      });
+
+      collector.on('collect', async (btnInt) => {
+        if (claimed) {
+          return btnInt.reply({ content: '⌛ Túi Coin này đã có người nhặt mất rồi!', flags: MessageFlags.Ephemeral }).catch(() => {});
+        }
+        if (btnInt.user.id === uid) {
+          return btnInt.reply({ content: '😅 Bạn không thể tự nhặt túi Coin do chính mình thả!', flags: MessageFlags.Ephemeral }).catch(() => {});
+        }
+        claimed = true;
+        eco.addCoins(gid, btnInt.user.id, amount, 'coin_drop_claim', `Nhặt túi coin từ ${uid}`, `${dropId}:claim`);
+        const newBal = eco.getWallet(gid, btnInt.user.id).balance;
+
+        const disabledRow = new ActionRowBuilder().addComponents(
+          ButtonBuilder.from(grabBtn).setDisabled(true).setLabel(`Đã được ${btnInt.user.username} nhặt!`).setStyle(ButtonStyle.Secondary)
+        );
+        const claimedEmbed = gzwEmbed(client, {
+          color: GZW_COLORS.success,
+          section: 'GZW Economy • Đã Nhặt Túi Coin',
+          title: `🎉 ${btnInt.user.username} nhanh tay nhất!`,
+          description: [
+            `> 🏆 <@${btnInt.user.id}> đã nhặt trọn **\`${amount.toLocaleString('vi-VN')}\`** ${gzw.currency.emoji} từ túi của <@${uid}>!`,
+            `> 💳 Số dư hiện tại: **\`${newBal.toLocaleString('vi-VN')}\`** ${gzw.currency.emoji}`
+          ].join('\n')
+        });
+
+        await btnInt.update({ embeds: [claimedEmbed], components: [disabledRow] }).catch(() => {});
+        collector.stop('claimed');
+      });
+
+      collector.on('end', async (_collected, reason) => {
+        if (claimed || reason === 'claimed') return;
+        eco.addCoins(gid, uid, amount, 'coin_drop_refund', 'Hoàn lại túi coin hết hạn', `${dropId}:refund`);
+        const expiredRow = new ActionRowBuilder().addComponents(
+          ButtonBuilder.from(grabBtn).setDisabled(true).setLabel('Đã hết hạn').setStyle(ButtonStyle.Secondary)
+        );
+        const expiredEmbed = gzwEmbed(client, {
+          color: GZW_COLORS.warning,
+          section: 'GZW Economy • Túi Coin Hết Hạn',
+          description: `⌛ Không ai nhặt túi **\`${amount.toLocaleString('vi-VN')}\`** ${gzw.currency.emoji} trong 60 giây — đã hoàn lại vào ví của <@${uid}>.`
+        });
+        await msg.edit({ embeds: [expiredEmbed], components: [expiredRow] }).catch(() => {});
+      });
+      return;
+    }
+
+    if (sub === 'wish') {
+      const key = `${gid}:${uid}`;
+      const now = Date.now();
+      const last = wishCooldowns.get(key) || 0;
+      if (now - last < WISH_COOLDOWN_MS) {
+        const nextTs = Math.floor((last + WISH_COOLDOWN_MS) / 1000);
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.warning,
+            section: 'GZW Economy • Ước Nguyện',
+            description: `🌙 Bạn đã gửi điều ước hôm nay rồi! Hãy quay lại dưới bầu trời sao vào <t:${nextTs}:R>.`
+          })],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+      wishCooldowns.set(key, now);
+      const reward = 50 + Math.floor(Math.random() * 251); // 50 - 300 GZW Coin
+      eco.addCoins(gid, uid, reward, 'wish', 'Ước nguyện mỗi ngày', `wish:${now}:${uid}`);
+      const balance = eco.getWallet(gid, uid).balance;
+      const blessing = WISH_BLESSINGS[Math.floor(Math.random() * WISH_BLESSINGS.length)];
+      return interaction.reply({
+        embeds: [gzwEmbed(client, {
+          color: GZW_COLORS.primary,
+          section: 'GZW Economy • Ước Nguyện Đêm Sao',
+          title: '🌠 Điều Ước Đã Được Gửi Đi!',
+          description: [
+            blessing,
+            '',
+            `> 💰 **Lộc trời ban:** **+${reward.toLocaleString('vi-VN')}** ${gzw.currency.emoji}`,
+            `> 💳 **Số dư hiện tại:** **\`${balance.toLocaleString('vi-VN')}\`** ${gzw.currency.emoji}`
           ].join('\n')
         })]
       });

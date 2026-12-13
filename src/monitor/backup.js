@@ -414,6 +414,10 @@ async function restoreIfNeeded({ mode = 'boot', force = false, allowOverwrite = 
     const copy = fresh ? null : safetyCopy(db);
     const res = restoreDump(db, picked.dump);
 
+    // Đồng bộ ngay các bộ nhớ đệm & file mirror cục bộ sau khi khôi phục DB từ Discord (khi xoá sạch file để update)
+    try { require('../services/autoresponder').syncJsonMirror(); } catch { /* bỏ qua */ }
+    try { require('../games/noitu/engine').reloadCustomWordsFromDb(); } catch { /* bỏ qua */ }
+
     local.set('lastBackupAt', picked.group.at);
     local.set('lastBackupId', picked.group.id);
     local.set('lastFingerprint', fingerprint(dumpDatabase(db)));
@@ -544,7 +548,7 @@ async function finalBackup(timeoutMs = 8000) {
 }
 
 module.exports = {
-  enabled, runBackup, restoreIfNeeded, restoreOnBoot, onReconnect, startScheduler, triggerBackupSoon, finalBackup,
+  enabled, runBackup, restoreIfNeeded, restoreOnBoot, onReconnect, startScheduler, triggerBackupSoon, scheduleEarlyBackup: triggerBackupSoon, finalBackup,
   // nội bộ, để test
   dumpDatabase, restoreDump, fingerprint, isFresh, decide, listBackups, loadNewest, splitBuffer, setTransport, createTransport, HEADER_RE, MAGIC
 };

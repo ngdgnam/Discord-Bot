@@ -6,6 +6,97 @@
 
 ---
 
+## v2.24.0 — 13/12/2026 • Giao Diện `/afk` Chuẩn GZW & Nâng Cấp Hệ Thống Sinh Nhật
+
+- `/afk` thiết kế lại bằng embed GZW: xác nhận, báo khi bị ping, chào mừng quay lại kèm **Các ping đã nhận** có link nhảy tới tin nhắn.
+- `/birthday`: lời chúc dạng embed tại kênh sinh nhật `153949770783457280`, thêm `/birthday view`, sinh nhật 29/2 chúc vào 28/2 ở năm không nhuận.
+- `/birthday hqmt` *(chỉ chủ bot, phản hồi ẩn)*: xem thử, chúc mừng chay, cài đặt/xoá ngày sinh giúp thành viên.
+- Sửa: lỗi mạng không còn làm mất ngày sinh; chỉ đánh dấu đã chúc khi gửi thành công.
+
+---
+
+## v2.23.0 — 13/12/2026 • Làm Lại `/afk`: Toàn Cục, Im Lặng, Báo Ping & Tóm Tắt Khi Quay Lại
+
+- `/afk` là lệnh đơn với 3 tuỳ chọn: `ly-do`, `toan-cuc` (AFK mọi server có bot), `im-lang` (chỉ mình bạn thấy phản hồi).
+- Có người ping bạn lúc AFK: bot reply "🪧 Hiện tại *tên* đang AFK (thời gian): lý do".
+- Khi bạn nhắn tin lại: bot chào mừng, báo thời gian vắng + số ping, kèm embed **Các ping đã nhận** có link nhảy tới từng tin.
+
+---
+
+## v2.22.0 — 13/12/2026 • Nâng Cấp `/afk` (Công Khai / Riêng Tư + Báo Khi Bị Ping) & Sửa Lệnh `/server`
+
+### Có gì mới & Cải thiện
+- **`/afk set` chọn chế độ**: 🌐 *Công khai* (hiện lý do, báo cả kênh khi quay lại) hoặc 🔒 *Riêng tư* (chỉ báo "đang AFK", giữ kín lý do, quay lại im lặng).
+- **Bot tự reply ngay khi có người ping bạn lúc AFK** (gộp tối đa 5 người, chống spam 30 giây/kênh, không ping lại ai).
+- TTS không còn cắt kết nối voice khi bot đang phát nhạc.
+
+### Sửa lỗi
+- Lệnh `/server` không nạp được do sai cấu trúc ngoặc của các nhóm lệnh.
+- Nhãn ô nhập confession vượt 45 ký tự (`ExpectedConstraintError`).
+
+---
+
+## v2.21.0 — 12/12/2026 • Sửa Triệt Để Lỗi Vào Voice Không Ra Tiếng (DAVE E2EE) & Nâng Cấp Hệ Thống Nhạc GZW v2
+
+### Sửa lỗi quan trọng
+- **Sửa triệt để lỗi bot vào phòng Voice nhưng không phát ra tiếng**:
+  - Bổ sung `@snazzah/davey` (`^0.2.0`) cho giao thức mã hoá đầu cuối **Discord Voice DAVE E2EE** bắt buộc 2026.
+  - Sửa `connectAndPlay` buộc phải **đợi `VoiceConnectionStatus.Ready`** (và `selfMute: false`) trước khi đẩy khung âm thanh vào phòng Voice.
+  - Nâng cấp luồng `yt-dlp` sang **đa-client tự động** (`android_vr` → `ios` → `tv_embedded` → `web_safari`), ép IPv4 (`--force-ipv4`), hỗ trợ `data/youtube-cookies.txt`, tự động fallback sang pipe trực tiếp `yt-dlp → ffmpeg PCM` và **xác thực đã có byte PCM thật** trước khi gửi thẻ *Đang phát*.
+- **Sửa lỗi crash nút LFM TempVoice (`voiceInteractions.js:125`)**: rút gọn nhãn TextInput xuống dưới 45 ký tự theo chuẩn Discord.
+
+### Nâng cấp hệ thống nhạc *(tích hợp vào `/music`, không tạo lệnh mới)*
+- **`/music filter`**: hiệu ứng âm thanh thời gian thực — **Bassboost 🔊**, **Nightcore ⚡**, **Âm thanh 8D 🎧**, **Vaporwave 🌆**, **Karaoke 🎤**, **Êm dịu Lo-Fi 🌙** & **Tắt**.
+- **`/music seek`**: tua bài hát đang phát tới bất kỳ thời điểm nào (`1:30`, `02:45`, `90`).
+- **`/music doctor`**: bảng chẩn đoán âm thanh kiểm tra ngay DAVE E2EE, Sodium, Opus, FFmpeg, yt-dlp, Cookies, trạng thái Voice & lưu lượng PCM.
+- **Now Playing v2**: bổ sung **thanh tiến trình trực tiếp** (`01:20 ▬▬▬🔘▬▬▬▬▬ 04:10`) và trạng thái Filter đang bật.
+
+---
+
+## v2.20.0 — 12/12/2026 • Đồng Bộ Toàn Diện 100% Khi Xoá All File Update Bot & Lệnh `/server sync`
+
+### Có gì mới & Cải thiện
+- **Khôi phục & Đồng bộ 100% dù xoá sạch toàn bộ file (kể cả `data/`)**:
+  - Lưu kho từ đóng góp Nối Từ vào bảng SQLite `noitu_custom_words` để tự động đồng bộ qua Discord Cloud Backup, tự nạp lại vào RAM ngay sau khi restore.
+  - Sửa & kích hoạt `scheduleEarlyBackup` tự động đẩy Cloud Backup sớm sau mỗi thay đổi của **Autoresponder, Custom Embed, Button, Tag, Custom Role, Donation, Nối Từ & Counting**.
+  - Nâng cấp `bootSync` tự động đồng bộ đồng thời **9 hệ thống** ngay khi khởi động: Counting, Giveaways, TempVoice, ServerStats, Jail, Autoresponder/Tags mirror, Nối Từ custom words, Custom Roles và Donation Milestone Roles.
+- **Lệnh `/server sync`** *(tích hợp vào `/server`, không tạo lệnh mới)*: 1 chạm đẩy Cloud Backup ngay trước khi xoá file update (hoặc bật `restore-cloud: True` để ép khôi phục từ Cloud) + đồng bộ toàn bộ hệ thống & slash command tức thì.
+
+---
+
+## v2.19.0 — 12/12/2026 • Nối Từ GZW Hoàn Chỉnh (60k+ Từ) & Tích Hợp Custom Role, Donation, Bulk Role, Tags, Network Tools
+
+### Có gì mới *(tích hợp gọn vào lệnh sẵn có, không tạo thêm slash command mới)*
+- **Nâng cấp toàn diện Hệ Thống Nối Từ GZW** *(tham khảo `minhqnd/Noi-Tu-Discord`)*:
+  - Từ điển **60.000+ từ tiếng Việt** kèm **kho từ đóng góp tuỳ chỉnh** (`data/noitu-custom-words.json` lưu ngoài `src/` — update bot không bao giờ mất từ đã thêm).
+  - **3 mức độ khó Bot** (`Dễ 🌱`, `Thường ⚖️`, `Khó 🔥` biết gài bẫy từ cụt) + chế độ **Đấu PvP**.
+  - Bảng chọn chế độ bằng nút bấm ở `/noitu-add`, nút **🔄 Ván Mới / 💡 Gợi Ý / 🏆 Bảng Xếp Hạng** ngay trên embed, đếm số trận thắng + thưởng **+50 GZW Coin** mỗi ván thắng, hỗ trợ chat bình thường bằng tiền tố `//`, quản lý từ điển (`them-tu`, `xoa-tu`, `kiem-tra-tu`) ngay trong `/noitu-mode`.
+- **Custom Role (`/server customrole`)**: `create`, `edit` (thành viên tự đổi tên & màu vai trò riêng), `migrate`, `terminate`, `list`.
+- **Donation Tracking & Milestone Role (`/coin donation`)**: `add`, `subtract`, `reward-add`, `reward-remove`, `userstats`, `serverstats` (tự động trao Role thưởng khi đạt mốc donate).
+- **Quản lý Role hàng loạt (`/server role`)**: `add`, `remove`, `add-all`, `remove-all`, `abort-all` (dừng khẩn cấp tiến trình đang chạy).
+- **Server Tags bền vững (`/setup tag`)**: `add`, `send`, `view`, `list`, `remove` — lưu đồng bộ ngoài `src/` trong `data/autoresponders-backup.json`.
+- **Công cụ Mạng (`/server network`)**: `address` (tra DNS & vị trí IP/ISP), `check-host` (kiểm tra HTTP/HTTPS & TCP :80/:443), `paping` (TCP Ping 4 gói min/avg/max/loss).
+- **Nâng cấp `/userinfo`**: giao diện GZW đồng bộ kèm hiển thị **Banner** & nút link **Avatar HD / Banner HD**.
+
+---
+
+## v2.18.0 — 12/12/2026 • Nâng Cấp `/summary`, Auto Role, Anti-Nuke `<7 ngày` & Hệ Thống Autoresponder Bền Vững
+
+### Có gì mới *(tích hợp gọn vào lệnh sẵn có, không tạo thêm slash command mới)*
+- **Sửa & nâng cấp `/summary`**: lọc sạch từ nối/rác không dấu (`ben`, `con`, `noi`, ...), gộp các tin nhắn ngắn liên tiếp của cùng tác giả, ưu tiên cụm từ tiếng Việt có dấu và bổ sung mục **Diễn biến chính** giúp đọc phát hiểu ngay cuộc trò chuyện đang nói gì.
+- **Auto Role khi thành viên mới tham gia**: tự động gắn 3 vai trò `1578482146736341002`, `1578481153571295342`, `1539645099468914707` cho thành viên mới hợp lệ.
+- **Nâng cấp Anti-Nuke quét tài khoản dưới 7 ngày**:
+  - Tài khoản tạo dưới **7 ngày** khi vào server sẽ nhận **DM cảnh báo** + bị **Auto Kick** (lần 1–3).
+  - Nếu cố tình tham gia lại **quá 3 lần** (`> 3`) sẽ bị **Auto Ban** vĩnh viễn + gửi thông báo chi tiết về kênh `1562827078099796028`.
+- **Hệ thống Autoresponder, Custom Embed & Button Responder** *(tích hợp trong `/setup`)*:
+  - `/setup autoresponder add | edit-reply | edit-match | remove | list | show | showraw` (hỗ trợ chế độ khớp `exact`, `startswith`, `includes`, `regex`, biến động `{user}`, `{username}`, `{server}`, `{membercount}`, `{channel}`, đính kèm Embed & Button).
+  - `/setup embed create | delete | list | show | send`.
+  - `/setup button add | remove | list | send` (hỗ trợ nút chỉ người gọi mới bấm được & yêu cầu Role).
+  - **Lưu trữ bền vững 3 lớp ngoài `src/`**: tự động lưu đồng thời vào `data/bot.sqlite`, sao chép tức thì sang `data/autoresponders-backup.json` (tự động khôi phục khi DB trống) và đẩy backup sớm qua Discord Webhook — xoá `src/` cũ và upload `src/` mới **không bao giờ mất Autoresponder**.
+- **Tiện ích Mimu tích hợp**: `/coin drop` (thả túi GZW Coin), `/coin wish` (ước nguyện nhận lộc mỗi ngày) và `/social imagelink` (lấy link ảnh CDN trực tiếp).
+
+---
+
 ## v2.17.0 — 11/12/2026 • Nâng Cấp Giveaway GZW, Đồng Bộ Tức Thì Khi Restart (`bootSync`) & Sửa Lỗi Counting
 
 ### Sửa lỗi & Cải thiện

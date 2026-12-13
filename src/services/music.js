@@ -44,6 +44,68 @@ const SESSION_MAX_AGE_MS = 30 * 60_000;   // Tự khôi phục phiên nhạc tro
 const DIRECT_URL_TTL_MS = 3.5 * 60 * 60_000; // URL âm thanh YouTube dùng lại an toàn trong ~3.5 giờ
 const POSITION_SYNC_MS = 4_000;
 const PCM_BUFFER_BYTES = 4 * 1024 * 1024; // ~21 giây PCM 48kHz stereo đệm sẵn trong RAM chống rớt mạng
+const STREAM_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36';
+const YTDLP_PLAYER_CLIENTS = ['android_vr', 'ios', 'tv_embedded', 'web_safari', 'default'];
+
+const AUDIO_FILTERS = {
+  off: { label: 'Mặc định (Tắt)', emoji: '🎵', af: null },
+  bassboost: { label: 'Bassboost', emoji: '🔊', af: 'bass=g=10:f=110:w=0.6' },
+  nightcore: { label: 'Nightcore', emoji: '⚡', af: 'asetrate=48000*1.2,aresample=48000,atempo=1.02' },
+  '8d': { label: 'Âm thanh 8D', emoji: '🎧', af: 'apulsator=hz=0.125' },
+  vaporwave: { label: 'Vaporwave', emoji: '🌆', af: 'asetrate=48000*0.85,aresample=48000,atempo=1.0' },
+  karaoke: { label: 'Karaoke', emoji: '🎤', af: 'stereotools=mlev=0.05' },
+  soft: { label: 'Êm dịu (Lo-Fi)', emoji: '🌙', af: 'lowpass=f=3200,highpass=f=80' }
+};
+
+function getCookiesPath() {
+  const candidates = [
+    process.env.YTDLP_COOKIES_PATH,
+    path.join(process.cwd(), 'data', 'youtube-cookies.txt'),
+    path.join(process.cwd(), 'data', 'cookies.txt')
+  ].filter(Boolean);
+  for (const p of candidates) {
+    try {
+      if (fs.existsSync(p) && fs.statSync(p).size > 20) return p;
+    } catch { /* bỏ qua */ }
+  }
+  return null;
+}
+
+function buildYtDlpBaseArgs(playerClient = null) {
+  const args = [
+    '--no-playlist',
+    '--no-warnings',
+    '--force-ipv4',
+    '--geo-bypass',
+    '--no-check-certificates',
+    '--user-agent', STREAM_USER_AGENT
+  ];
+  const cookies = getCookiesPath();
+  if (cookies) args.push('--cookies', cookies);
+  if (playerClient && playerClient !== 'default') {
+    args.push('--extractor-args', `youtube:player_client=${playerClient}`);
+  }
+  return args;
+}
+
+function parseTimeToSeconds(input) {
+  const s = String(input || '').trim();
+  if (!s) return null;
+  if (/^\d+$/.test(s)) return Number(s);
+  const parts = s.split(':').map((p) => Number(p));
+  if (parts.some((n) => !Number.isFinite(n) || n < 0)) return null;
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  return null;
+}
+
+function buildProgressBar(posSec, totalSec, size = 14) {
+  if (!totalSec || totalSec <= 0) return '🔴 `LIVE`';
+  const ratio = Math.max(0, Math.min(1, posSec / totalSec));
+  const idx = Math.min(size - 1, Math.floor(ratio * size));
+  const bar = '▬'.repeat(idx) + '🔘' + '▬'.repeat(Math.max(0, size - 1 - idx));
+  return `\`${formatDuration(posSec)}\` ${bar} \`${formatDuration(totalSec)}\``;
+}
 
 let voiceLib = null;
 let ytsLib = null;
@@ -112,27 +174,51 @@ async function ensureYtDlpBin() {
 
 function execYtDlpJson(binPath, url) {
   return new Promise((resolve, reject) => {
-    execFile(binPath, [url, '--dump-single-json', '--no-playlist', '--no-warnings'], { maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
-      if (err) return reject(new Error(stderr || err.message));
+    execFile(binPath, [...buildYtDlpBaseArgs('android_vr'), '--dump-single-json', url], { maxBuffer: 8 * 1024 * 1024, timeout: 20_000 }, (err, stdout, stderr) => {
+      if (err) {
+        // Thử lại bằng client mặc định nếu android_vr lỗi
+        return execFile(binPath, [...buildYtDlpBaseArgs(null), '--dump-single-json', url], { maxBuffer: 8 * 1024 * 1024, timeout: 20_000 }, (err2, stdout2, stderr2) => {
+          if (err2) return reject(new Error(stderr2 || stderr || err2.message));
+          try { resolve(JSON.parse(stdout2)); } catch (e) { reject(e); }
+        });
+      }
       try { resolve(JSON.parse(stdout)); } catch (e) { reject(e); }
     });
   });
 }
 
-function execYtDlpDirectUrl(binPath, url) {
+function execYtDlpDirectUrlOnce(binPath, url, playerClient) {
   return new Promise((resolve, reject) => {
+    const args = [
+      ...buildYtDlpBaseArgs(playerClient),
+      '-f', 'bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio/best',
+      '-g',
+      url
+    ];
     execFile(
       binPath,
-      [url, '-f', 'bestaudio/best', '--no-playlist', '--no-warnings', '-g'],
+      args,
       { maxBuffer: 2 * 1024 * 1024, timeout: 15_000 },
       (err, stdout, stderr) => {
-        if (err) return reject(new Error(stderr || err.message));
+        if (err) return reject(new Error(String(stderr || err.message || 'yt-dlp error').split('\n')[0]));
         const firstLine = String(stdout || '').split(/\r?\n/).map((s) => s.trim()).find((s) => /^https?:\/\//i.test(s));
         if (!firstLine) return reject(new Error('Không lấy được URL luồng âm thanh'));
         resolve(firstLine);
       }
     );
   });
+}
+
+async function execYtDlpDirectUrl(binPath, url) {
+  let lastErr = null;
+  for (const client of YTDLP_PLAYER_CLIENTS) {
+    try {
+      return await execYtDlpDirectUrlOnce(binPath, url, client);
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr || new Error('Không lấy được luồng âm thanh YouTube');
 }
 
 function killStreamProcesses(state) {
@@ -178,6 +264,12 @@ function formatDuration(seconds) {
 
 function getQueue(guildId) {
   return queues.get(guildId) || null;
+}
+
+/** Đang có phiên nhạc hoạt động trong server (TTS không được chiếm/cắt kết nối voice lúc này). */
+function isPlayingInGuild(guildId) {
+  const s = queues.get(String(guildId));
+  return Boolean(s && !s.manualStop && (s.current || s.queue.length));
 }
 
 function hasActiveSessions() {
@@ -522,6 +614,36 @@ async function searchTracks(query, limit = 5) {
   }));
 }
 
+function waitForFirstAudioChunk(stream, proc, timeoutMs = 10_000) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const done = (fn, val) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      stream.off('readable', onReadable);
+      stream.off('end', onEnd);
+      stream.off('close', onEnd);
+      stream.off('error', onErr);
+      if (proc) proc.off('exit', onExit);
+      fn(val);
+    };
+    const onReadable = () => done(resolve, true);
+    const onEnd = () => done(reject, new Error('Luồng âm thanh kết thúc mà không có dữ liệu (0 byte)'));
+    const onErr = (err) => done(reject, err || new Error('Lỗi luồng âm thanh'));
+    const onExit = (code) => {
+      if (code && code !== 0) done(reject, new Error(`Tiến trình giải mã âm thanh thoát sớm (mã ${code})`));
+    };
+    const timer = setTimeout(() => done(reject, new Error('Quá thời gian chờ luồng âm thanh (10s)')), timeoutMs);
+    if (timer.unref) timer.unref();
+    stream.once('readable', onReadable);
+    stream.once('end', onEnd);
+    stream.once('close', onEnd);
+    stream.once('error', onErr);
+    if (proc) proc.once('exit', onExit);
+  });
+}
+
 function spawnBufferedFfmpeg(state, directUrl, startSec = 0) {
   const { voice } = ensureLibs();
   const ffmpegBin = getFfmpegBin();
@@ -530,12 +652,14 @@ function spawnBufferedFfmpeg(state, directUrl, startSec = 0) {
     '-reconnect_streamed', '1',
     '-reconnect_on_network_error', '1',
     '-reconnect_on_http_error', '4xx,5xx',
-    '-reconnect_delay_max', '5'
+    '-reconnect_delay_max', '5',
+    '-user_agent', STREAM_USER_AGENT
   ];
   if (startSec >= 1) args.push('-ss', String(startSec));
+  args.push('-i', directUrl, '-vn');
+  const filterSpec = AUDIO_FILTERS[state.filter || 'off']?.af;
+  if (filterSpec) args.push('-af', filterSpec);
   args.push(
-    '-i', directUrl,
-    '-vn',
     '-f', 's16le',
     '-ar', '48000',
     '-ac', '2',
@@ -545,10 +669,12 @@ function spawnBufferedFfmpeg(state, directUrl, startSec = 0) {
 
   const ff = spawn(ffmpegBin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
   state.ffmpegProcess = ff;
+  state.lastStreamBytes = 0;
 
   // Bộ đệm PCM 4MB (~21s âm thanh trong RAM) giúp phát mượt xuyên suốt lúc mạng chập chờn / tự nối lại HTTP
   const pcmBuffer = new PassThrough({ highWaterMark: PCM_BUFFER_BYTES });
   state.pcmBuffer = pcmBuffer;
+  ff.stdout.on('data', (chunk) => { state.lastStreamBytes = (state.lastStreamBytes || 0) + chunk.length; });
   ff.stdout.pipe(pcmBuffer);
 
   let ffErr = '';
@@ -572,17 +698,79 @@ function spawnBufferedFfmpeg(state, directUrl, startSec = 0) {
     inputType: voice.StreamType.Raw,
     inlineVolume: true
   });
-  return resource;
+  return { resource, stream: pcmBuffer, proc: ff };
+}
+
+function spawnYtDlpToFfmpegPipe(state, trackUrl, startSec = 0) {
+  const { voice } = ensureLibs();
+  const ffmpegBin = getFfmpegBin();
+  const binPath = ytDlpBinReady || getYtDlpBinPath();
+
+  const ytArgs = [
+    ...buildYtDlpBaseArgs('android_vr'),
+    '-f', 'bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio/best',
+    '--quiet',
+    '-o', '-',
+    trackUrl
+  ];
+  const yt = spawn(binPath, ytArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
+  state.ytDlpProcess = yt;
+
+  const ffArgs = ['-i', 'pipe:0', '-vn'];
+  if (startSec >= 1) ffArgs.push('-ss', String(startSec));
+  const filterSpec = AUDIO_FILTERS[state.filter || 'off']?.af;
+  if (filterSpec) ffArgs.push('-af', filterSpec);
+  ffArgs.push('-f', 's16le', '-ar', '48000', '-ac', '2', '-loglevel', 'error', 'pipe:1');
+
+  const ff = spawn(ffmpegBin, ffArgs, { stdio: ['pipe', 'pipe', 'pipe'] });
+  state.ffmpegProcess = ff;
+  state.lastStreamBytes = 0;
+
+  const pcmBuffer = new PassThrough({ highWaterMark: PCM_BUFFER_BYTES });
+  state.pcmBuffer = pcmBuffer;
+  yt.stdout.pipe(ff.stdin);
+  ff.stdout.on('data', (chunk) => { state.lastStreamBytes = (state.lastStreamBytes || 0) + chunk.length; });
+  ff.stdout.pipe(pcmBuffer);
+
+  let stderrBuf = '';
+  yt.stderr.on('data', (c) => { if (stderrBuf.length < 512) stderrBuf += c.toString(); });
+  ff.stderr.on('data', (c) => { if (stderrBuf.length < 1024) stderrBuf += c.toString(); });
+  yt.on('error', (err) => console.error('⚠️ [music-ytdlp-pipe]', err?.message || err));
+  ff.on('error', (err) => console.error('⚠️ [music-ffmpeg-pipe]', err?.message || err));
+  yt.stdout.on('error', () => {});
+  ff.stdin.on('error', () => {});
+  ff.stdout.on('error', () => {});
+  pcmBuffer.on('error', () => {});
+  pcmBuffer.on('close', () => {
+    for (const p of [yt, ff]) {
+      if (!p.killed) {
+        try { p.kill('SIGKILL'); } catch { /* bỏ qua */ }
+      }
+    }
+  });
+  yt.on('close', (code) => {
+    if (state.ytDlpProcess === yt) state.ytDlpProcess = null;
+    if (code && code !== 0 && !yt.killed && stderrBuf.trim()) {
+      console.error('⚠️ [music-ytdlp-stream]', stderrBuf.trim().split('\n')[0]);
+    }
+  });
+  ff.on('close', () => {
+    if (state.ffmpegProcess === ff) state.ffmpegProcess = null;
+  });
+
+  const resource = voice.createAudioResource(pcmBuffer, {
+    inputType: voice.StreamType.Raw,
+    inlineVolume: true
+  });
+  return { resource, stream: pcmBuffer, proc: ff };
 }
 
 /**
- * Tạo luồng âm thanh bền vững:
- * - Dùng cached directUrl (hoặc lấy qua yt-dlp -g) + ffmpeg auto-reconnect + 4MB RAM audio buffer
- *   để nhạc chạy xuyên suốt qua gián đoạn mạng ngắn và nối tức thì <150ms sau khi bot restart!
- * - Fallback tự động sang yt-dlp pipe stdout nếu directUrl hết hạn hoặc bị chặn.
+ * Tạo luồng âm thanh bền vững + xác thực đã có byte PCM thật trước khi phát:
+ * 1) Dùng directUrl (đa client YouTube chống chặn VPS) + ffmpeg auto-reconnect + 4MB RAM buffer.
+ * 2) Nếu directUrl lỗi hoặc 0 byte -> tự động chuyển sang pipe trực tiếp yt-dlp -> ffmpeg PCM.
  */
 async function createTrackResource(state, track, startSec = 0, { cachedDirectUrl = null, cachedDirectUrlAt = 0 } = {}) {
-  const { voice } = ensureLibs();
   const clampedStart = track.durationSec > 0
     ? Math.max(0, Math.min(Math.floor(startSec), Math.max(0, track.durationSec - 4)))
     : Math.max(0, Math.floor(startSec));
@@ -591,67 +779,32 @@ async function createTrackResource(state, track, startSec = 0, { cachedDirectUrl
     ? cachedDirectUrl
     : null;
 
-  // 1) Nếu đã có directUrl hợp lệ hoặc cần tua giây chính xác -> chạy ffmpeg auto-reconnect + 4MB buffer ngay lập tức!
-  if (freshCached || clampedStart >= 1) {
-    try {
-      const directUrl = freshCached || await execYtDlpDirectUrl(await ensureYtDlpBin(), track.url);
-      state.currentDirectUrl = directUrl;
-      state.currentDirectUrlAt = freshCached ? cachedDirectUrlAt : Date.now();
-      const resource = spawnBufferedFfmpeg(state, directUrl, clampedStart);
-      return { resource, appliedOffsetSec: clampedStart };
-    } catch (err) {
-      console.error('⚠️ [music-direct-fallback]', err?.message || err);
-      killStreamProcesses(state);
-      state.currentDirectUrl = null;
-      state.currentDirectUrlAt = 0;
-    }
-  }
-
-  // 2) Mặc định cho bài mới: thử directUrl + ffmpeg auto-reconnect trước (nhanh ~1s & chống đứt mạng cực tốt), fallback sang yt-dlp pipe
   const binPath = await ensureYtDlpBin();
+
+  // 1) Thử directUrl + ffmpeg auto-reconnect + xác thực có dữ liệu PCM
   try {
-    const directUrl = await execYtDlpDirectUrl(binPath, track.url);
+    const directUrl = freshCached || await execYtDlpDirectUrl(binPath, track.url);
     state.currentDirectUrl = directUrl;
-    state.currentDirectUrlAt = Date.now();
-    const resource = spawnBufferedFfmpeg(state, directUrl, 0);
-    return { resource, appliedOffsetSec: 0 };
-  } catch {
+    state.currentDirectUrlAt = freshCached ? cachedDirectUrlAt : Date.now();
+    const { resource, stream, proc } = spawnBufferedFfmpeg(state, directUrl, clampedStart);
+    await waitForFirstAudioChunk(stream, proc, 10_000);
+    return { resource, appliedOffsetSec: clampedStart };
+  } catch (err) {
+    console.warn('⚠️ [music-direct-fallback]', err?.message || err);
     killStreamProcesses(state);
+    state.currentDirectUrl = null;
+    state.currentDirectUrlAt = 0;
   }
 
-  const proc = spawn(binPath, [
-    track.url,
-    '-f', 'bestaudio/best',
-    '--no-playlist',
-    '--quiet',
-    '--no-warnings',
-    '-o', '-'
-  ], { stdio: ['ignore', 'pipe', 'pipe'] });
-  state.ytDlpProcess = proc;
-
-  let stderrBuf = '';
-  proc.stderr.on('data', (chunk) => {
-    if (stderrBuf.length < 1024) stderrBuf += chunk.toString();
-  });
-  proc.on('error', (err) => console.error('⚠️ [music-ytdlp]', err?.message || err));
-  proc.on('close', (code) => {
-    if (state.ytDlpProcess === proc) state.ytDlpProcess = null;
-    if (code && code !== 0 && !proc.killed && stderrBuf.trim()) {
-      console.error('⚠️ [music-stream]', stderrBuf.trim().split('\n')[0]);
-    }
-  });
-  proc.stdout.on('close', () => {
-    if (!proc.killed) {
-      try { proc.kill('SIGKILL'); } catch { /* bỏ qua */ }
-    }
-  });
-  proc.stdout.on('error', (err) => console.error('⚠️ [music-stream]', err?.message || err));
-
-  const resource = voice.createAudioResource(proc.stdout, {
-    inputType: voice.StreamType.Arbitrary,
-    inlineVolume: true
-  });
-  return { resource, appliedOffsetSec: 0 };
+  // 2) Fallback: pipe trực tiếp yt-dlp -> ffmpeg PCM + xác thực có dữ liệu PCM
+  try {
+    const { resource, stream, proc } = spawnYtDlpToFfmpegPipe(state, track.url, clampedStart);
+    await waitForFirstAudioChunk(stream, proc, 12_000);
+    return { resource, appliedOffsetSec: clampedStart };
+  } catch (err) {
+    killStreamProcesses(state);
+    throw new Error(`Không thể tải luồng âm thanh YouTube (${err?.message || 'bị chặn IP VPS'}). Hãy dùng \`/music doctor\` để kiểm tra hoặc thêm \`data/youtube-cookies.txt\`.`);
+  }
 }
 
 async function playTrack(state, track, { startSec = 0, silent = false, preservePaused = false, cachedDirectUrl = null, cachedDirectUrlAt = 0 } = {}) {
@@ -1041,12 +1194,24 @@ async function connectAndPlay(interaction, tracks) {
       channelId: vc.id,
       guildId: interaction.guildId,
       adapterCreator: interaction.guild.voiceAdapterCreator,
-      selfDeaf: true
+      selfDeaf: true,
+      selfMute: false
     });
     conn.subscribe(state.player);
     attachConnectionHandlers(voice, state, conn, interaction.guild);
     state.connection = conn;
   }
+
+  // CHỜ kết nối Voice & DAVE E2EE đạt trạng thái Ready trước khi đẩy khung âm thanh (tránh lỗi vào phòng nhưng im tiếng!)
+  if (state.connection.state.status !== voice.VoiceConnectionStatus.Ready) {
+    try {
+      await voice.entersState(state.connection, voice.VoiceConnectionStatus.Ready, 15_000);
+    } catch {
+      destroyQueue(interaction.guildId);
+      return { error: '❌ Không thể thiết lập kết nối âm thanh Voice (Ready timeout). Hãy kiểm tra quyền **Connect/Speak** của bot hoặc chạy `/music doctor`.' };
+    }
+  }
+  state.connection.subscribe(state.player);
 
   const wasIdle = !state.current;
   const first = tracks[0];
@@ -1084,6 +1249,8 @@ function buildNowPlayingPayload(guildId, client) {
 
   const t = state.current;
   const loopText = state.loopMode === 'track' ? '🔂 Lặp 1 bài' : state.loopMode === 'queue' ? '🔁 Lặp hàng chờ' : '➡️ Tắt';
+  const filterMeta = AUDIO_FILTERS[state.filter || 'off'] || AUDIO_FILTERS.off;
+  const posSec = getPlaybackPositionSec(state);
   const nextTrack = state.queue[0];
 
   const embed = gzwEmbed(client, {
@@ -1091,17 +1258,22 @@ function buildNowPlayingPayload(guildId, client) {
     section: 'Music System • Now Playing',
     title: `${state.paused ? '⏸️ Đang tạm dừng' : '🎶 Đang phát'} • ${t.title}`.slice(0, 250),
     thumbnail: t.thumbnail || true,
-    description: `> 🔗 **[Mở trên YouTube](${t.url})**\n> 🎤 **Kênh:** \`${t.author}\``,
+    description: [
+      `> 🔗 **[Mở trên YouTube](${t.url})**`,
+      `> 🎤 **Kênh:** \`${t.author}\``,
+      `> ${buildProgressBar(posSec, t.durationSec)}`
+    ].join('\n'),
     fields: [
       { name: '⏱️ Thời lượng', value: `\`${t.durationText}\``, inline: true },
       { name: '🔊 Âm lượng', value: `\`${state.volume}%\``, inline: true },
       { name: '🔁 Lặp', value: `\`${loopText}\``, inline: true },
+      { name: '🎛️ Hiệu ứng', value: `\`${filterMeta.emoji} ${filterMeta.label}\``, inline: true },
       { name: '📋 Hàng chờ', value: `\`${state.queue.length} bài\``, inline: true },
       { name: '♾️ Autoplay', value: state.autoplay ? '`🟢 Bật`' : '`⚫ Tắt`', inline: true },
       { name: '👤 Yêu cầu bởi', value: `<@${t.requesterId}>`, inline: true },
       ...(nextTrack ? [{ name: '⏭️ Tiếp theo', value: `**${nextTrack.title}** (\`${nextTrack.durationText}\`)`, inline: false }] : [])
     ],
-    footer: 'GZW Music • Bộ đệm chống rớt mạng & tự nối mạch 24/7'
+    footer: 'GZW Music v2 • DAVE E2EE + Bộ đệm 4MB chống rớt mạng 24/7'
   });
 
   const row1 = new ActionRowBuilder().addComponents(
@@ -1344,9 +1516,68 @@ function handleVoiceStateUpdate(oldState, newState) {
   }
 }
 
+async function seekTrack(guildId, seconds) {
+  const state = getQueue(guildId);
+  if (!state || !state.current) return { ok: false, error: 'Không có bài hát nào đang phát.' };
+  const target = Math.max(0, Math.floor(Number(seconds) || 0));
+  if (state.current.durationSec > 0 && target >= state.current.durationSec) {
+    return { ok: false, error: `Thời gian tua vượt quá độ dài bài hát (\`${state.current.durationText}\`).` };
+  }
+  await playTrack(state, state.current, {
+    startSec: target,
+    silent: true,
+    preservePaused: state.paused,
+    cachedDirectUrl: state.currentDirectUrl,
+    cachedDirectUrlAt: state.currentDirectUrlAt
+  });
+  return { ok: true, positionSec: target, track: state.current };
+}
+
+async function setFilter(guildId, filterKey) {
+  const state = getQueue(guildId);
+  if (!state || !state.current) return { ok: false, error: 'Không có bài hát nào đang phát.' };
+  if (!AUDIO_FILTERS[filterKey]) return { ok: false, error: 'Hiệu ứng không hợp lệ.' };
+  state.filter = filterKey;
+  const pos = getPlaybackPositionSec(state);
+  await playTrack(state, state.current, {
+    startSec: pos,
+    silent: true,
+    preservePaused: state.paused,
+    cachedDirectUrl: state.currentDirectUrl,
+    cachedDirectUrlAt: state.currentDirectUrlAt
+  });
+  return { ok: true, filter: AUDIO_FILTERS[filterKey], key: filterKey };
+}
+
+function getDiagnostics(guildId) {
+  const checkMod = (name) => {
+    try { require.resolve(name); return true; } catch { return false; }
+  };
+  const state = guildId ? getQueue(guildId) : null;
+  const ffmpegBin = getFfmpegBin();
+  const ytDlpBin = getYtDlpBinPath();
+  return {
+    daveyInstalled: checkMod('@snazzah/davey'),
+    sodiumInstalled: checkMod('libsodium-wrappers') || checkMod('sodium-native'),
+    opusInstalled: checkMod('@discordjs/opus') || checkMod('opusscript'),
+    ffmpegAvailable: Boolean(ffmpegBin && (ffmpegBin === 'ffmpeg' || fs.existsSync(ffmpegBin))),
+    ytDlpAvailable: fs.existsSync(ytDlpBin),
+    cookiesConfigured: Boolean(getCookiesPath()),
+    connectionStatus: state?.connection?.state?.status || 'none',
+    playerStatus: state?.player?.state?.status || 'none',
+    currentTrack: state?.current?.title || null,
+    filter: state?.filter || 'off',
+    lastStreamBytes: state?.lastStreamBytes || 0
+  };
+}
+
 module.exports = {
+  AUDIO_FILTERS,
+  parseTimeToSeconds,
+  buildProgressBar,
   formatDuration,
   getQueue,
+  isPlayingInGuild,
   hasActiveSessions,
   countVoiceListeners,
   getPlaybackPositionSec,
@@ -1370,6 +1601,9 @@ module.exports = {
   cycleLoop,
   skipTrack,
   previousTrack,
+  seekTrack,
+  setFilter,
+  getDiagnostics,
   handleMusicButton,
   handleVoiceStateUpdate
 };

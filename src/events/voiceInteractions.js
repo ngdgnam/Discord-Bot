@@ -122,7 +122,7 @@ async function executeControlAction(interaction, client, action, explicitChannel
       .setTitle('📢 Đăng Tin Tìm Đồng Đội (LFM)');
     const input = new TextInputBuilder()
       .setCustomId('lfm_message')
-      .setLabel('Lời rủ / Tên game (để trống nếu dùng mặc định)')
+      .setLabel('Lời rủ / Tên game (bỏ trống = mặc định)')
       .setStyle(TextInputStyle.Paragraph)
       .setRequired(false)
       .setMaxLength(250)

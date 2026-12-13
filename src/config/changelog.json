@@ -1,6 +1,188 @@
 {
   "releases": [
     {
+      "id": "v2.25.0",
+      "version": "v2.25.0",
+      "type": "major",
+      "date": "13/12/2026",
+      "title": "Lễ Hội Giáng Sinh GZW, Biểu Đồ Thống Kê Statbot, 8 Party Games, Confession Pro & Tổng Hợp Cập Nhật (Birthday, AFK, Partner, RPG)",
+      "summary": "Bản đại cập nhật tổng hợp (thông báo bù đợt nâng cấp /birthday, /afk, /partner, RPG vừa qua cùng loạt hệ thống mới): mở hội Giáng Sinh /christmas, phân tích biểu đồ PNG /server stats, 8 trò chơi bàn tiệc trong /games, Chat Thế Giới /social chatthegioi và nâng cấp /confession Pro.",
+      "added": [
+        "Sự kiện Giáng Sinh (/christmas): Lịch Mùa Vọng 25 ngày, Giải đố Logic & Trivia, Cây Thông Cộng Đồng PNG, Thiệp Noel PNG, Ném Tuyết, Secret Santa & Tất Quà Gacha.",
+        "Thống kê & Biểu đồ PNG (/server stats): Biểu đồ 7-14 ngày Tin nhắn & Voice cho Server/Kênh/Thành viên, Top Emoji, Lượt mời (Invites), Quyền riêng tư & Bộ lọc.",
+        "8 Party Games mới (/games) & Chat Thế Giới (/social chatthegioi): Bài Gâu Gâu, Mèo Chan, Chợ Cá Mèo, Băng Mèo Phố, Tiến Lên, Mậu Binh, Xì Gâu, Cờ Tỷ Phú VN & BXH.",
+        "Confession Pro (/confession): Bình chọn ẩn danh (poll), Nhắn riêng ẩn danh (anonymous-dm), Báo cáo, Lịch sử 30 ngày, Xoá dữ liệu, Cấm gửi & Tuỳ chỉnh giao diện.",
+        "Hệ thống Sinh Nhật (/birthday) & AFK mới (/afk): Tự động chúc mừng sinh nhật bằng Embed GZW; AFK toàn cục/im lặng tự báo khi bị ping & tóm tắt lúc quay lại.",
+        "Hệ thống Partner (/partner) & Vũ trụ RPG (/veil, /arcana, /guild): Duyệt đơn Partner tự động gửi DM + cấp role; MMORPG Tu luyện, 78 lá Tarot độc nhất & Pet Zodiac."
+      ],
+      "improved": [
+        "Gộp thông minh các tính năng mới vào subcommand của /server, /confession, /games, /social, /market, /coin giúp giữ danh sách lệnh gọn gàng, dễ tra cứu.",
+        "Tích hợp Ghép vật phẩm (/market item merge) & Quy đổi GZW Coin <-> Zeus (/coin exchange) cùng giao diện Giveaway mới có gửi DM xác nhận tham gia."
+      ],
+      "fixed": [
+        "Sửa triệt để xung đột tải danh sách thành viên lúc khởi động (Gateway Opcode 8 rate limit) giữa hệ thống chào bù và bộ đếm thông số server.",
+        "Sửa lỗi đếm số lượng Thành viên (không gồm bot) & Bots trên kênh ServerStats, và sửa thanh chỉ số đè lên chữ trên thẻ ảnh Pet."
+      ],
+      "note": "Trải nghiệm ngay không khí lễ hội với /christmas countdown, /christmas tree, /server stats overview và /games baigaugau!",
+      "author": "GZW Team"
+    },
+    {
+      "id": "v2.24.0",
+      "version": "v2.24.0",
+      "type": "minor",
+      "date": "13/12/2026",
+      "title": "Giao Diện /afk Chuẩn GZW & Nâng Cấp Hệ Thống Sinh Nhật /birthday",
+      "summary": "/afk được thiết kế lại bằng embed phong cách GZW. Hệ thống sinh nhật chúc mừng bằng embed tại kênh sinh nhật cố định, có thêm /birthday view và nhánh /birthday hqmt dành riêng cho chủ bot để thử, chúc mừng chay và cài đặt giúp thành viên.",
+      "added": [
+        "/afk: embed xác nhận (lý do, phạm vi, thời điểm bắt đầu), embed báo khi bị ping và embed chào mừng quay lại kèm danh sách \"Các ping đã nhận\" có link nhảy tới tin nhắn.",
+        "/birthday view: xem sinh nhật của bạn hoặc thành viên khác, hiện số ngày còn lại.",
+        "/birthday hqmt (chỉ chủ bot, phản hồi ẩn): xem thử lời chúc, chúc mừng chay vào kênh sinh nhật, cài đặt hoặc xoá ngày sinh giúp thành viên.",
+        "Lời chúc sinh nhật dạng embed GZW kèm avatar, tự ping đúng người, gửi vào kênh sinh nhật 153949770783457280."
+      ],
+      "improved": [
+        "/birthday set, remove, upcoming dùng embed; upcoming sắp theo số ngày còn lại.",
+        "Sinh nhật 29/2 được chúc vào 28/2 ở năm không nhuận."
+      ],
+      "fixed": [
+        "Lỗi mạng tạm thời khi tải thành viên không còn làm mất ngày sinh đã lưu (chỉ xoá khi người đó thật sự đã rời server).",
+        "Chỉ đánh dấu đã chúc khi gửi lời chúc thành công, nếu lỗi sẽ tự thử lại ở lần quét sau."
+      ],
+      "note": "Chủ bot thử ngay bằng /birthday hqmt hanh-dong:Xem thử rồi chọn thành viên!",
+      "author": "GZW Team"
+    },
+    {
+      "id": "v2.23.0",
+      "version": "v2.23.0",
+      "type": "minor",
+      "date": "13/12/2026",
+      "title": "Làm Lại /afk: Toàn Cục, Im Lặng, Báo Ping & Tóm Tắt Khi Quay Lại",
+      "summary": "/afk giờ là một lệnh đơn với 3 tuỳ chọn (lý do, toàn cục, im lặng). Có người ping bạn lúc AFK bot reply ngay, và khi bạn quay lại bot tóm tắt thời gian vắng cùng danh sách ping đã nhận.",
+      "added": [
+        "/afk ly-do toan-cuc im-lang: toàn cục = AFK trên mọi server có bot; im lặng = chỉ mình bạn thấy phản hồi lệnh.",
+        "Có người ping bạn lúc AFK: bot reply \"Hiện tại <tên> đang AFK (thời gian): lý do\".",
+        "Khi bạn nhắn tin lại: bot reply chào mừng, cho biết đã AFK bao lâu và nhận được bao nhiêu ping, kèm embed \"Các ping đã nhận\" có link nhảy tới từng tin nhắn."
+      ],
+      "improved": [
+        "Mọi ping khi AFK đều được ghi lại (tối đa 50), kể cả khi bot đang chống spam reply."
+      ],
+      "fixed": [],
+      "note": "Gõ /afk ly-do:ngủ toan-cuc:True rồi nhờ bạn bè ping thử!",
+      "author": "GZW Team"
+    },
+    {
+      "id": "v2.22.0",
+      "version": "v2.22.0",
+      "type": "minor",
+      "date": "13/12/2026",
+      "title": "Nâng Cấp /afk (Công Khai / Riêng Tư + Báo Khi Bị Ping) & Sửa Lệnh /server",
+      "summary": "Lệnh /afk cho chọn chế độ công khai hoặc riêng tư, và bot tự trả lời ngay khi có người ping bạn lúc đang AFK. Sửa lỗi lệnh /server không nạp được và để TTS không cắt nhạc.",
+      "added": [
+        "Lệnh /afk set có tuỳ chọn che-do: Công khai (hiện lý do khi bị ping, báo cả kênh khi bạn quay lại) hoặc Riêng tư (chỉ báo \"đang AFK\", giữ kín lý do, quay lại không thông báo).",
+        "Khi ai đó ping người đang AFK, bot reply ngay kèm thời điểm bắt đầu AFK (gộp tối đa 5 người, chống spam 30 giây/kênh, không ping lại ai).",
+        "/afk status hiển thị chế độ và thời điểm bắt đầu AFK; /afk clear báo quay lại theo đúng chế độ đã chọn."
+      ],
+      "improved": [
+        "TTS không còn chiếm hoặc cắt kết nối voice khi bot đang phát nhạc (/music tts leave báo hướng dẫn dùng /music stop).",
+        "Lý do AFK được làm sạch để không thể dùng ping @everyone / @here hoặc mention người khác."
+      ],
+      "fixed": [
+        "Sửa lỗi cú pháp lệnh /server: nhóm goal thiếu ngoặc khiến counter/goal/customrole/role/network bị lồng sai và cả lệnh không nạp được (kéo theo test nạp slash command thất bại).",
+        "Sửa nhãn ô nhập (label) của form confession vượt giới hạn 45 ký tự của Discord.",
+        "DB cũ tự nâng cấp thêm cột visibility cho bảng afk_states (dữ liệu AFK cũ thành công khai)."
+      ],
+      "note": "Thử ngay: /afk set ly-do:\"đi ăn\" che-do:Riêng tư — rồi nhờ bạn bè ping bạn để xem bot trả lời!",
+      "author": "GZW Team"
+    },
+    {
+      "id": "v2.21.0",
+      "version": "v2.21.0",
+      "type": "major",
+      "date": "12/12/2026",
+      "title": "Sửa Triệt Để Lỗi Bot Vào Voice Không Ra Tiếng (DAVE E2EE) & Nâng Cấp Hệ Thống Nhạc GZW v2",
+      "summary": "Bổ sung @snazzah/davey (bắt buộc cho giao thức mã hoá Discord Voice DAVE E2EE 2026), đợi VoiceConnection Ready trước khi phát, nâng cấp luồng yt-dlp đa-client chống chặn VPS có xác thực byte PCM thật trước khi báo Đang phát, đồng thời bổ sung /music seek, /music filter (Bassboost/Nightcore/8D/Vaporwave/Karaoke/Soft), /music doctor & thanh tiến trình trực tiếp; sửa luôn lỗi nhãn Modal LFM quá 45 ký tự trong voiceInteractions.js.",
+      "added": [
+        "Gói @snazzah/davey (^0.2.0) hỗ trợ giao thức mã hoá đầu cuối Discord Voice DAVE E2EE bắt buộc từ 2026.",
+        "/music filter: 7 chế độ hiệu ứng âm thanh thời gian thực (Bassboost, Nightcore, 8D, Vaporwave, Karaoke, Lo-Fi Soft, Mặc định).",
+        "/music seek: tua nhanh bài hát tới bất kỳ mốc thời gian nào (vd: 1:30 hoặc 90).",
+        "/music doctor: chẩn đoán tức thì tình trạng DAVE E2EE, Sodium, Opus, FFmpeg, yt-dlp, Cookies, kết nối Voice & số KB PCM đã nhận."
+      ],
+      "improved": [
+        "Luồng yt-dlp đa-client (android_vr, ios, tv_embedded, web_safari) kèm --force-ipv4, tự nhận data/youtube-cookies.txt (nếu có), tự động fallback sang pipe yt-dlp -> ffmpeg PCM và kiểm tra đã có dữ liệu âm thanh thật trước khi gửi thẻ Đang phát.",
+        "Thẻ Now Playing nay có thanh tiến trình trực tiếp (▬▬▬▬🔘▬▬▬▬) và hiển thị hiệu ứng âm thanh đang bật."
+      ],
+      "fixed": [
+        "Sửa triệt để lỗi bot vào phòng Voice nhưng im tiếng (thiếu @snazzah/davey + connectAndPlay chưa đợi VoiceConnectionStatus.Ready trước khi phát).",
+        "Sửa lỗi crash ExpectedConstraintError ở nút LFM phòng Voice (nhãn TextInput vượt quá 45 ký tự trong voiceInteractions.js)."
+      ],
+      "note": "Sau khi kéo bản v2.21.0 về VPS, nhớ chạy npm install để cài @snazzah/davey rồi thử /music doctor & /music play!",
+      "author": "GZW Team"
+    },
+    {
+      "id": "v2.20.0",
+      "version": "v2.20.0",
+      "type": "minor",
+      "date": "12/12/2026",
+      "title": "Đồng Bộ Toàn Diện 100% Khi Xoá Toàn Bộ File Update Bot & Lệnh /server sync",
+      "summary": "Đảm bảo khi bạn xoá sạch toàn bộ file (kể cả data/) để upload bản mới, bot tự động khôi phục 100% dữ liệu từ Discord Cloud Backup, nạp lại từ điển Nối Từ đóng góp, Autoresponder/Embed/Button/Tags, Custom Roles, Donation Roles và đồng bộ lại toàn bộ hệ thống đang chạy ngay khi khởi động.",
+      "added": [
+        "Lệnh /server sync (hỗ trợ tuỳ chọn restore-cloud): 1 chạm để đẩy Cloud Backup ngay lập tức trước khi xoá file update, hoặc ép khôi phục + đồng bộ toàn bộ hệ thống & slash command sau khi update.",
+        "Bảng SQLite noitu_custom_words giúp kho từ đóng góp Nối Từ tự động được backup & khôi phục qua Discord Cloud Backup ngay cả khi xoá sạch thư mục data/."
+      ],
+      "improved": [
+        "Mở rộng bootSync đồng bộ toàn bộ 9 hệ thống ngay khi khởi động: Counting, Giveaways, TempVoice, ServerStats, Jail, Autoresponder/Tags mirror, Nối Từ custom words, Custom Roles và Donation Milestone Roles.",
+        "Tự động kích hoạt backup sớm (scheduleEarlyBackup) mỗi khi thay đổi Autoresponder, Embed, Button, Tag, Custom Role, Donation hoặc Nối Từ."
+      ],
+      "fixed": [
+        "Sửa lỗi alias scheduleEarlyBackup chưa được export trong backup.js khiến backup sớm sau mỗi thay đổi bị bỏ qua."
+      ],
+      "note": "Trước khi xoá all file để update bot, gõ nhanh /server sync để đẩy bản Cloud Backup mới nhất — sau khi upload bản mới & bật bot, mọi dữ liệu sẽ tự động phục hồi 100%!",
+      "author": "GZW Team"
+    },
+    {
+      "id": "v2.19.0",
+      "version": "v2.19.0",
+      "type": "major",
+      "date": "12/12/2026",
+      "title": "Nâng cấp Toàn Diện Nối Từ GZW (60k+ từ) & Tích Hợp Custom Role, Donation, Bulk Role, Tags, Network Tools",
+      "summary": "Nâng cấp hoàn chỉnh hệ thống Nối Từ theo chuẩn Noi-Tu-Discord với 3 độ khó Bot (Dễ/Thường/Khó), kho từ đóng góp lưu bền vững ngoài src/, nút chơi nhanh, thưởng GZW Coin & giao diện GZW; đồng thời tích hợp trọn bộ hệ thống Custom Role, Donation Tracking, Bulk Role, Server Tags & Network Tools vào các lệnh sẵn có mà không tạo thêm slash command mới.",
+      "added": [
+        "Hệ thống Custom Role tích hợp vào /server customrole (create, edit, migrate, terminate, list) — cho phép thành viên tự đổi tên & màu vai trò riêng của mình.",
+        "Hệ thống Donation Tracking & tự động trao Role thưởng theo mốc tích hợp vào /coin donation (add, subtract, reward-add, reward-remove, userstats, serverstats).",
+        "Hệ thống quản lý Role hàng loạt tích hợp vào /server role (add, remove, add-all, remove-all, abort-all) có kiểm soát rate-limit & dừng khẩn cấp.",
+        "Hệ thống Server Tags tái sử dụng tích hợp vào /setup tag (add, send, view, list, remove) — lưu bền vững ngoài src/ cùng Autoresponder.",
+        "Hệ thống Network Tools tích hợp vào /server network (address DNS/IP, check-host HTTP/TCP, paping TCP 4 gói) có bảo vệ chống SSRF."
+      ],
+      "improved": [
+        "Nâng cấp toàn diện hệ thống Nối Từ GZW (/noitu-add, /noitu-mode, /noitu-new, /noitu-hint, /noitu-stats, /noitu-leaderboard): 3 độ khó Bot (Dễ/Thường/Khó), bảng chọn chế độ bằng nút bấm, kho từ đóng góp data/noitu-custom-words.json ngoài src/, thưởng +50 GZW Coin khi thắng, bỏ qua chat có tiền tố // và giao diện GZW Embed đồng bộ.",
+        "Nâng cấp /userinfo sang giao diện GZW kèm hiển thị Banner & nút mở nhanh Avatar HD / Banner HD."
+      ],
+      "fixed": [],
+      "note": "Thử ngay /noitu-add (chọn chế độ qua nút), /server customrole, /coin donation, /setup tag và /server network!",
+      "author": "GZW Team"
+    },
+    {
+      "id": "v2.18.0",
+      "version": "v2.18.0",
+      "type": "major",
+      "date": "12/12/2026",
+      "title": "Nâng cấp /summary, Auto Role, Anti-Nuke Tài Khoản Mới & Hệ Thống Autoresponder/Embed/Button Bền Vững",
+      "summary": "Sửa triệt để lệnh /summary để tóm tắt tiếng Việt có dấu rõ ràng dễ hiểu; tự động cấp 3 vai trò khi thành viên mới vào; nâng cấp Anti-Nuke chặn tài khoản dưới 7 ngày (kick 3 lần, lần 4 auto ban + DM + báo kênh log); tích hợp hệ thống Autoresponder, Custom Embed, Button Responder lưu bền vững 3 lớp ngoài thư mục src/ cùng /coin drop, /coin wish và /social imagelink.",
+      "added": [
+        "Auto Role tự động cấp 3 vai trò (1578482146736341002, 1578481153571295342, 1539645099468914707) cho thành viên mới hợp lệ.",
+        "Anti-Nuke tài khoản dưới 7 ngày: tự động DM + Kick (lần 1-3), vượt quá 3 lần tự động Ban + gửi báo cáo chi tiết vào kênh 1562827078099796028.",
+        "Hệ thống Autoresponder, Custom Embed Builder & Button Responder tích hợp gọn trong /setup (autoresponder, embed, button) với cơ chế lưu trữ bền vững 3 lớp (SQLite data/bot.sqlite + JSON mirror data/autoresponders-backup.json ngoài src/ + Discord Webhook Backup) đảm bảo không mất dữ liệu khi xoá/upload src/ mới.",
+        "Thêm /coin drop (thả túi Coin cho người nhanh tay nhất), /coin wish (ước nguyện nhận lộc mỗi ngày) và /social imagelink (lấy link ảnh CDN trực tiếp)."
+      ],
+      "improved": [
+        "Viết lại hoàn toàn thuật toán tóm tắt /summary: giữ nguyên dấu tiếng Việt, ưu tiên cụm từ 2 chữ có nghĩa, lọc sạch từ nối/rác không dấu và trình bày mục Diễn biến chính dễ đọc."
+      ],
+      "fixed": [
+        "Sửa lỗi /summary hiển thị các từ rời rạc không dấu (ben, sv, con, noi) gây khó hiểu."
+      ],
+      "note": "Toàn bộ Autoresponder, Custom Embed & Button Responder được lưu ngoài thư mục src/ (tại data/bot.sqlite và data/autoresponders-backup.json) — bạn thoải mái xoá & upload src/ mới mà không bao giờ mất cấu hình!",
+      "author": "GZW Team"
+    },
+    {
       "id": "v2.17.0",
       "version": "v2.17.0",
       "type": "major",

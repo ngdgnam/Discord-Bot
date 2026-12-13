@@ -314,6 +314,18 @@ db.exec(`
     PRIMARY KEY (guildId, userId)
   );
 
+  CREATE TABLE IF NOT EXISTS afk_pings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    userId TEXT NOT NULL,
+    fromId TEXT NOT NULL,
+    fromName TEXT NOT NULL,
+    guildId TEXT NOT NULL,
+    channelId TEXT NOT NULL,
+    messageId TEXT NOT NULL,
+    createdAt INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_afk_pings_user ON afk_pings (userId, id);
+
   CREATE TABLE IF NOT EXISTS role_shop_items (
     guildId TEXT NOT NULL,
     roleId TEXT NOT NULL,
@@ -343,6 +355,11 @@ db.exec(`
     PRIMARY KEY (guildId, userId, achievementId)
   );
 `);
+
+const afkCols = db.prepare('PRAGMA table_info(afk_states)').all().map((column) => column.name);
+if (!afkCols.includes('visibility')) {
+  db.exec("ALTER TABLE afk_states ADD COLUMN visibility TEXT NOT NULL DEFAULT 'public'");
+}
 
 const noituStatsCols = db.prepare('PRAGMA table_info(noitu_stats)').all().map((column) => column.name);
 if (!noituStatsCols.includes('currentStreak')) {
@@ -1898,12 +1915,242 @@ db.exec(`
     status TEXT NOT NULL DEFAULT 'pending',
     createdAt INTEGER NOT NULL
   );
+
+  -- ===== Anti-Nuke Young Account Guard (< 7 ngày) =====
+  CREATE TABLE IF NOT EXISTS antinuke_young_joins (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    lastJoinAt INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guildId, userId)
+  );
+
+  -- ===== GZW Mimu System (Autoresponder, Custom Embeds, Button Responders — lưu bền vững ngoài src/) =====
+  CREATE TABLE IF NOT EXISTS autoresponders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    triggerText TEXT NOT NULL,
+    matchMode TEXT NOT NULL DEFAULT 'exact' CHECK (matchMode IN ('exact', 'startswith', 'includes', 'regex')),
+    replyText TEXT NOT NULL DEFAULT '',
+    embedName TEXT,
+    buttonId INTEGER,
+    createdBy TEXT NOT NULL,
+    createdAt INTEGER NOT NULL,
+    updatedAt INTEGER NOT NULL,
+    UNIQUE (guildId, triggerText COLLATE NOCASE)
+  );
+
+  CREATE TABLE IF NOT EXISTS custom_embeds (
+    guildId TEXT NOT NULL,
+    name TEXT NOT NULL,
+    title TEXT,
+    description TEXT,
+    color TEXT DEFAULT '#7c3aed',
+    authorText TEXT,
+    footerText TEXT,
+    imageUrl TEXT,
+    thumbnailUrl TEXT,
+    showTimestamp INTEGER NOT NULL DEFAULT 1,
+    createdBy TEXT NOT NULL,
+    updatedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, name COLLATE NOCASE)
+  );
+
+  CREATE TABLE IF NOT EXISTS button_responders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    name TEXT NOT NULL,
+    label TEXT NOT NULL,
+    emoji TEXT,
+    style TEXT NOT NULL DEFAULT 'Primary',
+    replyText TEXT NOT NULL DEFAULT '',
+    embedName TEXT,
+    invokerOnly INTEGER NOT NULL DEFAULT 0,
+    requiredRoleId TEXT,
+    createdBy TEXT NOT NULL,
+    updatedAt INTEGER NOT NULL,
+    UNIQUE (guildId, name COLLATE NOCASE)
+  );
+
+  -- ===== Server Tags (lưu bền vững ngoài src/ cùng Autoresponder) =====
+  CREATE TABLE IF NOT EXISTS server_tags (
+    guildId TEXT NOT NULL,
+    name TEXT NOT NULL,
+    content TEXT NOT NULL,
+    embedName TEXT,
+    uses INTEGER NOT NULL DEFAULT 0,
+    createdBy TEXT NOT NULL,
+    updatedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, name COLLATE NOCASE)
+  );
+
+  -- ===== Custom Role System (kiểu nemuri /customrole) =====
+  CREATE TABLE IF NOT EXISTS custom_roles (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    roleId TEXT NOT NULL,
+    createdBy TEXT NOT NULL,
+    createdAt INTEGER NOT NULL,
+    updatedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId)
+  );
+
+  -- ===== Donation Tracking & Milestone Role Rewards (kiểu nemuri /donation) =====
+  CREATE TABLE IF NOT EXISTS server_donations (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    totalAmount INTEGER NOT NULL DEFAULT 0,
+    donationCount INTEGER NOT NULL DEFAULT 0,
+    lastDonatedAt INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guildId, userId)
+  );
+
+  CREATE TABLE IF NOT EXISTS server_donation_rewards (
+    guildId TEXT NOT NULL,
+    threshold INTEGER NOT NULL,
+    roleId TEXT NOT NULL,
+    createdBy TEXT NOT NULL,
+    createdAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, threshold)
+  );
+
+  -- ===== Nối Từ Custom Words (lưu trong SQLite để tự động backup/restore qua Discord Webhook khi xoá all file!) =====
+  CREATE TABLE IF NOT EXISTS noitu_custom_words (
+    phrase TEXT PRIMARY KEY COLLATE NOCASE,
+    createdAt INTEGER NOT NULL
+  );
 `);
+
+const noituChCols = db.prepare('PRAGMA table_info(noitu_channels)').all().map((c) => c.name);
+if (!noituChCols.includes('difficulty')) db.exec("ALTER TABLE noitu_channels ADD COLUMN difficulty TEXT NOT NULL DEFAULT 'normal'");
+if (!noituChCols.includes('roundCount')) db.exec('ALTER TABLE noitu_channels ADD COLUMN roundCount INTEGER NOT NULL DEFAULT 0');
+
+const noituStatCols = db.prepare('PRAGMA table_info(noitu_stats)').all().map((c) => c.name);
+if (!noituStatCols.includes('wins')) db.exec('ALTER TABLE noitu_stats ADD COLUMN wins INTEGER NOT NULL DEFAULT 0');
 
 const tvChannelCols = db.prepare('PRAGMA table_info(temp_voice_channels)').all().map((c) => c.name);
 if (!tvChannelCols.includes('notifierEnabled')) db.exec('ALTER TABLE temp_voice_channels ADD COLUMN notifierEnabled INTEGER NOT NULL DEFAULT 0');
 if (!tvChannelCols.includes('joinMessage')) db.exec('ALTER TABLE temp_voice_channels ADD COLUMN joinMessage TEXT');
 if (!tvChannelCols.includes('leaveMessage')) db.exec('ALTER TABLE temp_voice_channels ADD COLUMN leaveMessage TEXT');
+
+// ===== Statbot Analytics, Confessions Pro, Party Games & Global Chat =====
+const socialCols = db.prepare('PRAGMA table_info(social_settings)').all().map((c) => c.name);
+if (!socialCols.includes('confessionMenuTitle')) db.exec('ALTER TABLE social_settings ADD COLUMN confessionMenuTitle TEXT');
+if (!socialCols.includes('confessionPostTitle')) db.exec('ALTER TABLE social_settings ADD COLUMN confessionPostTitle TEXT');
+if (!socialCols.includes('confessionColor')) db.exec('ALTER TABLE social_settings ADD COLUMN confessionColor TEXT');
+if (!socialCols.includes('confessionLogChannelId')) db.exec('ALTER TABLE social_settings ADD COLUMN confessionLogChannelId TEXT');
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS statbot_channel_daily (
+    guildId TEXT NOT NULL,
+    channelId TEXT NOT NULL,
+    dayKey TEXT NOT NULL,
+    messages INTEGER NOT NULL DEFAULT 0,
+    voiceMinutes INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guildId, channelId, dayKey)
+  );
+
+  CREATE TABLE IF NOT EXISTS statbot_user_daily (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    dayKey TEXT NOT NULL,
+    messages INTEGER NOT NULL DEFAULT 0,
+    voiceMinutes INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guildId, userId, dayKey)
+  );
+
+  CREATE TABLE IF NOT EXISTS statbot_emoji_usage (
+    guildId TEXT NOT NULL,
+    emojiKey TEXT NOT NULL,
+    emojiDisplay TEXT NOT NULL,
+    usedCount INTEGER NOT NULL DEFAULT 0,
+    updatedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, emojiKey)
+  );
+
+  CREATE TABLE IF NOT EXISTS statbot_invites (
+    guildId TEXT NOT NULL,
+    inviterId TEXT NOT NULL,
+    uses INTEGER NOT NULL DEFAULT 0,
+    leaves INTEGER NOT NULL DEFAULT 0,
+    updatedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, inviterId)
+  );
+
+  CREATE TABLE IF NOT EXISTS statbot_privacy (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    isPrivate INTEGER NOT NULL DEFAULT 0,
+    updatedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId)
+  );
+
+  CREATE TABLE IF NOT EXISTS statbot_filters (
+    guildId TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    targetId TEXT NOT NULL,
+    mode TEXT NOT NULL DEFAULT 'blacklist',
+    createdAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, kind, targetId)
+  );
+
+  CREATE TABLE IF NOT EXISTS confession_bans (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    bannedBy TEXT NOT NULL,
+    createdAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId)
+  );
+
+  CREATE TABLE IF NOT EXISTS confession_reports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    confessionNo INTEGER NOT NULL,
+    reporterId TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    createdAt INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS confession_anon_dms (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    senderId TEXT NOT NULL,
+    targetId TEXT NOT NULL,
+    content TEXT NOT NULL,
+    createdAt INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS party_game_stats (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    game TEXT NOT NULL,
+    wins INTEGER NOT NULL DEFAULT 0,
+    played INTEGER NOT NULL DEFAULT 0,
+    points INTEGER NOT NULL DEFAULT 0,
+    updatedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId, game)
+  );
+
+  CREATE TABLE IF NOT EXISTS global_chat_channels (
+    guildId TEXT PRIMARY KEY,
+    channelId TEXT NOT NULL,
+    guildName TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',
+    requestedBy TEXT NOT NULL,
+    approvedBy TEXT NOT NULL DEFAULT '',
+    reviewChannelId TEXT NOT NULL DEFAULT '',
+    createdAt INTEGER NOT NULL,
+    updatedAt INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS global_chat_bans (
+    guildId TEXT PRIMARY KEY,
+    reason TEXT NOT NULL DEFAULT '',
+    bannedBy TEXT NOT NULL,
+    createdAt INTEGER NOT NULL
+  );
+`);
 
 db.filePath = DB_FILE;
 module.exports = db;

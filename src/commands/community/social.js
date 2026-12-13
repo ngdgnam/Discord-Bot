@@ -3,13 +3,15 @@
 const {
   SlashCommandBuilder, EmbedBuilder, MessageFlags, TextDisplayBuilder, ContainerBuilder,
   ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, ButtonBuilder, ButtonStyle,
-  ChannelType
+  ChannelType, PermissionFlagsBits
 } = require('discord.js');
 const db = require('../../database/db');
 const core = require('../../config/core');
 const social = require('../../services/social');
 const quote = require('../../services/quote');
 const snipe = require('../../services/snipe');
+const globalChat = require('../../services/globalChat');
+const { isSuper } = require('../../services/superAdmin');
 const { GZW_COLORS, gzwEmbed } = require('../../services/theme');
 const { FONTS, THEMES } = require('../../services/quoteArt');
 
@@ -45,13 +47,69 @@ module.exports = {
       .addChannelOption((option) => option.setName('kenh').setDescription('Kênh muốn xem (bỏ trống = kênh hiện tại)').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)))
     .addSubcommand((subcommand) => subcommand.setName('nick').setDescription('Đổi biệt danh của chính bạn trong máy chủ')
       .addStringOption((option) => option.setName('biet-danh').setDescription('Biệt danh mới (bỏ trống để đặt lại tên gốc)').setMaxLength(32)))
-    .addSubcommand((subcommand) => subcommand.setName('rdrole').setDescription('Chọn ngẫu nhiên một vai trò trong máy chủ')),
+    .addSubcommand((subcommand) => subcommand.setName('rdrole').setDescription('Chọn ngẫu nhiên một vai trò trong máy chủ'))
+    .addSubcommand((subcommand) => subcommand.setName('imagelink').setDescription('Lấy đường link ảnh trực tiếp (CDN URL) từ ảnh bạn tải lên')
+      .addAttachmentOption((option) => option.setName('anh').setDescription('Ảnh hoặc GIF cần lấy đường link trực tiếp').setRequired(true)))
+    .addSubcommandGroup((group) => group
+      .setName('chatthegioi')
+      .setDescription('Hệ thống Chat Thế Giới liên máy chủ GZW')
+      .addSubcommand((s) => s.setName('setup').setDescription('(Quản trị) Đăng ký một kênh tham gia mạng lưới Chat Thế Giới')
+        .addChannelOption((o) => o.setName('kenh').setDescription('Kênh Chat Thế Giới (bỏ trống = kênh hiện tại)').addChannelTypes(ChannelType.GuildText)))
+      .addSubcommand((s) => s.setName('disable').setDescription('(Quản trị) Tắt Chat Thế Giới tại máy chủ này'))
+      .addSubcommand((s) => s.setName('xetduyet').setDescription('(Admin Bot) Chọn kênh nhận yêu cầu xét duyệt từ các máy chủ')
+        .addChannelOption((o) => o.setName('kenh').setDescription('Kênh nhận phiếu duyệt').setRequired(true).addChannelTypes(ChannelType.GuildText)))
+      .addSubcommand((s) => s.setName('listban').setDescription('(Admin Bot) Xem danh sách các máy chủ đang bị cấm khỏi Chat Thế Giới'))),
 
   async execute(interaction, client) {
     const guildId = interaction.guildId;
     const userId = interaction.user.id;
+    const group = interaction.options.getSubcommandGroup(false);
     const subcommand = interaction.options.getSubcommand();
     const replyPrivate = (content) => interaction.reply({ content, flags: MessageFlags.Ephemeral });
+
+    if (group === 'chatthegioi') {
+      const isBotOwner = userId === '1015763488938938388' || isSuper(userId);
+      const isGuildAdmin = isBotOwner || interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild);
+
+      if (subcommand === 'setup') {
+        if (!isGuildAdmin) return replyPrivate('❌ Cần quyền **Quản lý máy chủ** để đăng ký Chat Thế Giới.');
+        const ch = interaction.options.getChannel('kenh') || interaction.channel;
+        const res = globalChat.registerChannel(interaction.guild, ch.id, userId, isBotOwner);
+        if (!res.ok) return replyPrivate('🚫 Máy chủ này đang bị cấm tham gia Chat Thế Giới.');
+        if (res.status === 'approved') {
+          return interaction.reply({ content: `🌐 Đã kích hoạt **Chat Thế Giới** ngay tại <#${ch.id}>!` });
+        }
+        const revId = globalChat.getReviewChannelId();
+        if (revId) {
+          const revCh = client.channels.cache.get(revId) || await client.channels.fetch(revId).catch(() => null);
+          if (revCh?.isTextBased()) {
+            await revCh.send(globalChat.buildReviewCard(client, interaction.guild, ch.id, userId)).catch(() => {});
+          }
+        }
+        return replyPrivate(`⏳ Đã gửi yêu cầu đăng ký kênh <#${ch.id}> tham gia **Chat Thế Giới**! Vui lòng chờ Admin Bot phê duyệt.`);
+      }
+
+      if (subcommand === 'disable') {
+        if (!isGuildAdmin) return replyPrivate('❌ Cần quyền **Quản lý máy chủ**.');
+        const ok = globalChat.disableChannel(guildId);
+        return replyPrivate(ok ? '🔌 Đã tắt Chat Thế Giới tại máy chủ này.' : 'ℹ️ Máy chủ hiện chưa bật Chat Thế Giới.');
+      }
+
+      if (subcommand === 'xetduyet') {
+        if (!isBotOwner) return replyPrivate('❌ Chỉ Admin Bot mới dùng được lệnh này.');
+        const ch = interaction.options.getChannel('kenh', true);
+        globalChat.setReviewChannelId(ch.id);
+        return replyPrivate(`✅ Đã đặt <#${ch.id}> làm kênh nhận yêu cầu xét duyệt **Chat Thế Giới**!`);
+      }
+
+      if (subcommand === 'listban') {
+        if (!isBotOwner) return replyPrivate('❌ Chỉ Admin Bot mới dùng được lệnh này.');
+        const rows = globalChat.listBannedGuilds();
+        return replyPrivate(rows.length
+          ? rows.map((r) => `• \`${r.guildId}\` — Lý do: *${r.reason || 'Không ghi'}*`).join('\n')
+          : '✅ Hiện không có máy chủ nào bị cấm khỏi Chat Thế Giới.');
+      }
+    }
 
     if (subcommand === 'snipe') {
       const targetCh = interaction.options.getChannel('kenh') || interaction.channel;
@@ -132,6 +190,25 @@ module.exports = {
         })],
         allowedMentions: { parse: [] }
       });
+    }
+
+    if (subcommand === 'imagelink') {
+      const att = interaction.options.getAttachment('anh', true);
+      const isImage = !att.contentType || att.contentType.startsWith('image/');
+      const embed = gzwEmbed(client, {
+        color: GZW_COLORS.primary,
+        section: 'GZW Utility • Image Link',
+        title: `🖼️ Đường Link Ảnh Trực Tiếp`,
+        description: [
+          `> 📄 **Tên tệp:** \`${att.name}\` (${(att.size / 1024).toFixed(1)} KB)`,
+          `> 🔗 **Mở trực tiếp:** [Nhấn để mở ảnh](${att.url})`,
+          '',
+          '**Sao chép nhanh (dùng cho `/setup embed create`):**',
+          `\`\`\`\n${att.url}\n\`\`\``
+        ].join('\n')
+      });
+      if (isImage) embed.setImage(att.url);
+      return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
     }
 
     if (subcommand === 'profile') {

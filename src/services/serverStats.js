@@ -3,6 +3,7 @@
 const { ChannelType, PermissionFlagsBits, OverwriteType } = require('discord.js');
 const db = require('../database/db');
 const { GZW_COLORS, gzwEmbed } = require('./theme');
+const { fetchGuildMembersSafe } = require('./memberFetch');
 
 // Giới hạn rate limit đổi tên kênh của Discord: tối đa 2 lần / 10 phút / kênh
 const MIN_CHANNEL_RENAME_GAP_MS = 5.5 * 60_000;
@@ -98,13 +99,10 @@ function resetGuildStats(guildId) {
 async function computeMetrics(guild, { fetchMembers = false } = {}) {
   const cachedCount = guild.members?.cache?.size || 0;
   const expectedCount = Number(guild.memberCount) || 0;
-  const now = Date.now();
-  const lastFetch = lastMemberFetchAt.get(guild.id) || 0;
-  const needFetch = fetchMembers || (expectedCount > 0 && cachedCount < expectedCount && (now - lastFetch >= MEMBER_FETCH_COOLDOWN_MS));
+  const needFetch = fetchMembers || (expectedCount > 0 && cachedCount < expectedCount);
 
   if (needFetch && guild.members?.fetch) {
-    lastMemberFetchAt.set(guild.id, now);
-    await guild.members.fetch().catch(() => {});
+    await fetchGuildMembersSafe(guild, { force: fetchMembers, minIntervalMs: MEMBER_FETCH_COOLDOWN_MS });
   }
 
   const memberCache = guild.members?.cache;

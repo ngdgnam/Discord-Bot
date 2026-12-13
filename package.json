@@ -1,6 +1,6 @@
 {
   "name": "discord-bot",
-  "version": "2.17.0",
+  "version": "2.25.0",
   "description": "Bot Discord đa chức năng GZW: quản trị, bảo vệ, âm nhạc 24/7, TempVoice, giải trí, kinh tế, Store & giám sát",
   "main": "src/index.js",
   "type": "commonjs",
@@ -22,6 +22,7 @@
   "dependencies": {
     "@discordjs/voice": "^0.19.2",
     "@resvg/resvg-js": "^2.6.2",
+    "@snazzah/davey": "^0.2.0",
     "better-sqlite3": "^12.11.1",
     "discord.js": "^14.28.1",
     "ffmpeg-static": "^5.3.0",

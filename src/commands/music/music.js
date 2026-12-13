@@ -19,6 +19,11 @@ const TTS_VOICE_CHOICES = tts.SUPPORTED_VOICES.map((v) => ({
   value: v.code
 }));
 
+const FILTER_CHOICES = Object.entries(music.AUDIO_FILTERS).map(([value, meta]) => ({
+  name: `${meta.emoji} ${meta.label}`,
+  value
+}));
+
 function isTtsAdmin(interaction) {
   if (isSuper(interaction.user.id)) return true;
   if (interaction.guild?.ownerId === interaction.user.id) return true;
@@ -113,6 +118,25 @@ module.exports = {
     .addSubcommand((sub) => sub
       .setName('clear')
       .setDescription('Xoá toàn bộ hàng chờ (giữ nguyên bài đang phát)'))
+    .addSubcommand((sub) => sub
+      .setName('seek')
+      .setDescription('Tua bài hát đang phát tới thời điểm cụ thể (vd: 1:30 hoặc 90)')
+      .addStringOption((o) => o
+        .setName('thoi-gian')
+        .setDescription('Thời điểm muốn tua tới (vd: 1:30, 02:15 hoặc 90)')
+        .setRequired(true)
+        .setMaxLength(16)))
+    .addSubcommand((sub) => sub
+      .setName('filter')
+      .setDescription('Bật/tắt hiệu ứng âm thanh (Bassboost, Nightcore, 8D, Vaporwave, Karaoke...)')
+      .addStringOption((o) => o
+        .setName('hieu-ung')
+        .setDescription('Chọn hiệu ứng âm thanh')
+        .setRequired(true)
+        .addChoices(...FILTER_CHOICES)))
+    .addSubcommand((sub) => sub
+      .setName('doctor')
+      .setDescription('Kiểm tra chẩn đoán hệ thống âm thanh (DAVE E2EE, FFmpeg, yt-dlp, Voice & luồng phát)'))
 
     // ===== HỆ THỐNG TEXT-TO-SPEECH GZW (/music tts ...) =====
     .addSubcommandGroup((group) => group
@@ -294,6 +318,12 @@ module.exports = {
       }
 
       if (sub === 'leave') {
+        if (music.isPlayingInGuild(guildId)) {
+          return interaction.reply({
+            content: '🎵 Bot đang phát nhạc trong server này. Hãy dùng `/music stop` nếu muốn bot rời kênh thoại.',
+            flags: MessageFlags.Ephemeral
+          });
+        }
         const left = tts.leaveChannel(guildId);
         return interaction.reply({
           embeds: [gzwEmbed(client, {
@@ -536,6 +566,33 @@ module.exports = {
       });
     }
 
+    if (sub === 'doctor') {
+      const d = music.getDiagnostics(guildId);
+      const ok = (v) => (v ? '✅ Sẵn sàng' : '❌ Thiếu / Lỗi');
+      return interaction.reply({
+        embeds: [gzwEmbed(interaction.client, {
+          color: d.daveyInstalled && d.ffmpegAvailable ? GZW_COLORS.success : GZW_COLORS.warning,
+          section: 'GZW Music • Chẩn Đoán Hệ Thống',
+          title: '🩺 Music Audio Diagnostics',
+          fields: [
+            { name: '🔐 DAVE E2EE (@snazzah/davey)', value: ok(d.daveyInstalled), inline: true },
+            { name: '🔑 Mã hoá Sodium', value: ok(d.sodiumInstalled), inline: true },
+            { name: '🎛️ Opus Encoder', value: ok(d.opusInstalled), inline: true },
+            { name: '🎬 FFmpeg', value: ok(d.ffmpegAvailable), inline: true },
+            { name: '📥 yt-dlp Binary', value: ok(d.ytDlpAvailable), inline: true },
+            { name: '🍪 YouTube Cookies', value: d.cookiesConfigured ? '✅ Đang dùng' : 'ℹ️ Không (đa client tự động)', inline: true },
+            { name: '🎙️ Voice Connection', value: `\`${d.connectionStatus}\``, inline: true },
+            { name: '▶️ Audio Player', value: `\`${d.playerStatus}\``, inline: true },
+            { name: '📦 Dữ liệu PCM đã nhận', value: `\`${(d.lastStreamBytes / 1024).toFixed(1)} KB\``, inline: true }
+          ],
+          description: !d.daveyInstalled
+            ? '⚠️ **Cảnh báo:** Thiếu gói `@snazzah/davey` (bắt buộc cho Discord Voice DAVE E2EE 2026) — hãy chạy `npm install` trên VPS rồi khởi động lại bot!'
+            : (d.currentTrack ? `🎶 **Đang phát:** ${d.currentTrack} *(Filter: \`${d.filter}\`)*` : '*Không có bài nào đang phát.*')
+        })],
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
     if (sub === 'nowplaying') {
       return interaction.reply(music.buildNowPlayingPayload(guildId, interaction.client));
     }
@@ -608,6 +665,34 @@ module.exports = {
       const count = state.queue.length;
       state.queue = [];
       return interaction.reply(`🧹 Đã xoá **${count}** bài khỏi hàng chờ.`);
+    }
+
+    if (sub === 'seek') {
+      const raw = interaction.options.getString('thoi-gian', true);
+      const sec = music.parseTimeToSeconds(raw);
+      if (sec === null) {
+        return interaction.reply({ content: '❌ Định dạng thời gian không hợp lệ. Ví dụ đúng: `1:30`, `02:45` hoặc `90`.', flags: MessageFlags.Ephemeral });
+      }
+      await interaction.deferReply();
+      try {
+        const res = await music.seekTrack(guildId, sec);
+        if (!res.ok) return interaction.editReply({ content: `❌ ${res.error}` });
+        return interaction.editReply(`⏩ Đã tua **${res.track.title}** tới **\`${music.formatDuration(res.positionSec)}\`**!`);
+      } catch (err) {
+        return interaction.editReply({ content: `❌ Không thể tua bài hát: ${err.message}` });
+      }
+    }
+
+    if (sub === 'filter') {
+      const key = interaction.options.getString('hieu-ung', true);
+      await interaction.deferReply();
+      try {
+        const res = await music.setFilter(guildId, key);
+        if (!res.ok) return interaction.editReply({ content: `❌ ${res.error}` });
+        return interaction.editReply(`🎛️ Đã chuyển hiệu ứng âm thanh sang **${res.filter.emoji} ${res.filter.label}**!`);
+      } catch (err) {
+        return interaction.editReply({ content: `❌ Không thể áp dụng hiệu ứng: ${err.message}` });
+      }
     }
   }
 };
