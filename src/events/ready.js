@@ -47,19 +47,23 @@ module.exports = {
     } catch { /* bỏ qua */ }
 
     // Trì hoãn nhẹ tác vụ nền 1.5s sau khi ready để tránh nghẽn event loop khi user bấm lệnh ngay lúc bot vừa bật lại
-    setTimeout(() => {
+    setTimeout(async () => {
+      let cmdSyncLabel = 'sẵn sàng';
       try {
         const syncMod = commandSyncService || require('../services/commandSync');
-        syncMod.syncCommands(client).catch((err) => {
-          console.error(`⚠️  Không tự đăng ký được slash command (lệnh mới có thể chưa hiện trên Discord): ${err.message}. Bạn có thể chạy "npm run deploy" thủ công.`);
-        });
+        const syncRes = await syncMod.syncCommands(client);
+        if (syncRes?.status === 'synced') cmdSyncLabel = 'vừa cập nhật mới';
+        else if (syncRes?.status === 'unchanged') cmdSyncLabel = 'đã đồng bộ';
+        else if (syncRes?.status === 'disabled') cmdSyncLabel = 'tắt auto-deploy';
       } catch (err) {
-        console.error(`⚠️  Không nạp được module commandSync: ${err.message}`);
+        cmdSyncLabel = 'dùng bản đã đăng ký';
+        console.error(`⚠️  Không tự đăng ký được slash command (lệnh mới có thể chưa hiện trên Discord): ${err.message}. Bạn có thể chạy "npm run deploy" thủ công.`);
       }
       try { require('../services/catchUp').start(client); } catch (err) { console.error('⚠️  Không bật được đồng bộ bù:', err.message); }
       giveaways.startScheduler(client);
       startBirthdayScheduler(client);
       startVoiceHeartbeat(client);
+      try { require('../services/christmas').startPanelScheduler(client); } catch { /* sự kiện Noel tuỳ chọn */ }
       try {
         const rec = require('../database/economy').recoverQuestsOnBoot();
         if (rec.recoveredQuests > 0) {
@@ -101,6 +105,11 @@ module.exports = {
           }
         } catch (err) { console.error('⚠️  Lỗi kiểm tra cấu hình:', err.message); }
       }
+      console.log(
+        `🚀 [GZW Ready] Toàn bộ hệ thống đã khởi chạy hoàn tất 100% — ` +
+        `Slash Commands: ${client.commands.size} lệnh (${cmdSyncLabel}) | ` +
+        `Servers: ${client.guilds.cache.size} | Trạng thái: Đang trực 24/7!`
+      );
     }, 1500).unref();
     const updatePresence = (step = 0) => {
       if (client.__customPresenceOverride) return;

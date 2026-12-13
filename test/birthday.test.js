@@ -21,9 +21,10 @@ const EPH = 64; // MessageFlags.Ephemeral
 
 const user = (id, name = id) => ({ id, username: name, globalName: null, bot: false, displayAvatarURL: () => 'https://cdn.example/a.png' });
 
-function fakeInteraction({ userId = 'u1', sub, opts = {}, targetUser = null, guildId = 'g1', channels = {} } = {}) {
+function fakeInteraction({ userId = 'u1', sub, opts = {}, targetUser = null, guildId = 'g1', channels = {}, channel = null } = {}) {
   let out;
   return {
+    channel,
     guild: { id: guildId, channels: { cache: new Map(), fetch: async () => null }, members: { fetch: async () => null } },
     user: user(userId),
     client: { user: { username: 'GZW', displayAvatarURL: () => undefined }, channels: { cache: new Map(Object.entries(channels)), fetch: async () => null } },
@@ -192,20 +193,24 @@ test('/birthday hqmt (chủ bot): cài đặt giúp, xem thử, chúc mừng cha
   assert.equal(i.out.flags, EPH);
   assert.equal(bd.getBirthday('g1', 'uT').month, 10);
 
-  const sent = [];
-  const channel = { id: FIXED, guildId: 'g1', isTextBased: () => true, send: async (p) => { sent.push(p); return { id: 'msg' }; } };
+  const fixedSent = [];
+  const fixedChannel = { id: FIXED, guildId: 'g1', isTextBased: () => true, send: async (p) => { fixedSent.push(p); return { id: 'msg_fixed' }; } };
+  const hereSent = [];
+  const hereChannel = { id: 'ch_current_999', guildId: 'g1', isTextBased: () => true, send: async (p) => { hereSent.push(p); return { id: 'msg_here' }; } };
 
-  i = fakeInteraction({ userId: OWNER, sub: 'hqmt', opts: { 'hanh-dong': 'xem-thu' }, targetUser: target, channels: { [FIXED]: channel } });
+  i = fakeInteraction({ userId: OWNER, sub: 'hqmt', opts: { 'hanh-dong': 'xem-thu' }, targetUser: target, channel: hereChannel, channels: { [FIXED]: fixedChannel } });
   await cmd.execute(i);
-  assert.equal(sent.length, 0, 'xem thử không gửi vào kênh');
+  assert.equal(hereSent.length, 0, 'xem thử không gửi vào kênh');
+  assert.equal(fixedSent.length, 0, 'xem thử không gửi vào kênh cố định');
   assert.equal(i.out.flags, EPH);
   assert.deepEqual(i.out.allowedMentions, { parse: [] });
   assert.equal(emb(i.out).title, '🎂 Chúc Mừng Sinh Nhật!');
 
-  i = fakeInteraction({ userId: OWNER, sub: 'hqmt', opts: { 'hanh-dong': 'chuc-mung' }, targetUser: target, channels: { [FIXED]: channel } });
+  i = fakeInteraction({ userId: OWNER, sub: 'hqmt', opts: { 'hanh-dong': 'chuc-mung' }, targetUser: target, channel: hereChannel, channels: { [FIXED]: fixedChannel } });
   await cmd.execute(i);
-  assert.equal(sent.length, 1, 'chúc mừng chay gửi vào kênh sinh nhật');
-  assert.equal(sent[0].content, '🎂 <@uT>');
+  assert.equal(hereSent.length, 1, 'chúc mừng chay gửi ngay tại kênh gõ lệnh');
+  assert.equal(fixedSent.length, 0, 'không gửi vào kênh sinh nhật cố định nữa');
+  assert.equal(hereSent[0].content, '🎂 <@uT>');
   assert.equal(bd.getBirthday('g1', 'uT').lastAnnouncedYear, 0, 'chúc chay không đánh dấu đã chúc năm nay');
   assert.equal(i.out.flags, EPH);
 

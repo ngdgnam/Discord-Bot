@@ -33,10 +33,12 @@ async function syncCommands(client, { force = false } = {}) {
   const { local } = require('../database/meta'); // bảng backup_state: không bị backup/khôi phục nhầm sang máy khác
   if (!force && local.get(HASH_KEY) === hash) {
     syncedInProcess = true;
+    console.log(`✅ [commandSync] ${body.length} slash commands đã đồng bộ sẵn (không thay đổi).`);
     return { status: 'unchanged', count: body.length };
   }
 
   if (!client.application) throw new Error('client.application chưa sẵn sàng');
+  console.log(`⏳ [commandSync] Đang cập nhật ${body.length} slash commands lên Discord...`);
   if (guildId) await client.application.commands.set(body, guildId);
   else await client.application.commands.set(body);
 

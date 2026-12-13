@@ -31,7 +31,7 @@ module.exports = {
       .addStringOption((o) => o.setName('hanh-dong').setDescription('Việc cần làm').setRequired(true)
         .addChoices(
           { name: '👁️ Xem thử lời chúc (chỉ mình tôi thấy)', value: 'xem-thu' },
-          { name: '🎉 Chúc mừng chay ngay (gửi vào kênh sinh nhật)', value: 'chuc-mung' },
+          { name: '🎉 Chúc mừng chay ngay (gửi tại kênh hiện tại)', value: 'chuc-mung' },
           { name: '🛠️ Cài đặt ngày sinh giúp thành viên', value: 'cai-dat' },
           { name: '🗑️ Xoá ngày sinh của thành viên', value: 'xoa' }
         ))
@@ -133,15 +133,15 @@ module.exports = {
     }
 
     if (action === 'chuc-mung') {
-      const ch = await birthdays.resolveBirthdayChannel(client, interaction.guild);
-      if (!ch) {
-        return interaction.reply({ embeds: [notice(client, { color: GZW_COLORS.danger, title: '❌ Không tìm thấy kênh sinh nhật', description: 'Bot không truy cập được kênh sinh nhật nào trong server này.' })], ...EPHEMERAL });
+      const ch = interaction.channel;
+      if (!ch || typeof ch.send !== 'function') {
+        return interaction.reply({ embeds: [notice(client, { color: GZW_COLORS.danger, title: '❌ Không gửi được tại kênh này', description: 'Bot không truy cập được kênh hiện tại để gửi lời chúc.' })], ...EPHEMERAL });
       }
       const sent = await ch.send(birthdays.buildBirthdayMessage(client, target, display)).catch((e) => e);
       if (sent instanceof Error) {
         return interaction.reply({ embeds: [notice(client, { color: GZW_COLORS.danger, title: '❌ Không gửi được lời chúc', description: `Bot thiếu quyền gửi tin trong <#${ch.id}>.\n\`${String(sent.message).slice(0, 200)}\`` })], ...EPHEMERAL });
       }
-      return interaction.reply({ embeds: [notice(client, { color: GZW_COLORS.success, title: '🎉 Đã chúc mừng chay', description: `Đã gửi lời chúc sinh nhật cho <@${target.id}> tại <#${ch.id}>.\n> Không thay đổi ngày sinh đã lưu nên lần chúc tự động vẫn diễn ra đúng ngày.` })], ...mention, ...EPHEMERAL });
+      return interaction.reply({ embeds: [notice(client, { color: GZW_COLORS.success, title: '🎉 Đã chúc mừng chay', description: `Đã gửi lời chúc sinh nhật cho <@${target.id}> ngay tại <#${ch.id}>.\n> Không thay đổi ngày sinh đã lưu nên lần chúc tự động vẫn diễn ra đúng ngày.` })], ...mention, ...EPHEMERAL });
     }
 
     if (action === 'cai-dat') {

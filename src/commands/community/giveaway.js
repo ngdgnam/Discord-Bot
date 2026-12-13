@@ -73,6 +73,7 @@ module.exports = {
       if (msg?.id) {
         db.prepare('UPDATE giveaways SET messageId = ? WHERE id = ?').run(msg.id, g.id);
       }
+      gw.triggerGiveawayBackup();
       safety.audit(gid, interaction.user.id, 'giveaway.start', String(g.id), g.prize);
       return;
     }
@@ -109,6 +110,7 @@ module.exports = {
         const ch = await client.channels.fetch(g.channelId).catch(() => null);
         const msg = ch && g.messageId ? await ch.messages.fetch(g.messageId).catch(() => null) : null;
         await msg?.edit({ content: '⛔ **__Giveaway đã bị huỷ__**', components: [] }).catch(() => {});
+        gw.triggerGiveawayBackup();
         safety.audit(gid, interaction.user.id, 'giveaway.cancel', String(g.id), null);
       }
       return eph(ok ? `✅ Đã huỷ Giveaway **#${g.id}**.` : '❌ Giveaway này không còn chạy.');
@@ -122,6 +124,7 @@ module.exports = {
       if (!winners.length) return eph('❌ Không còn người tham gia nào khác để bốc thăm lại.');
       db.prepare('UPDATE giveaways SET winnerIds = ? WHERE id = ?').run(JSON.stringify(winners), g.id);
       g.winnerIds = JSON.stringify(winners);
+      gw.triggerGiveawayBackup();
       await gw.refreshMessage(client, g, true).catch(() => {});
       safety.audit(gid, interaction.user.id, 'giveaway.reroll', String(g.id), winners.join(','));
       return interaction.reply({

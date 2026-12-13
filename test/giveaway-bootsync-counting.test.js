@@ -93,6 +93,28 @@ test('giveaway GZW UI renders active & ended cards and supports id + message-id'
   const endedPayload = giveaways.buildMessage(g, true, { client: fakeClient, guild: { name: 'GZW Kosmos' } });
   assert.ok(endedPayload.content.includes('Giveaway đã kết thúc'));
   assert.ok(endedPayload.embeds[0].data.description.includes('<@222>'));
+  assert.equal(activePayload.components[0].components.length, 2, 'có nút Tham Gia Ngay + nút Danh Sách');
+
+  // Kiểm tra tự phục hồi Giveaway đang chạy (ví dụ Giveaway #3: 300k OwO) từ tin nhắn cũ trên Discord
+  const futureSec = Math.floor((Date.now() + 86400_000) / 1000);
+  const recovered = giveaways.recoverGiveawayFromMessage({
+    id: 'msg_gw_3',
+    guildId: 'g-1',
+    channelId: 'ch-gw',
+    content: '🎉 **__Giveaway đang diễn ra__** 🎉',
+    embeds: [{
+      title: '🎁 300k OwO',
+      description: `🔮 **Thời gian :** <t:${futureSec}:R> (<t:${futureSec}:f>)\n🔮 **Tổ chức bởi :** <@1015763488938938388>\n🔮 **Số người thắng :** \`1\` người`,
+      footer: { text: '1 người thắng | 2 người tham gia • ID #3' }
+    }],
+    components: [{ components: [{ customId: 'gw_join_9993', disabled: false }] }]
+  });
+  assert.ok(recovered);
+  assert.equal(recovered.id, 9993);
+  assert.equal(recovered.prize, '300k OwO');
+  assert.equal(recovered.hostId, '1015763488938938388');
+  assert.equal(recovered.winners, 1);
+  assert.equal(recovered.status, 'RUNNING');
 });
 
 test('bootSync exports syncAllActiveSystems', () => {

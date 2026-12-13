@@ -67,7 +67,20 @@ db.exec(`
     joinedAt INTEGER NOT NULL,
     PRIMARY KEY (guildId, year, userId)
   );
+
+  CREATE TABLE IF NOT EXISTS christmas_panels (
+    guildId TEXT PRIMARY KEY,
+    channelId TEXT NOT NULL,
+    messageId TEXT NOT NULL,
+    updatedAt INTEGER NOT NULL DEFAULT 0
+  );
 `);
+
+function triggerXmasBackup() {
+  try {
+    require('../monitor/backup').triggerBackupSoon('christmas');
+  } catch { /* bỏ qua khi chạy test độc lập */ }
+}
 
 const ORNAMENT_TYPES = {
   bauble: { id: 'bauble', name: 'Quả Châu Đỏ', emoji: '🔴', cost: 10, pts: 15, col: 'baubles' },
@@ -194,14 +207,27 @@ function treeNeedForLevel(lv) {
 }
 
 /* ==================== Advent Calendar (25 Days) ==================== */
+function adventRewardForDay(targetDay) {
+  const isGrand = targetDay === 24 || targetDay === 25;
+  const isMilestone = targetDay % 5 === 0;
+  return {
+    candy: isGrand ? 100 : isMilestone ? 45 : 22,
+    coins: isGrand ? 500 : isMilestone ? 180 : 80
+  };
+}
+
 function getAdventState(guildId, userId, now = Date.now()) {
   const { year, month, day } = vnDateParts(now);
   const claimedRows = db.prepare('SELECT dayNum FROM christmas_advent WHERE guildId = ? AND userId = ? AND year = ?')
     .all(guildId, userId, year);
   const claimedSet = new Set(claimedRows.map((r) => r.dayNum));
-  // Cho phép mở ô của ngày hiện tại trong tháng 12 (1..25); ngoài tháng 12 cho mở thử Ô Ngày 1 để test quanh năm!
+  // Cho phép mở ô từ 01/12 tới ngày hiện tại trong tháng 12 (1..25); ngoài tháng 12 mở thử Ô Ngày 1 để test quanh năm!
   const unlockedMaxDay = month === 12 ? Math.min(25, day) : 1;
-  return { year, month, day, unlockedMaxDay, claimedSet };
+  const missingDays = [];
+  for (let d = 1; d <= unlockedMaxDay; d++) {
+    if (!claimedSet.has(d)) missingDays.push(d);
+  }
+  return { year, month, day, unlockedMaxDay, claimedSet, missingDays };
 }
 
 function claimAdventDay(guildId, userId, requestedDay = null, now = Date.now()) {
@@ -216,19 +242,60 @@ function claimAdventDay(guildId, userId, requestedDay = null, now = Date.now()) 
     return { ok: false, error: 'ALREADY_CLAIMED', targetDay };
   }
 
-  const isGrand = targetDay === 24 || targetDay === 25;
-  const isMilestone = targetDay % 5 === 0;
-  const candy = isGrand ? 100 : isMilestone ? 45 : 22;
-  const coins = isGrand ? 500 : isMilestone ? 180 : 80;
+  const { candy, coins } = adventRewardForDay(targetDay);
 
   db.prepare('INSERT INTO christmas_advent (guildId, userId, year, dayNum, claimedAt) VALUES (?, ?, ?, ?, ?)')
     .run(guildId, userId, st.year, targetDay, now);
   db.prepare('UPDATE christmas_profiles SET candyCanes = candyCanes + ?, updatedAt = ? WHERE guildId = ? AND userId = ?')
     .run(candy, now, guildId, userId);
   eco.addCoins(guildId, userId, coins, 'christmas', `Quà Lịch Mùa Vọng Ngày ${targetDay}`);
+  triggerXmasBackup();
 
   const updated = getAdventState(guildId, userId, now);
   return { ok: true, dayNum: targetDay, candy, coins, claimedCount: updated.claimedSet.size };
+}
+
+function claimAllAdventDays(guildId, userId, now = Date.now()) {
+  ensureProfile(guildId, userId);
+  const st = getAdventState(guildId, userId, now);
+  const toClaim = st.missingDays;
+  if (!toClaim.length) {
+    return { ok: false, error: 'NOTHING_TO_CLAIM', unlockedMaxDay: st.unlockedMaxDay };
+  }
+
+  let totalCandy = 0;
+  let totalCoins = 0;
+  const ins = db.prepare('INSERT INTO christmas_advent (guildId, userId, year, dayNum, claimedAt) VALUES (?, ?, ?, ?, ?)');
+  const tx = db.transaction(() => {
+    for (const d of toClaim) {
+      const rw = adventRewardForDay(d);
+      totalCandy += rw.candy;
+      totalCoins += rw.coins;
+      ins.run(guildId, userId, st.year, d, now);
+    }
+    db.prepare('UPDATE christmas_profiles SET candyCanes = candyCanes + ?, updatedAt = ? WHERE guildId = ? AND userId = ?')
+      .run(totalCandy, now, guildId, userId);
+  });
+  tx();
+
+  eco.addCoins(
+    guildId,
+    userId,
+    totalCoins,
+    'christmas',
+    `Điểm danh bù Lịch Mùa Vọng (${toClaim.length} ngày: 01/12-${String(st.unlockedMaxDay).padStart(2, '0')}/12)`
+  );
+  triggerXmasBackup();
+
+  const updated = getAdventState(guildId, userId, now);
+  return {
+    ok: true,
+    claimedDays: toClaim,
+    totalCandy,
+    totalCoins,
+    unlockedMaxDay: st.unlockedMaxDay,
+    claimedCount: updated.claimedSet.size
+  };
 }
 
 /* ==================== Community Tree ==================== */
@@ -412,6 +479,192 @@ function getChristmasLeaderboard(guildId, limit = 10) {
   `).all(guildId, limit);
 }
 
+/* ==================== Fixed Advent & Countdown Channel Panel ==================== */
+function getGuildAdventStats(guildId, now = Date.now()) {
+  const { year, month, day } = vnDateParts(now);
+  const unlockedMaxDay = month === 12 ? Math.min(25, day) : 1;
+  const todayClaimers = db.prepare(
+    'SELECT COUNT(*) AS c FROM christmas_advent WHERE guildId = ? AND year = ? AND dayNum = ?'
+  ).get(guildId, year, unlockedMaxDay)?.c || 0;
+  const totalClaims = db.prepare(
+    'SELECT COUNT(*) AS c FROM christmas_advent WHERE guildId = ? AND year = ?'
+  ).get(guildId, year)?.c || 0;
+  const uniqueUsers = db.prepare(
+    'SELECT COUNT(DISTINCT userId) AS c FROM christmas_advent WHERE guildId = ? AND year = ?'
+  ).get(guildId, year)?.c || 0;
+  return {
+    year,
+    month,
+    day,
+    unlockedMaxDay,
+    todayReward: adventRewardForDay(unlockedMaxDay),
+    todayClaimers,
+    totalClaims,
+    uniqueUsers
+  };
+}
+
+function getPanel(guildId) {
+  return db.prepare('SELECT * FROM christmas_panels WHERE guildId = ?').get(guildId) || null;
+}
+
+function savePanel(guildId, channelId, messageId) {
+  db.prepare(`
+    INSERT INTO christmas_panels (guildId, channelId, messageId, updatedAt)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(guildId) DO UPDATE SET
+      channelId = excluded.channelId,
+      messageId = excluded.messageId,
+      updatedAt = excluded.updatedAt
+  `).run(guildId, channelId, messageId, Date.now());
+  triggerXmasBackup();
+}
+
+function removePanel(guildId) {
+  const changed = db.prepare('DELETE FROM christmas_panels WHERE guildId = ?').run(guildId).changes > 0;
+  if (changed) triggerXmasBackup();
+  return changed;
+}
+
+function buildPublicMasterGrid(unlockedMaxDay) {
+  const cells = [];
+  for (let d = 1; d <= 25; d++) {
+    const label = String(d).padStart(2, '0');
+    if (d === unlockedMaxDay) cells.push(`🌟\`${label}\``);
+    else if (d < unlockedMaxDay) cells.push(`🔓\`${label}\``);
+    else cells.push(`🔒\`${label}\``);
+  }
+  const rows = [];
+  for (let i = 0; i < 25; i += 5) {
+    rows.push(cells.slice(i, i + 5).join('  '));
+  }
+  return rows.join('\n');
+}
+
+function buildFixedPanelPayload(client, guild, now = Date.now()) {
+  const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+  const { GZW_COLORS, gzwDivider, gzwEmbed } = require('./theme');
+  const gzw = require('../config/core');
+
+  const guildId = guild?.id || '0';
+  const guildName = guild?.name || 'GZW Kosmos';
+  const cd = getCountdown(now);
+  const stats = getGuildAdventStats(guildId, now);
+  const tree = ensureTree(guildId);
+  const treeNeed = treeNeedForLevel(tree.level);
+  const maxLabel = `${String(stats.unlockedMaxDay).padStart(2, '0')}/12`;
+
+  const countdownLines = cd.isChristmas
+    ? ['🎅 **GIÁNG SINH ĐÃ TỚI! CHÚC CẢ SERVER MÙA LỄ AN LÀNH & ẤM ÁP!** 🎄']
+    : [
+        `🕯️ **Đêm Giáng Sinh (24/12):** <t:${cd.eveSec}:R> (<t:${cd.eveSec}:f>)`,
+        `🎅 **Ngày Giáng Sinh (25/12):** <t:${cd.daySec}:R> (<t:${cd.daySec}:f>)`
+      ];
+
+  const embed = gzwEmbed(client, {
+    color: GZW_COLORS.festive,
+    section: `${guildName} • Lịch Mùa Vọng Cố Định`,
+    title: `🎄 BẢNG ĐẾM NGƯỢC & LỊCH MÙA VỌNG ${stats.year}`,
+    thumbnail: guild?.iconURL?.({ size: 256 }) || true,
+    description: [
+      '> ✨ **Điểm danh 1 chạm — Không cần gõ lệnh!** Chỉ cần ấn nút bên dưới để mở hộp quà hôm nay, nhận bù các ngày bị lỡ hoặc kiểm tra túi quà cá nhân (phản hồi hiển thị riêng tư, giữ kênh luôn sạch đẹp).',
+      '',
+      ...countdownLines,
+      '',
+      '🗓️ **LỊCH MÙA VỌNG 25 NGÀY THÁNG 12**',
+      buildPublicMasterGrid(stats.unlockedMaxDay),
+      '`🌟` Ô đang mở hôm nay · `🔓` Đã mở khoá (có thể nhận bù) · `🔒` Chưa tới ngày',
+      '',
+      gzwDivider('GZW WINTER FESTIVAL')
+    ].join('\n'),
+    fields: [
+      {
+        name: '🎁 Hộp Quà Hôm Nay',
+        value: `**Ngày ${stats.unlockedMaxDay}/25**\n+${stats.todayReward.candy} 🍬 & +${stats.todayReward.coins} ${gzw.currency.emoji}`,
+        inline: true
+      },
+      {
+        name: '👥 Hoạt Động Server',
+        value: `Hôm nay: **${stats.todayClaimers}** người\nTổng đã mở: **${stats.totalClaims}** ô`,
+        inline: true
+      },
+      {
+        name: '🎄 Cây Thông Chung',
+        value: `**Cấp ${tree.level}** (\`${tree.points}/${treeNeed}\` PTS)\nTham gia: **${stats.uniqueUsers}** thành viên`,
+        inline: true
+      }
+    ],
+    footer: 'Bảng cố định tự động cập nhật sang ngày mới lúc 00:00 (Giờ VN)'
+  });
+
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId('xmas:panel:today')
+      .setLabel(`Điểm Danh Ngày ${stats.unlockedMaxDay}`)
+      .setEmoji('🎁')
+      .setStyle(ButtonStyle.Success),
+    new ButtonBuilder()
+      .setCustomId('xmas:panel:catchup')
+      .setLabel(`Điểm Danh Bù (01/12 → ${maxLabel})`)
+      .setEmoji('✨')
+      .setStyle(ButtonStyle.Primary),
+    new ButtonBuilder()
+      .setCustomId('xmas:panel:my')
+      .setLabel('Lịch & Túi Quà Của Tôi')
+      .setEmoji('🗓️')
+      .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId('xmas:panel:gacha')
+      .setLabel(`Rút Tất Quà (${STOCKING_COST}🍬)`)
+      .setEmoji('🧦')
+      .setStyle(ButtonStyle.Danger)
+  );
+
+  return {
+    content: '✦ 🎄 **__LỊCH MÙA VỌNG & ĐẾM NGƯỢC GIÁNG SINH GZW__** 🎄 ✦',
+    embeds: [embed],
+    components: [row]
+  };
+}
+
+async function refreshGuildPanel(client, guildId) {
+  const row = getPanel(guildId);
+  if (!row || !client) return false;
+  const guild = client.guilds?.cache?.get(guildId) || await client.guilds?.fetch?.(guildId).catch(() => null);
+  const ch = await client.channels?.fetch?.(row.channelId).catch(() => null);
+  if (!ch || !ch.isTextBased?.()) return false;
+  const msg = await ch.messages?.fetch?.(row.messageId).catch(() => null);
+  if (!msg) {
+    // Tin nhắn bảng cố định đã bị xoá thủ công khỏi kênh -> gỡ bản ghi cũ
+    removePanel(guildId);
+    return false;
+  }
+  await msg.edit(buildFixedPanelPayload(client, guild)).catch(() => {});
+  return true;
+}
+
+async function refreshAllPanels(client) {
+  if (!client) return 0;
+  const rows = db.prepare('SELECT guildId FROM christmas_panels').all();
+  let updated = 0;
+  for (const r of rows) {
+    const ok = await refreshGuildPanel(client, r.guildId).catch(() => false);
+    if (ok) updated += 1;
+  }
+  return updated;
+}
+
+let panelTimer = null;
+function startPanelScheduler(client) {
+  if (panelTimer) return panelTimer;
+  refreshAllPanels(client).catch(() => {});
+  panelTimer = setInterval(() => {
+    refreshAllPanels(client).catch(() => {});
+  }, 15 * 60_000);
+  if (typeof panelTimer.unref === 'function') panelTimer.unref();
+  return panelTimer;
+}
+
 /* ==================== SVG -> PNG Renderers (Cây Thông & Thiệp Noel GZW) ==================== */
 function renderTreePng(tree, guildName) {
   if (!Resvg) return null;
@@ -524,6 +777,7 @@ module.exports = {
   treeNeedForLevel,
   getAdventState,
   claimAdventDay,
+  claimAllAdventDays,
   decorateTree,
   throwSnowball,
   openStocking,
@@ -533,6 +787,15 @@ module.exports = {
   drawSecretSantaPairs,
   sendHolidayGift,
   getChristmasLeaderboard,
+  getGuildAdventStats,
+  getPanel,
+  savePanel,
+  removePanel,
+  buildPublicMasterGrid,
+  buildFixedPanelPayload,
+  refreshGuildPanel,
+  refreshAllPanels,
+  startPanelScheduler,
   renderTreePng,
   renderGreetingCardPng
 };

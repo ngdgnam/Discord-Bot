@@ -3,7 +3,7 @@
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require('discord.js');
 const xmas = require('../services/christmas');
 const xmasCmd = require('../commands/fun/christmas');
-const { gzwEmbed } = require('../services/theme');
+const { GZW_COLORS, gzwEmbed } = require('../services/theme');
 const gzw = require('../config/core');
 
 const isIgnorableRace = (err) => Boolean(err && (err.code === 40060 || err.code === 10062));
@@ -21,6 +21,149 @@ module.exports = {
       const gid = interaction.guildId;
       const uid = interaction.user.id;
 
+      // ====== Bảng Lịch Mùa Vọng Cố Định Tại Kênh (ai vào kênh cũng ấn nút được, phản hồi Ephemeral) ======
+      if (kind === 'panel') {
+        const action = parts[2];
+
+        if (action === 'today') {
+          const stBefore = xmas.getAdventState(gid, uid);
+          const res = xmas.claimAdventDay(gid, uid, stBefore.unlockedMaxDay);
+          const st = xmas.getAdventState(gid, uid);
+
+          if (!res.ok) {
+            const extraHint = st.missingDays.length > 0
+              ? `\n\n💡 Bạn vẫn còn **${st.missingDays.length} ô bị khuyết** từ đầu tháng — hãy bấm nút **✨ Điểm Danh Bù** trên bảng để nhận nốt nhé!`
+              : '\n\n✅ Bạn đã điểm danh đầy đủ tất cả các ngày từ `01/12` đến hôm nay!';
+            return interaction.reply({
+              embeds: [gzwEmbed(client, {
+                color: GZW_COLORS.info,
+                section: 'Lịch Mùa Vọng Của Bạn',
+                title: `🎁 Bạn Đã Nhận Quà Ngày ${st.unlockedMaxDay}/25 Rồi!`,
+                description: [
+                  `📅 Tiến độ cá nhân: **${st.claimedSet.size}/25** ngày${extraHint}`,
+                  '',
+                  xmasCmd.buildAdventGrid(st)
+                ].join('\n')
+              })],
+              flags: MessageFlags.Ephemeral
+            });
+          }
+
+          // Cập nhật số người điểm danh trên bảng cố định ngay lập tức
+          xmas.refreshGuildPanel(client, gid).catch(() => {});
+
+          return interaction.reply({
+            embeds: [gzwEmbed(client, {
+              color: GZW_COLORS.success,
+              section: 'Lịch Mùa Vọng • Điểm Danh Thành Công',
+              title: `🎁 Đã Mở Ô Quà Ngày ${res.dayNum}/25!`,
+              description: [
+                `🎉 Bạn nhận được **+${res.candy} 🍬 Kẹo Gậy** & **+${res.coins.toLocaleString('vi-VN')}** ${gzw.currency.emoji}!`,
+                `📅 Tiến độ Mùa Vọng của bạn: **${res.claimedCount}/25** ngày`,
+                st.missingDays.length > 0 ? `💡 *Còn **${st.missingDays.length} ngày bị lỡ** trước đó — ấn nút **✨ Điểm Danh Bù** trên bảng để hốt trọn quà nhé!*` : '',
+                '',
+                xmasCmd.buildAdventGrid(st)
+              ].filter((line, idx, arr) => !(line === '' && arr[idx - 1] === '')).join('\n')
+            })],
+            flags: MessageFlags.Ephemeral
+          });
+        }
+
+        if (action === 'catchup') {
+          const res = xmas.claimAllAdventDays(gid, uid);
+          const st = xmas.getAdventState(gid, uid);
+          if (!res.ok) {
+            return interaction.reply({
+              embeds: [gzwEmbed(client, {
+                color: GZW_COLORS.success,
+                section: 'Lịch Mùa Vọng • Đã Điểm Danh Đủ',
+                title: `✅ Đã Nhận Đủ 01/12 → ${String(st.unlockedMaxDay).padStart(2, '0')}/12!`,
+                description: [
+                  `Bạn không còn ô nào bị khuyết tính tới hôm nay (**${st.claimedSet.size}/25** ô). Hẹn gặp bạn vào \`00:00\` ngày mai nhé!`,
+                  '',
+                  xmasCmd.buildAdventGrid(st)
+                ].join('\n')
+              })],
+              flags: MessageFlags.Ephemeral
+            });
+          }
+
+          xmas.refreshGuildPanel(client, gid).catch(() => {});
+          const daysLabel = res.claimedDays.map((d) => String(d).padStart(2, '0')).join(', ');
+          return interaction.reply({
+            embeds: [gzwEmbed(client, {
+              color: GZW_COLORS.success,
+              section: 'Lịch Mùa Vọng • Điểm Danh Bù Thành Công',
+              title: `✨ Đã Điểm Danh Bù ${res.claimedDays.length} Ngày (01/12 → ${String(res.unlockedMaxDay).padStart(2, '0')}/12)!`,
+              description: [
+                `🗓️ Các ô vừa mở bù: **${daysLabel}**`,
+                `🎉 Tổng thưởng nhận được: **+${res.totalCandy} 🍬 Kẹo Gậy** & **+${res.totalCoins.toLocaleString('vi-VN')}** ${gzw.currency.emoji}!`,
+                `📅 Tiến độ Mùa Vọng của bạn: **${res.claimedCount}/25** ngày`,
+                '',
+                xmasCmd.buildAdventGrid(st)
+              ].join('\n')
+            })],
+            flags: MessageFlags.Ephemeral
+          });
+        }
+
+        if (action === 'my') {
+          const prof = xmas.ensureProfile(gid, uid);
+          const st = xmas.getAdventState(gid, uid);
+          const col = JSON.parse(prof.collectionJson || '{}');
+          const colLines = xmas.STOCKING_POOL
+            .filter((i) => col[i.id])
+            .map((i) => `${i.emoji} **${i.name}** (\`${i.rarity}\`) ×${col[i.id]}`);
+
+          return interaction.reply({
+            embeds: [gzwEmbed(client, {
+              color: GZW_COLORS.festive,
+              section: 'Hồ Sơ Mùa Vọng Cá Nhân',
+              title: `🎅 Túi Quà & Lịch Mùa Vọng — ${interaction.user.username}`,
+              thumbnail: interaction.user.displayAvatarURL({ size: 256 }),
+              description: [
+                `🍬 **Kẹo Gậy hiện có:** \`${prof.candyCanes}\` · 🗓️ **Đã mở:** \`${st.claimedSet.size}/25\` ô`
+                  + (st.missingDays.length ? ` *(còn ${st.missingDays.length} ô có thể nhận bù)*` : ''),
+                `🎄 **Trang trí cây:** \`${prof.ornamentsContributed}\` món · ❄️ **Ném tuyết trúng:** \`${prof.snowballHits}\` · 🧩 **Giải đố:** \`${prof.challengesSolved}\``,
+                '',
+                xmasCmd.buildAdventGrid(st),
+                '',
+                `🧦 **Bộ sưu tập Tất Quà:**\n${colLines.length ? colLines.join('\n') : '*Chưa có vật phẩm — bấm nút **Rút Tất Quà** ngay trên bảng!*'}`
+              ].join('\n')
+            })],
+            flags: MessageFlags.Ephemeral
+          });
+        }
+
+        if (action === 'gacha') {
+          const res = xmas.openStocking(gid, uid);
+          if (!res.ok) {
+            return interaction.reply({
+              embeds: [gzwEmbed(client, {
+                color: GZW_COLORS.warning,
+                section: 'Tất Quà Lò Sưởi',
+                title: '🍬 Chưa Đủ Kẹo Gậy',
+                description: `Cần **${res.need} 🍬 Kẹo Gậy** để mở Tất Quà (bạn hiện có \`${res.current}\` 🍬).\n💡 Hãy bấm **🎁 Điểm Danh** hoặc **✨ Điểm Danh Bù** ngay trên bảng để nhận thêm Kẹo Gậy nhé!`
+              })],
+              flags: MessageFlags.Ephemeral
+            });
+          }
+          return interaction.reply({
+            embeds: [gzwEmbed(client, {
+              color: res.item.rarity === 'Mythic' || res.item.rarity === 'Legendary' ? GZW_COLORS.gold : 0xec4899,
+              section: 'Stocking Gacha • Tất Quà Lò Sưởi',
+              title: `🧦 Bạn Mở Ra: ${res.item.emoji} ${res.item.name}!`,
+              description: [
+                `✨ **Độ hiếm:** \`${res.item.rarity}\` · Đã sở hữu: \`x${res.countOwned}\``,
+                `🪙 **Thưởng kèm:** +**${res.item.coins.toLocaleString('vi-VN')}** ${gzw.currency.emoji}`,
+                `🍬 **Kẹo Gậy còn lại:** \`${res.remainingCandy}\``
+              ].join('\n')
+            })],
+            flags: MessageFlags.Ephemeral
+          });
+        }
+      }
+
       if (kind === 'advent') {
         const dayNum = Number(parts[2]);
         const ownerId = parts[3];
@@ -31,19 +174,50 @@ module.exports = {
         if (!res.ok) {
           return interaction.reply({ content: '🎁 Ô quà này chưa mở hoặc bạn đã nhận rồi!', flags: MessageFlags.Ephemeral });
         }
+        xmas.refreshGuildPanel(client, gid).catch(() => {});
         const st = xmas.getAdventState(gid, uid);
         return interaction.update({
           embeds: [gzwEmbed(client, {
             color: 0x22c55e,
-            section: 'GZW Advent Calendar • Mở Quà Thành Công',
+            section: 'Advent Calendar • Mở Quà Thành Công',
             title: `🎁 Đã Mở Ô Ngày ${res.dayNum}/25!`,
             description: [
               `🎉 Nhận **+${res.candy} 🍬 Kẹo Gậy** & **+${res.coins.toLocaleString('vi-VN')}** ${gzw.currency.emoji}!`,
+              st.missingDays.length > 0 ? `💡 Bạn vẫn còn **${st.missingDays.length} ngày bị khuyết** — bấm **Điểm Danh Bù** bên dưới để nhận nốt nhé!` : '',
+              '',
+              xmasCmd.buildAdventGrid(st)
+            ].filter((line, idx, arr) => !(line === '' && arr[idx - 1] === '')).join('\n')
+          })],
+          components: xmasCmd.buildAdventComponents(st, uid)
+        });
+      }
+
+      if (kind === 'advent_bu') {
+        const ownerId = parts[2];
+        if (uid !== ownerId) {
+          return interaction.reply({ content: '🎄 Hãy gõ `/christmas advent` để điểm danh bù lịch Mùa Vọng của riêng bạn nhé!', flags: MessageFlags.Ephemeral });
+        }
+        const res = xmas.claimAllAdventDays(gid, uid);
+        if (!res.ok) {
+          return interaction.reply({ content: '✅ Bạn đã nhận đủ tất cả các ô quà từ 01/12 đến hôm nay rồi!', flags: MessageFlags.Ephemeral });
+        }
+        xmas.refreshGuildPanel(client, gid).catch(() => {});
+        const st = xmas.getAdventState(gid, uid);
+        const daysLabel = res.claimedDays.map((d) => String(d).padStart(2, '0')).join(', ');
+        return interaction.update({
+          embeds: [gzwEmbed(client, {
+            color: 0x22c55e,
+            section: 'Advent Calendar • Điểm Danh Bù Thành Công',
+            title: `✨ Đã Điểm Danh Bù ${res.claimedDays.length} Ngày (01/12 → ${String(res.unlockedMaxDay).padStart(2, '0')}/12)!`,
+            description: [
+              `🗓️ Các ô đã mở bù: **${daysLabel}**`,
+              `🎉 Tổng quà nhận bù: **+${res.totalCandy} 🍬 Kẹo Gậy** & **+${res.totalCoins.toLocaleString('vi-VN')}** ${gzw.currency.emoji}!`,
+              `📅 Tiến độ Mùa Vọng: **${res.claimedCount}/25** ngày`,
               '',
               xmasCmd.buildAdventGrid(st)
             ].join('\n')
           })],
-          components: []
+          components: xmasCmd.buildAdventComponents(st, uid)
         });
       }
 
@@ -56,6 +230,7 @@ module.exports = {
             flags: MessageFlags.Ephemeral
           });
         }
+        xmas.refreshGuildPanel(client, gid).catch(() => {});
         await interaction.deferUpdate();
         const payload = xmasCmd.buildTreePayload(client, interaction.guild);
         await interaction.editReply(payload);
@@ -80,7 +255,7 @@ module.exports = {
         return interaction.update({
           embeds: [gzwEmbed(client, {
             color: res.item.rarity === 'Mythic' || res.item.rarity === 'Legendary' ? 0xfacc15 : 0xec4899,
-            section: 'GZW Stocking Gacha • Tất Quà Lò Sưởi',
+            section: 'Stocking Gacha • Tất Quà Lò Sưởi',
             title: `🧦 Mở Ra: ${res.item.emoji} ${res.item.name}!`,
             description: [
               `✨ **Độ hiếm:** \`${res.item.rarity}\` · Đã sưu tầm: \`x${res.countOwned}\``,

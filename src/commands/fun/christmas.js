@@ -6,6 +6,7 @@ const {
   ButtonBuilder,
   ButtonStyle,
   AttachmentBuilder,
+  ChannelType,
   ComponentType,
   PermissionFlagsBits,
   MessageFlags
@@ -27,6 +28,28 @@ function buildAdventGrid(st) {
     rows.push(cells.slice(i, i + 5).join('  '));
   }
   return rows.join('\n');
+}
+
+function buildAdventComponents(st, uid) {
+  const canClaimToday = !st.claimedSet.has(st.unlockedMaxDay);
+  const missingCount = st.missingDays ? st.missingDays.length : 0;
+  const maxLabel = `${String(st.unlockedMaxDay).padStart(2, '0')}/12`;
+
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`xmas:advent:${st.unlockedMaxDay}:${uid}`)
+      .setLabel(canClaimToday ? `Mở Quà Ngày ${st.unlockedMaxDay}` : `Đã mở Ngày ${st.unlockedMaxDay}`)
+      .setEmoji('🎁')
+      .setStyle(ButtonStyle.Success)
+      .setDisabled(!canClaimToday),
+    new ButtonBuilder()
+      .setCustomId(`xmas:advent_bu:${uid}`)
+      .setLabel(missingCount > 0 ? `Điểm Danh Bù 01/12 → ${maxLabel} (${missingCount} ô)` : `Đã nhận đủ 01/12 → ${maxLabel}`)
+      .setEmoji(missingCount > 0 ? '✨' : '✅')
+      .setStyle(missingCount > 0 ? ButtonStyle.Primary : ButtonStyle.Secondary)
+      .setDisabled(missingCount === 0)
+  );
+  return [row];
 }
 
 function buildTreePayload(client, guild) {
@@ -66,14 +89,20 @@ module.exports = {
   group: 'Sự kiện Giáng Sinh',
   cooldown: 3,
   buildAdventGrid,
+  buildAdventComponents,
   buildTreePayload,
   data: new SlashCommandBuilder()
     .setName('christmas')
     .setDescription('🎄 Sự kiện Giáng Sinh GZW: Lịch Mùa Vọng 25 ngày, Cây Thông Server, Đố vui, Ném tuyết & Secret Santa')
     .setDMPermission(false)
     .addSubcommand((s) => s.setName('countdown').setDescription('Đếm ngược thời gian tới Đêm Giáng Sinh 24/12 & Ngày Noel 25/12'))
-    .addSubcommand((s) => s.setName('advent').setDescription('Lịch Mùa Vọng 25 ngày (freeCodeChristmas): mở hộp quà mỗi ngày nhận Kẹo Gậy & Coin')
-      .addIntegerOption((o) => o.setName('ngay').setDescription('Chọn ô ngày muốn mở (1–25, bỏ trống = xem lịch & mở ngày hôm nay)').setMinValue(1).setMaxValue(25)))
+    .addSubcommand((s) => s.setName('advent').setDescription('Lịch Mùa Vọng 25 ngày: mở hộp quà hằng ngày & điểm danh bù từ 01/12 đến hôm nay')
+      .addIntegerOption((o) => o.setName('ngay').setDescription('Chọn ô ngày muốn mở (1–25, bỏ trống = xem lịch & mở ngày hôm nay)').setMinValue(1).setMaxValue(25))
+      .addBooleanOption((o) => o.setName('diem-danh-bu').setDescription('Nhận bù toàn bộ các ô quà bị khuyết từ 01/12 đến hôm nay')))
+    .addSubcommand((s) => s.setName('panel').setDescription('(Admin) Gắn Bảng Lịch Mùa Vọng & Đếm Ngược cố định tại kênh để thành viên bấm nút điểm danh')
+      .addChannelOption((o) => o.setName('kenh').setDescription('Kênh muốn gắn bảng cố định (bỏ trống = kênh hiện tại)').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
+      .addBooleanOption((o) => o.setName('ghim').setDescription('Tự động ghim (pin) bảng lên đầu kênh? (mặc định: Có)'))
+      .addBooleanOption((o) => o.setName('go-bo').setDescription('Huỷ gắn bảng Lịch Mùa Vọng cố định hiện tại?')))
     .addSubcommand((s) => s.setName('challenge').setDescription('Thử thách Đố vui & Giải mã Logic Giáng Sinh (freeCodeChristmas) nhận Kẹo Gậy & Coin'))
     .addSubcommand((s) => s.setName('tree').setDescription('Xem & cùng cả server trang trí Cây Thông Giáng Sinh Cộng Đồng (kèm ảnh PNG)'))
     .addSubcommand((s) => s.setName('snowball').setDescription('Đại chiến Ném Tuyết vào thành viên khác để tích điểm thiện xạ & Kẹo Gậy!')
@@ -119,8 +148,105 @@ module.exports = {
       return interaction.reply({ embeds: [embed] });
     }
 
+    if (sub === 'panel') {
+      if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.danger,
+            section: 'Lễ Hội Giáng Sinh',
+            title: '⛔ Không Đủ Quyền Hạn',
+            description: 'Chỉ Quản trị viên (`Manage Server`) mới có thể gắn hoặc gỡ Bảng Lịch Mùa Vọng cố định.'
+          })],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      const removeOpt = interaction.options.getBoolean('go-bo') ?? false;
+      if (removeOpt) {
+        const existed = xmas.removePanel(gid);
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: existed ? GZW_COLORS.success : GZW_COLORS.info,
+            section: 'Lịch Mùa Vọng Cố Định',
+            title: existed ? '✅ Đã Gỡ Bảng Cố Định' : 'ℹ️ Chưa Có Bảng Cố Định',
+            description: existed
+              ? 'Đã tắt chế độ tự động cập nhật Bảng Lịch Mùa Vọng cố định của server.'
+              : 'Server hiện chưa gắn Bảng Lịch Mùa Vọng cố định nào.'
+          })],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      const targetChannel = interaction.options.getChannel('kenh') || interaction.channel;
+      const shouldPin = interaction.options.getBoolean('ghim') ?? true;
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+      const payload = xmas.buildFixedPanelPayload(client, interaction.guild);
+      const sent = await targetChannel.send(payload).catch((err) => err);
+      if (sent instanceof Error) {
+        return interaction.editReply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.danger,
+            section: 'Lịch Mùa Vọng Cố Định',
+            title: '❌ Không Thể Gửi Bảng Cố Định',
+            description: `Bot thiếu quyền gửi tin nhắn tại <#${targetChannel.id}>.\n\`${String(sent.message).slice(0, 180)}\``
+          })]
+        });
+      }
+
+      xmas.savePanel(gid, targetChannel.id, sent.id);
+      let pinnedOk = false;
+      if (shouldPin && typeof sent.pin === 'function') {
+        pinnedOk = await sent.pin('GZW: Ghim Bảng Lịch Mùa Vọng & Đếm Ngược Giáng Sinh cố định').then(() => true).catch(() => false);
+      }
+
+      return interaction.editReply({
+        embeds: [gzwEmbed(client, {
+          color: GZW_COLORS.success,
+          section: 'Lịch Mùa Vọng Cố Định',
+          title: '🎄 Đã Gắn Bảng Lịch Mùa Vọng Cố Định!',
+          description: [
+            `✅ Đã triển khai bảng đếm ngược & điểm danh Mùa Vọng cố định tại <#${targetChannel.id}>${pinnedOk ? ' *(đã ghim lên đầu kênh)*' : ''}.`,
+            '',
+            '💡 **Gợi ý tối ưu cho kênh:**',
+            '• Bạn có thể **tắt quyền Gửi tin nhắn (`Send Messages`)** của `@everyone` trong kênh đó để giữ kênh sạch 100% — thành viên vẫn ấn nút điểm danh & nhận quà bình thường!',
+            '• Bảng sẽ **tự động nhảy sang ngày mới lúc `00:00`** và cập nhật trực tiếp số người điểm danh.'
+          ].join('\n')
+        })]
+      });
+    }
+
     if (sub === 'advent') {
+      const catchUpOpt = interaction.options.getBoolean('diem-danh-bu') ?? false;
       const dayOpt = interaction.options.getInteger('ngay');
+
+      if (catchUpOpt) {
+        const res = xmas.claimAllAdventDays(gid, uid);
+        if (!res.ok) {
+          return interaction.reply({
+            content: `✅ Bạn đã nhận đủ tất cả các ô quà từ **01/12 → ${String(res.unlockedMaxDay).padStart(2, '0')}/12** rồi, không còn ngày nào bị khuyết!`,
+            flags: MessageFlags.Ephemeral
+          });
+        }
+        const st = xmas.getAdventState(gid, uid);
+        const daysLabel = res.claimedDays.map((d) => String(d).padStart(2, '0')).join(', ');
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: 0x22c55e,
+            section: 'GZW Advent Calendar • Điểm Danh Bù Thành Công',
+            title: `✨ Đã Điểm Danh Bù ${res.claimedDays.length} Ngày (01/12 → ${String(res.unlockedMaxDay).padStart(2, '0')}/12)!`,
+            description: [
+              `🗓️ Các ô đã mở bù: **${daysLabel}**`,
+              `🎉 Tổng quà nhận bù: **+${res.totalCandy} 🍬 Kẹo Gậy** & **+${res.totalCoins.toLocaleString('vi-VN')}** ${gzw.currency.emoji}!`,
+              `📅 Tiến độ Mùa Vọng: **${res.claimedCount}/25** ngày`,
+              '',
+              buildAdventGrid(st)
+            ].join('\n')
+          })],
+          components: buildAdventComponents(st, uid)
+        });
+      }
+
       if (dayOpt) {
         const res = xmas.claimAdventDay(gid, uid, dayOpt);
         if (!res.ok) {
@@ -141,33 +267,29 @@ module.exports = {
               '',
               buildAdventGrid(st)
             ].join('\n')
-          })]
+          })],
+          components: buildAdventComponents(st, uid)
         });
       }
 
       const st = xmas.getAdventState(gid, uid);
-      const canClaimToday = !st.claimedSet.has(st.unlockedMaxDay);
-      const row = new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-          .setCustomId(`xmas:advent:${st.unlockedMaxDay}:${uid}`)
-          .setLabel(canClaimToday ? `Mở Quà Ngày ${st.unlockedMaxDay}` : `Đã mở Ngày ${st.unlockedMaxDay}`)
-          .setEmoji('🎁')
-          .setStyle(ButtonStyle.Success)
-          .setDisabled(!canClaimToday)
-      );
       return interaction.reply({
         embeds: [gzwEmbed(client, {
           color: 0xdc2626,
           section: `GZW Advent Calendar ${st.year} • 25 Ngày Mùa Vọng`,
           title: '🗓️ Lịch Mùa Vọng Giáng Sinh (25 Ô Quà)',
           description: [
-            `✨ Đã mở: **${st.claimedSet.size}/25** ô · Mở khoá tối đa: **Ngày ${st.unlockedMaxDay}**`,
-            '`🎁` Đã nhận · `✨` Có thể mở · `🔒` Chưa tới ngày',
+            `✨ Đã mở: **${st.claimedSet.size}/25** ô · Mở khoá tối đa: **Ngày ${st.unlockedMaxDay}**`
+              + (st.missingDays.length > 0 ? ` · Còn khuyết: **${st.missingDays.length}** ô` : ''),
+            '`🎁` Đã nhận · `✨` Có thể mở / Điểm danh bù · `🔒` Chưa tới ngày',
             '',
             buildAdventGrid(st)
-          ].join('\n')
+          ].join('\n'),
+          footer: st.missingDays.length > 0
+            ? 'Bấm nút Điểm Danh Bù bên dưới để nhận bù trọn vẹn từ 01/12 → hôm nay!'
+            : 'Bạn đã điểm danh đầy đủ từ 01/12 đến hôm nay!'
         })],
-        components: [row]
+        components: buildAdventComponents(st, uid)
       });
     }
 

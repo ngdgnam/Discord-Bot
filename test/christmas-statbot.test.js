@@ -51,10 +51,22 @@ test('memberFetch gộp các lệnh fetch trùng lặp và xử lý êm lỗi Op
   assert.ok(rlRes.retryMs >= 12500);
 });
 
-test('Sự kiện Giáng Sinh /christmas: Advent, Cây Thông PNG, Thiệp PNG, Ném Tuyết, Secret Santa & Gacha', () => {
-  const adv = xmas.claimAdventDay(GID, U1, 1);
-  assert.equal(adv.ok, true);
-  assert.equal(xmas.claimAdventDay(GID, U1, 1).error, 'ALREADY_CLAIMED');
+test('Sự kiện Giáng Sinh /christmas: Advent + Điểm danh bù 01/12-hôm nay, Cây Thông PNG, Thiệp PNG, Ném Tuyết, Secret Santa & Gacha', () => {
+  // Giả lập thời điểm 13/12/2026 giờ VN: chỉ mới mở ngày 13, còn khuyết 01..12
+  const dec13Vn = Date.UTC(2026, 11, 13, 4, 0, 0); // 11:00 UTC+7 ngày 13/12/2026
+  const adv13 = xmas.claimAdventDay(GID, U1, 13, dec13Vn);
+  assert.equal(adv13.ok, true);
+  assert.equal(xmas.claimAdventDay(GID, U1, 13, dec13Vn).error, 'ALREADY_CLAIMED');
+
+  const stBefore = xmas.getAdventState(GID, U1, dec13Vn);
+  assert.equal(stBefore.missingDays.length, 12, 'khuyết 12 ngày từ 01/12 -> 12/12');
+
+  const catchUp = xmas.claimAllAdventDays(GID, U1, dec13Vn);
+  assert.equal(catchUp.ok, true);
+  assert.equal(catchUp.claimedDays.length, 12);
+  assert.deepEqual(catchUp.claimedDays, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+  assert.equal(catchUp.claimedCount, 13);
+  assert.equal(xmas.claimAllAdventDays(GID, U1, dec13Vn).error, 'NOTHING_TO_CLAIM');
 
   const dec = xmas.decorateTree(GID, U1, 'bauble');
   assert.equal(dec.ok, true);
@@ -122,4 +134,71 @@ test('Confession Pro, Party Games BXH, Global Chat & Thông báo bù v2.25.0 ho�
   const payload = announcer.buildUpdatePayload(null, latest);
   assert.ok(payload.content.includes('1580871264720125952'));
   assert.equal(payload.embeds.length, 1);
+});
+
+test('GZW Theme Sync, Main Chat 1539497707834572800 Guard, Christmas Fixed Panel & Giveaway Self-Healing', () => {
+  const { EmbedBuilder } = require('discord.js');
+  const theme = require('../src/services/theme');
+  const interactionHandler = require('../src/events/interactionCreate');
+  const giveaways = require('../src/services/giveaways');
+  const christmasCmd = require('../src/commands/fun/christmas');
+  const summaryCmd = require('../src/commands/utility/summary');
+  const clearCmd = require('../src/commands/admin/clear');
+
+  // 1) GZW Theme: chống lặp "GZW • GZW ..." và tự động chuẩn hoá Embed thô
+  assert.equal(theme.formatGzwAuthorName('GZW', 'GZW Kosmos'), 'GZW • Kosmos');
+  assert.equal(theme.formatGzwAuthorName('GZW', 'GZW • Advent Calendar'), 'GZW • Advent Calendar');
+  const rawStyled = theme.styleEmbedAsGzw(
+    { user: { username: 'GZW', displayAvatarURL: () => 'https://cdn.example/bot.png' } },
+    new EmbedBuilder().setTitle('Test Raw Embed'),
+    { section: 'Tiện ích' }
+  ).toJSON();
+  assert.equal(rawStyled.color, theme.GZW_COLORS.primary);
+  assert.equal(rawStyled.author.name, 'GZW • Tiện ích');
+  assert.ok(rawStyled.footer.text.includes('GZW'));
+
+  // 2) Main Chat 1539497707834572800 Guard: chặn cả member lẫn Admin (trừ /summary & ID 1015763488938938388), không lộ ID
+  const mainCh = '1539497707834572800';
+  const otherCh = '1599999999999999999';
+  assert.equal(interactionHandler.isBlockedInMainChat(christmasCmd, { channelId: mainCh, user: { id: 'admin_999' } }), true);
+  assert.equal(interactionHandler.isBlockedInMainChat(summaryCmd, { channelId: mainCh, user: { id: 'member_111' } }), false);
+  assert.equal(interactionHandler.isBlockedInMainChat(clearCmd, { channelId: mainCh, user: { id: 'admin_999' } }), false);
+  assert.equal(interactionHandler.isBlockedInMainChat(christmasCmd, { channelId: mainCh, user: { id: '1015763488938938388' } }), false);
+  assert.equal(interactionHandler.isBlockedInMainChat(christmasCmd, { channelId: otherCh, user: { id: 'member_111' } }), false);
+
+  const blockedEmbedJson = JSON.stringify(interactionHandler.buildMainChatRestrictedEmbed(null, 'christmas').toJSON());
+  assert.equal(blockedEmbedJson.includes('1015763488938938388'), false, 'tuyệt đối không lộ ID ngoại lệ');
+
+  // 3) Christmas Fixed Channel Panel (/christmas panel)
+  xmas.savePanel(GID, 'ch_xmas_panel', 'msg_xmas_panel');
+  assert.equal(xmas.getPanel(GID).channelId, 'ch_xmas_panel');
+  const panelPayload = xmas.buildFixedPanelPayload(null, { id: GID, name: 'GZW Kosmos' });
+  assert.equal(panelPayload.embeds.length, 1);
+  assert.equal(panelPayload.components[0].components.length, 4);
+  assert.equal(xmas.removePanel(GID), true);
+
+  // 4) Giveaway Redesign + Self-Healing từ tin nhắn đang chạy (ví dụ ID #3 300k OwO)
+  const futureSec = Math.floor((Date.now() + 86_400_000) / 1000);
+  const recovered = giveaways.recoverGiveawayFromMessage({
+    id: 'msg_gw_333',
+    channelId: 'ch_gw_1',
+    content: '🎉 **__Giveaway đang diễn ra__** 🎉',
+    createdTimestamp: Date.now(),
+    embeds: [{
+      title: '🎁 300k OwO',
+      description: `🔮 **Thời gian :** <t:${futureSec}:R>\n🔮 **Tổ chức bởi :** <@1015763488938938388>\n🔮 **Số người thắng :** \`1\` người`
+    }]
+  }, 993, GID);
+  assert.ok(recovered);
+  assert.equal(recovered.prize, '300k OwO');
+  assert.equal(recovered.winners, 1);
+
+  const gwMsg = giveaways.buildMessage(recovered, false, { guild: { name: 'GZW Kosmos' } });
+  assert.equal(gwMsg.components[0].components[0].data.custom_id, 'gw_join_993', 'giữ nguyên customId gw_join_<id>');
+  const dmCard = giveaways.buildJoinDmPayload(null, { name: 'GZW Kosmos' }, recovered, {
+    messageUrl: 'https://discord.com/channels/1/2/3',
+    totalEntries: 2
+  });
+  assert.equal(dmCard.embeds.length, 1);
+  assert.equal(dmCard.components.length, 1);
 });

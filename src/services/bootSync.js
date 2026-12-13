@@ -46,6 +46,11 @@ async function syncAllActiveSystems(client) {
     })(),
     (async () => {
       try {
+        await require('./christmas').refreshAllPanels(client);
+      } catch { /* sự kiện Noel tuỳ chọn */ }
+    })(),
+    (async () => {
+      try {
         summary.tempVoiceCleaned = await require('./tempVoice').cleanupStaleTempVoices(client);
       } catch (err) {
         console.error('⚠️  [bootSync] tempVoice:', err?.message || err);
