@@ -15,6 +15,7 @@ const eco = require('../../database/economy');
 const gzw = require('../../config/core');
 const counting = require('../../services/counting');
 const loot = require('../../services/lootium');
+const nm = require('../../services/nekoMaySystems');
 const { GZW_COLORS, gzwEmbed } = require('../../services/theme');
 const { isSuper } = require('../../services/superAdmin');
 
@@ -43,8 +44,18 @@ module.exports = {
     .setName('arcade')
     .setDescription('Chơi game giải trí & hệ thống Đếm Số GZW Counting')
     .setDMPermission(false)
-    .addSubcommand((sub) => sub.setName('bau-cua').setDescription('Dự đoán 1 trong 6 linh vật')
-      .addStringOption((option) => option.setName('linh-vat').setDescription('Linh vật bạn chọn').setRequired(true).addChoices(...symbols)))
+    .addSubcommand((sub) => sub.setName('bau-cua').setDescription('Chơi Bầu Cua 3 xúc xắc linh vật (chơi vui miễn phí hoặc đặt cược GZW Coin!)')
+      .addStringOption((option) => option.setName('linh-vat').setDescription('Linh vật bạn chọn').setRequired(true).addChoices(...symbols))
+      .addIntegerOption((option) => option.setName('cuoc').setDescription('Số GZW Coin muốn cược (10 – 10.000, bỏ trống = chơi vui nhận thưởng)').setMinValue(10).setMaxValue(10000)))
+    .addSubcommand((sub) => sub.setName('taixiu').setDescription('Chơi Tài Xỉu 3 xúc xắc (Tài, Xỉu, Chẵn, Lẻ, Bộ Ba Bão x15) kèm cầu 12 phiên')
+      .addStringOption((o) => o.setName('cua').setDescription('Chọn cửa đặt').setRequired(true).addChoices(
+        { name: '🔴 Tài (11 – 17) • x1.95', value: 'tai' },
+        { name: '🔵 Xỉu (4 – 10) • x1.95', value: 'xiu' },
+        { name: '⚡ Chẵn • x1.95', value: 'chan' },
+        { name: '🔥 Lẻ • x1.95', value: 'le' },
+        { name: '👑 Bão (Bộ Ba Đồng Nhất) • x15', value: 'bao' }
+      ))
+      .addIntegerOption((o) => o.setName('cuoc').setDescription('Số GZW Coin cược (0 = lắc vui không cược, tối đa 20.000)').setMinValue(0).setMaxValue(20000)))
     .addSubcommand((sub) => sub.setName('mine').setDescription('Chọn ô an toàn; 1 ô chứa mìn')
       .addIntegerOption((option) => option.setName('o').setDescription('Chọn ô từ 1 đến 9').setRequired(true).setMinValue(1).setMaxValue(9)))
     .addSubcommand((sub) => sub.setName('tower').setDescription('Leo tháp, chọn tầng để tiếp tục'))
@@ -812,7 +823,90 @@ module.exports = {
       });
     }
 
-    // ==================== /arcade minigames cũ ====================
+    // ==================== /arcade taixiu ====================
+    if (sub === 'taixiu') {
+      const choice = interaction.options.getString('cua', true);
+      const bet = interaction.options.getInteger('cuoc') ?? 0;
+      const walletBefore = eco.getWallet(guildId, userId);
+      if (bet > 0 && walletBefore.balance < bet) {
+        return interaction.reply({
+          content: `❌ Bạn chỉ có \`${walletBefore.balance.toLocaleString('vi-VN')}\` ${gzw.currency.emoji}, không đủ cược **${bet.toLocaleString('vi-VN')}**!`,
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      const res = nm.rollTaiXiu(guildId, choice);
+      const refId = `arcade:taixiu:${Date.now()}:${userId}`;
+      let net = 0;
+      if (bet > 0) {
+        if (res.won) {
+          net = Math.round(bet * (res.multiplier - 1));
+          eco.addCoins(guildId, userId, net, 'arcade', 'taixiu-win', refId);
+        } else {
+          net = -bet;
+          eco.spendCoins(guildId, userId, bet, 'arcade', 'taixiu-loss', refId);
+        }
+      }
+      eco.progressQuests(guildId, userId, 'play', 1);
+      const after = eco.getWallet(guildId, userId);
+
+      const choiceNames = { tai: '🔴 Tài', xiu: '🔵 Xỉu', chan: '⚡ Chẵn', le: '🔥 Lẻ', bao: '👑 Bão (Bộ Ba)' };
+      return interaction.reply({
+        embeds: [gzwEmbed(client, {
+          color: res.won ? GZW_COLORS.success : (bet === 0 ? GZW_COLORS.info : GZW_COLORS.danger),
+          section: 'Sòng Giải Trí • Tài Xỉu GZW',
+          title: `🎲 Kết Quả: ${res.diceIcons}  →  ${res.sum} Điểm (${res.sideLabel} • ${res.parityLabel})`,
+          description: [
+            `🎯 **Cửa bạn chọn:** **${choiceNames[choice]}** — ${res.won ? `🎉 **THẮNG LỚN (x${res.multiplier})!**` : '💨 **Chưa may mắn rồi!**'}`,
+            bet > 0
+              ? `💰 **Biến động:** ${net >= 0 ? `✅ **+${net.toLocaleString('vi-VN')}**` : `❌ **${net.toLocaleString('vi-VN')}**`} ${gzw.currency.emoji} · Số dư: \`${after.balance.toLocaleString('vi-VN')}\` ${gzw.currency.emoji}`
+              : '🎮 *Chế độ lắc vui miễn phí (nhập `cuoc` nếu muốn đặt GZW Coin)*',
+            '',
+            `📊 **Cầu 12 phiên gần nhất:** ${res.historyBridge}`
+          ].join('\n')
+        })]
+      });
+    }
+
+    // ==================== /arcade minigames cũ (+ Bầu Cua 3 xúc xắc cược Coin) ====================
+    if (sub === 'bau-cua') {
+      const pick = interaction.options.getString('linh-vat');
+      const bet = interaction.options.getInteger('cuoc') || 0;
+      const chosen = symbols.find((item) => item.value === pick);
+
+      if (bet > 0) {
+        const w = eco.getWallet(guildId, userId);
+        if (w.balance < bet) {
+          return interaction.reply({ content: `❌ Không đủ **${bet.toLocaleString('vi-VN')}** ${gzw.currency.emoji} để đặt Bầu Cua!`, flags: MessageFlags.Ephemeral });
+        }
+        const r1 = symbols[Math.floor(Math.random() * symbols.length)];
+        const r2 = symbols[Math.floor(Math.random() * symbols.length)];
+        const r3 = symbols[Math.floor(Math.random() * symbols.length)];
+        const hits = [r1, r2, r3].filter((s) => s.value === pick).length;
+        const refId = `arcade:baucua:${Date.now()}:${userId}`;
+        const net = hits > 0 ? bet * hits : -bet;
+        if (net > 0) eco.addCoins(guildId, userId, net, 'arcade', `baucua-x${hits}`, refId);
+        else eco.spendCoins(guildId, userId, bet, 'arcade', 'baucua-loss', refId);
+        eco.progressQuests(guildId, userId, 'play', 1);
+        const after = eco.getWallet(guildId, userId);
+
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: hits > 0 ? GZW_COLORS.success : GZW_COLORS.danger,
+            section: 'Hội Xuân Dân Gian • Bầu Cua Tôm Cá',
+            title: `🎲 Mở Bát: ${r1.emoji} ${r1.name}  │  ${r2.emoji} ${r2.name}  │  ${r3.emoji} ${r3.name}`,
+            description: [
+              `🎯 Bạn đặt: ${chosen.emoji} **${chosen.name}** (${bet.toLocaleString('vi-VN')} ${gzw.currency.emoji})`,
+              hits > 0
+                ? `🎉 Xuất hiện **x${hits} ${chosen.name}** → Thắng **+${net.toLocaleString('vi-VN')}** ${gzw.currency.emoji}!`
+                : `💨 Không có ${chosen.name} nào → Mất **-${bet.toLocaleString('vi-VN')}** ${gzw.currency.emoji}.`,
+              `🏦 **Số dư hiện tại:** \`${after.balance.toLocaleString('vi-VN')}\` ${gzw.currency.emoji}`
+            ].join('\n')
+          })]
+        });
+      }
+    }
+
     let title;
     let description;
     let reward = 0;

@@ -2,7 +2,7 @@
 
 > Kênh thông báo chính thức trên Discord: `#update-logs` (`1579683145006055474`)  
 > Bảng điều khiển trực tuyến: https://gzw.hqmt.io.vn  
-> Phát triển & Triển khai: <@1015763488938938388> • GZW Team
+> Phát triển & Triển khai: <@1015763488938938388> • HQMT • GZW Team
 
 ---
 

@@ -9,6 +9,7 @@ const tr = require('../../database/transfers');
 const eco = require('../../database/economy');
 const loot = require('../../services/lootium');
 const donation = require('../../services/donation');
+const nm = require('../../services/nekoMaySystems');
 const { isSuper } = require('../../services/superAdmin');
 const { GZW_COLORS, gzwEmbed } = require('../../services/theme');
 const gzw = require('../../config/core');
@@ -62,6 +63,10 @@ module.exports = {
       .addBooleanOption((o) => o.setName('xac-nhan').setDescription('Chọn True để xác nhận reset toàn bộ kinh tế server').setRequired(true)))
     .addSubcommand((s) => s.setName('drop').setDescription('Thả túi GZW Coin vào kênh cho người nhanh tay nhất nhặt')
       .addIntegerOption((o) => o.setName('so-luong').setDescription('Số GZW Coin muốn thả (10 - 500,000)').setRequired(true).setMinValue(10).setMaxValue(500000)))
+    .addSubcommand((s) => s.setName('lixi').setDescription('Khởi động sự kiện Phong Bao Lì Xì Đỏ trong 1 phút cho nhiều người cùng giật lộc!')
+      .addIntegerOption((o) => o.setName('tong-coin').setDescription('Tổng số GZW Coin bỏ vào phong bao (50 – 1.000.000)').setRequired(true).setMinValue(50).setMaxValue(1000000))
+      .addIntegerOption((o) => o.setName('so-bao').setDescription('Số lượng phong bao lì xì (2 – 25 bao, mặc định: 5)').setMinValue(2).setMaxValue(25))
+      .addStringOption((o) => o.setName('loi-chuc').setDescription('Lời chúc may mắn trên phong bao lì xì').setMaxLength(120)))
     .addSubcommand((s) => s.setName('wish').setDescription('Ước nguyện dưới bầu trời đêm nhận lộc GZW Coin mỗi ngày'))
 
     // /coin code <create|edit|delete|list>
@@ -673,6 +678,95 @@ module.exports = {
           description: `⌛ Không ai nhặt túi **\`${amount.toLocaleString('vi-VN')}\`** ${gzw.currency.emoji} trong 60 giây — đã hoàn lại vào ví của <@${uid}>.`
         });
         await msg.edit({ embeds: [expiredEmbed], components: [expiredRow] }).catch(() => {});
+      });
+      return;
+    }
+
+    if (sub === 'lixi') {
+      const totalCoins = interaction.options.getInteger('tong-coin', true);
+      const count = interaction.options.getInteger('so-bao') ?? 5;
+      const wish = (interaction.options.getString('loi-chuc') || 'Chúc cả nhà GZW phát tài phát lộc, vạn sự như ý!').trim();
+      if (totalCoins < count) {
+        return interaction.reply({ content: '❌ Tổng Coin phải lớn hơn hoặc bằng số lượng phong bao!', flags: MessageFlags.Ephemeral });
+      }
+      const wallet = eco.getWallet(gid, uid);
+      if (wallet.balance < totalCoins) {
+        return interaction.reply({
+          content: `❌ Bạn chỉ còn **\`${wallet.balance.toLocaleString('vi-VN')}\`** ${gzw.currency.emoji}, không đủ phát lì xì **\`${totalCoins.toLocaleString('vi-VN')}\`**!`,
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      const lixiId = `lixi_${Date.now()}_${uid}`;
+      eco.spendCoins(gid, uid, totalCoins, 'lixi_create', `Phát ${count} bao lì xì (${totalCoins} coin)`, lixiId);
+      const packets = nm.splitLuckyEnvelopes(totalCoins, count);
+      const winners = []; // { userId, username, amount }
+      const claimedUsers = new Set();
+      const endsSec = Math.floor((Date.now() + 60_000) / 1000);
+
+      const makeRow = (disabled = false) => new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`lixi:${lixiId}`)
+          .setLabel(disabled ? `Đã kết thúc (${winners.length}/${count} bao)` : `Giật Lì Xì Ngay! (Còn ${packets.length}/${count} bao)`)
+          .setEmoji('🧧')
+          .setStyle(disabled ? ButtonStyle.Secondary : ButtonStyle.Danger)
+          .setDisabled(disabled)
+      );
+
+      const buildLixiEmbed = (ended = false) => {
+        const king = winners.length ? [...winners].sort((a, b) => b.amount - a.amount)[0] : null;
+        const listLines = winners.map((w) =>
+          `🧧 <@${w.userId}> nhận được **+${w.amount.toLocaleString('vi-VN')}** ${gzw.currency.emoji}${ended && king && king.userId === w.userId ? ' 👑 **Vua Lì Xì!**' : ''}`
+        );
+        return gzwEmbed(client, {
+          color: ended ? GZW_COLORS.gold : GZW_COLORS.festive,
+          section: 'Sự Kiện Lì Xì Đỏ • 1 Phút Giật Lộc',
+          title: ended ? `🎊 Đã Tổng Kết Lì Xì Của ${interaction.user.username}!` : `🧧 ${interaction.user.username} Vừa Phát ${count} Phong Bao Lì Xì!`,
+          description: [
+            `> 💬 *“${wish}”*`,
+            '',
+            `💰 **Tổng quỹ lộc:** **\`${totalCoins.toLocaleString('vi-VN')}\`** ${gzw.currency.emoji} · 📦 **Số lượng:** \`${winners.length}/${count}\` bao đã mở`,
+            ended ? '⏱️ **Trạng thái:** `Đã khép lại`' : `⏳ **Đóng sau:** <t:${endsSec}:R> *(chỉ diễn ra trong 1 phút!)*`,
+            listLines.length ? `\n**Danh sách nhận lộc:**\n${listLines.join('\n')}` : '\n*Ấn nút 🧧 bên dưới nhanh tay để mở phong bao may mắn đầu tiên!*'
+          ].join('\n')
+        });
+      };
+
+      const msg = await interaction.reply({
+        embeds: [buildLixiEmbed(false)],
+        components: [makeRow(false)],
+        fetchReply: true
+      });
+
+      const collector = msg.createMessageComponentCollector({ componentType: ComponentType.Button, time: 60_000 });
+      collector.on('collect', async (btn) => {
+        if (claimedUsers.has(btn.user.id)) {
+          return btn.reply({ content: '🧧 Mỗi người chỉ được nhận **1 phong bao** trong đợt lì xì này thôi nhé!', flags: MessageFlags.Ephemeral });
+        }
+        if (!packets.length) {
+          return btn.reply({ content: '⌛ Phong bao cuối cùng vừa bị giật mất rồi!', flags: MessageFlags.Ephemeral });
+        }
+        const amt = packets.pop();
+        claimedUsers.add(btn.user.id);
+        winners.push({ userId: btn.user.id, username: btn.user.username, amount: amt });
+        eco.addCoins(gid, btn.user.id, amt, 'lixi_claim', `Nhận lì xì từ ${interaction.user.username}`, `${lixiId}:${btn.user.id}`);
+
+        const finished = packets.length === 0;
+        await btn.update({ embeds: [buildLixiEmbed(finished)], components: [makeRow(finished)] }).catch(() => {});
+        await btn.followUp({
+          content: `🧧 Chúc mừng! Bạn mở phong bao nhận được **+${amt.toLocaleString('vi-VN')}** ${gzw.currency.emoji}!`,
+          flags: MessageFlags.Ephemeral
+        }).catch(() => {});
+        if (finished) collector.stop('empty');
+      });
+
+      collector.on('end', async (_c, reason) => {
+        if (reason === 'empty') return;
+        const leftover = packets.reduce((s, x) => s + x, 0);
+        if (leftover > 0) {
+          eco.addCoins(gid, uid, leftover, 'lixi_refund', 'Hoàn lại phong bao lì xì chưa có người nhận', `${lixiId}:refund`);
+        }
+        await msg.edit({ embeds: [buildLixiEmbed(true)], components: [makeRow(true)] }).catch(() => {});
       });
       return;
     }

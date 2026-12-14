@@ -46,7 +46,7 @@ const SECURITY_HEADERS = {
   'CDN-Cache-Control': 'no-store',
   'Cloudflare-CDN-Cache-Control': 'no-store',
   'Content-Security-Policy':
-    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; connect-src 'self'; img-src 'self' https: data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; connect-src 'self' https://cloudflareinsights.com https://*.cloudflareinsights.com; img-src 'self' https: data:; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 };
 
 const log = (msg) => process.stderr.write(`[dashboard] ${msg}\n`);
@@ -120,10 +120,12 @@ function readPublic(candidates) {
   const list = Array.isArray(candidates) ? candidates : [candidates];
   let lastErr = null;
   for (const file of list) {
-    if (fileCache.has(file)) return fileCache.get(file);
     try {
+      const stat = fs.statSync(file);
+      const cached = fileCache.get(file);
+      if (cached && cached.mtimeMs === stat.mtimeMs) return cached.buf;
       const buf = fs.readFileSync(file);
-      fileCache.set(file, buf);
+      fileCache.set(file, { buf, mtimeMs: stat.mtimeMs });
       return buf;
     } catch (err) {
       lastErr = err;

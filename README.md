@@ -1,6 +1,6 @@
-# Discord Bot
+# GZW Discord Bot — HQMT • GZW Team
 
-Bot Discord viết bằng Node.js và discord.js, dùng SQLite để lưu dữ liệu. Các nhóm tính năng gồm quản trị server, cộng đồng, game, hoạt động thành viên và kinh tế ảo.
+Bot Discord đa chức năng viết bằng Node.js và discord.js, dùng SQLite để lưu dữ liệu. Bản quyền thuộc về **HQMT • GZW Team**.
 
 ## Yêu cầu
 
@@ -11,8 +11,8 @@ Bot Discord viết bằng Node.js và discord.js, dùng SQLite để lưu dữ l
 ## Cài đặt
 
 ```bash
-git clone https://github.com/ngdgnam/Discord-Bot.git
-cd Discord-Bot
+git clone https://github.com/HQMTGaming/Discord-bot.git
+cd Discord-bot
 npm install
 ```
 

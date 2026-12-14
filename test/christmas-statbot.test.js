@@ -130,7 +130,8 @@ test('Confession Pro, Party Games BXH, Global Chat & Thông báo bù v2.25.0 ho�
   assert.equal(approved.status, 'approved');
 
   const latest = announcer.getLatestRelease();
-  assert.equal(latest.version, 'v2.25.0');
+  assert.equal(latest.version, 'v2.27.0');
+  assert.equal(latest.author, 'HQMT • GZW Team');
   const payload = announcer.buildUpdatePayload(null, latest);
   assert.ok(payload.content.includes('1580871264720125952'));
   assert.equal(payload.embeds.length, 1);
@@ -178,6 +179,7 @@ test('GZW Theme Sync, Main Chat 1539497707834572800 Guard, Christmas Fixed Panel
   assert.equal(xmas.removePanel(GID), true);
 
   // 4) Giveaway Redesign + Self-Healing từ tin nhắn đang chạy (ví dụ ID #3 300k OwO)
+  const gwTestId = 100000 + Math.floor(Math.random() * 900000);
   const futureSec = Math.floor((Date.now() + 86_400_000) / 1000);
   const recovered = giveaways.recoverGiveawayFromMessage({
     id: 'msg_gw_333',
@@ -188,17 +190,70 @@ test('GZW Theme Sync, Main Chat 1539497707834572800 Guard, Christmas Fixed Panel
       title: '🎁 300k OwO',
       description: `🔮 **Thời gian :** <t:${futureSec}:R>\n🔮 **Tổ chức bởi :** <@1015763488938938388>\n🔮 **Số người thắng :** \`1\` người`
     }]
-  }, 993, GID);
+  }, gwTestId, GID);
   assert.ok(recovered);
   assert.equal(recovered.prize, '300k OwO');
   assert.equal(recovered.winners, 1);
 
   const gwMsg = giveaways.buildMessage(recovered, false, { guild: { name: 'GZW Kosmos' } });
-  assert.equal(gwMsg.components[0].components[0].data.custom_id, 'gw_join_993', 'giữ nguyên customId gw_join_<id>');
+  assert.equal(gwMsg.components[0].components[0].data.custom_id, `gw_join_${gwTestId}`, 'giữ nguyên customId gw_join_<id>');
   const dmCard = giveaways.buildJoinDmPayload(null, { name: 'GZW Kosmos' }, recovered, {
     messageUrl: 'https://discord.com/channels/1/2/3',
     totalEntries: 2
   });
   assert.equal(dmCard.embeds.length, 1);
   assert.equal(dmCard.components.length, 1);
+});
+
+test('v2.27.0: Bản quyền HQMT • GZW Team, chống treo Dashboard & toàn bộ hệ thống mới (Tài Xỉu, Lì Xì, Bói Bài Tây, Lời Nhắn Chờ, Góp Từ, Tủ Đồ)', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const nm = require('../src/services/nekoMaySystems');
+
+  // 1) Bản quyền HQMT • GZW Team & Dashboard chống treo Cloudflare Rocket Loader
+  const root = path.join(__dirname, '..');
+  assert.ok(fs.readFileSync(path.join(root, 'LICENSE'), 'utf8').includes('HQMT • GZW Team'));
+  assert.equal(require('../package.json').author, 'HQMT • GZW Team');
+  const html = fs.readFileSync(path.join(root, 'src', 'monitor', 'public', 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'src', 'monitor', 'public', 'styles.css'), 'utf8');
+  assert.ok(html.includes('HQMT • GZW Team'));
+  assert.ok(html.includes('data-cfasync="false"'), 'ngăn Cloudflare Rocket Loader chặn app.js');
+  assert.ok(css.includes('gzwLoaderFailsafe'), 'có CSS failsafe tự tắt loader');
+
+  // 2) Tài Xỉu & Lì Xì
+  const tx = nm.rollTaiXiu(GID, 'tai');
+  assert.equal(tx.dice.length, 3);
+  assert.ok(tx.sum >= 3 && tx.sum <= 18);
+  const envPackets = nm.splitLuckyEnvelopes(1000, 5);
+  assert.equal(envPackets.length, 5);
+  assert.equal(envPackets.reduce((a, b) => a + b, 0), 1000);
+
+  // 3) Bói Bài Tây, Bói Hợp, Bói Vui
+  const bbt = nm.drawBoiBaiTay(32);
+  assert.equal(bbt.picked.length, 3);
+  const bh = nm.computeBoiHop({ id: '111' }, { id: '222' });
+  assert.ok(bh.total >= 45 && bh.total <= 100);
+  const bv = nm.drawBoiVui(GID, U1);
+  assert.equal(bv.alreadyClaimed, false);
+  assert.equal(nm.drawBoiVui(GID, U1).alreadyClaimed, true);
+
+  // 4) Ăn Gì, Thơ, GIF, Lời nhắn chờ khi online, Quên đi, Góp từ Nối Từ, Tủ đồ Bot
+  assert.ok(nm.pickAnGi('trua').name);
+  assert.ok(nm.composePoem('thathinh').length > 10);
+  assert.ok(nm.pickCuteGif('hug').url.startsWith('https://'));
+
+  assert.equal(nm.queueOnlineNote(GID, U1, U2, 'Online nhớ vào voice nhé!').ok, true);
+  const popped = nm.popOnlineNotesForUser(GID, U2);
+  assert.equal(popped.length, 1);
+  assert.equal(nm.popOnlineNotesForUser(GID, U2).length, 0);
+
+  const propId = nm.createNoituProposal(GID, 'ánh trăng', U1);
+  assert.ok(nm.getNoituProposal(propId));
+  nm.resolveNoituProposal(propId, 'approved', U2);
+  assert.equal(nm.getNoituProposal(propId).status, 'approved');
+
+  const wId = nm.addWardrobeImage('avatar', 'https://cdn.example/av.png', 'Noel', U1);
+  assert.ok(nm.listWardrobe('avatar').some((x) => x.id === wId));
+  assert.equal(nm.removeWardrobeImage(wId), true);
+  assert.equal(typeof nm.forgetUserPersonalData(GID, U1), 'number');
 });

@@ -198,7 +198,7 @@ module.exports = {
         improved,
         fixed,
         note,
-        author: interaction.member?.displayName || interaction.user.username || 'GZW Team'
+        author: interaction.member?.displayName || interaction.user.username || 'HQMT • GZW Team'
       };
 
       const res = await publishUpdate(interaction.client, release, {

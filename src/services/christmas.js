@@ -1,9 +1,9 @@
 'use strict';
 
 /**
- * Hệ thống Sự Kiện Giáng Sinh GZW (/christmas) — Thiết kế độc lập 100% (dễ dàng gỡ bỏ sau mùa lễ).
- * Lấy cảm hứng từ freeCodeChristmas (25-day Advent Calendar & Daily Coding/Logic Trivia)
- * kết hợp Cây Thông Cộng Đồng (SVG->PNG), Thiệp Giáng Sinh PNG, Ném Tuyết PvP, Secret Santa & Gacha Tất Quà.
+ * Hệ thống Sự Kiện Giáng Sinh GZW (/christmas) — Bản quyền: HQMT • GZW Team.
+ * Thiết kế độc lập 100% (dễ dàng gỡ bỏ sau mùa lễ): Lịch Mùa Vọng 25 ngày, Bảng Cố Định,
+ * Cây Thông Cộng Đồng (SVG->PNG), Thiệp Giáng Sinh PNG, Ném Tuyết PvP, Secret Santa & Gacha Tất Quà.
  */
 
 let Resvg = null;
@@ -107,7 +107,7 @@ const CHRISTMAS_CHALLENGES = [
     coins: 65
   },
   {
-    q: '💻 [freeCodeChristmas Logic] Nếu Santa phát quà cho 8 ngôi nhà, nhà đầu 1 món, mỗi nhà sau gấp đôi nhà trước. Tổng số quà đã phát là bao nhiêu?',
+    q: '💻 [GZW Logic] Nếu Santa phát quà cho 8 ngôi nhà, nhà đầu 1 món, mỗi nhà sau gấp đôi nhà trước. Tổng số quà đã phát là bao nhiêu?',
     opts: ['255 món', '256 món', '128 món', '511 món'],
     ans: 0,
     candy: 25,
@@ -121,7 +121,7 @@ const CHRISTMAS_CHALLENGES = [
     coins: 65
   },
   {
-    q: '💻 [freeCodeChristmas Logic] Cỗ xe có mảng tuần lộc ["Dasher","Dancer","Prancer","Vixen"]. Biểu thức `reindeer.slice(1, 3)` trả về những ai?',
+    q: '💻 [GZW Logic] Cỗ xe có mảng tuần lộc ["Dasher","Dancer","Prancer","Vixen"]. Biểu thức `reindeer.slice(1, 3)` trả về những ai?',
     opts: ['Dancer & Prancer', 'Dasher & Dancer', 'Prancer & Vixen', 'Dancer, Prancer & Vixen'],
     ans: 0,
     candy: 24,
@@ -142,7 +142,7 @@ const CHRISTMAS_CHALLENGES = [
     coins: 55
   },
   {
-    q: '💻 [freeCodeChristmas Cipher] Giải mã chuỗi dịch chuyển +1 ký tự sau: `"IP!IP!IP!"` (lùi mỗi chữ cái về 1 bậc trong bảng chữ cái):',
+    q: '💻 [GZW Cipher] Giải mã chuỗi dịch chuyển +1 ký tự sau: `"IP!IP!IP!"` (lùi mỗi chữ cái về 1 bậc trong bảng chữ cái):',
     opts: ['HO!HO!HO!', 'HA!HA!HA!', 'HI!HI!HI!', 'NO!EL!NO!'],
     ans: 0,
     candy: 26,

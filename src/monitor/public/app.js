@@ -469,7 +469,7 @@
 
       const dateEl = document.createElement('span');
       dateEl.className = 'rel-date';
-      dateEl.textContent = `${rel.author || 'GZW Team'} • ${rel.date || ''}`;
+      dateEl.textContent = `${rel.author || 'HQMT • GZW Team'} • ${rel.date || ''}`;
 
       top.append(badges, dateEl);
 
@@ -777,10 +777,13 @@
   }
 
   async function load() {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutId = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
     try {
       const res = await fetch('/api/status', {
         headers: authHeaders(),
-        cache: 'no-store'
+        cache: 'no-store',
+        signal: ctrl ? ctrl.signal : undefined
       });
       if (res.status === 401 || res.status === 403) {
         const errBody = await res.json().catch(() => ({}));
@@ -790,6 +793,7 @@
         return;
       }
       if (res.status === 429) {
+        if ($('loginWrap')?.hidden !== false && $('content')) $('content').hidden = false;
         setText('updated', 'Bạn gửi quá nhiều yêu cầu, trang sẽ tự thử lại sau giây lát.');
         return;
       }
@@ -803,11 +807,15 @@
         $('masterCard').hidden = true;
       }
     } catch {
+      if ($('loginWrap')?.hidden !== false && $('content')) $('content').hidden = false;
       document.body.dataset.status = 'offline';
       setText('statusText', 'Không thể kết nối máy chủ trạng thái.');
       setText('liveChipText', 'Mất kết nối');
       if (clockBase) clockBase.running = false;
       renderClock();
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+      hideLoader();
     }
   }
 

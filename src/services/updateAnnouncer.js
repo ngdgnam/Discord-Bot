@@ -235,7 +235,7 @@ function buildReleaseFromCommits(subjects, fallbackVersion = null) {
     improved: improved.slice(0, 8),
     fixed: fixed.slice(0, 8),
     note: 'Gõ `/help` để xem nhanh danh sách lệnh hiện có.',
-    author: 'GZW Team'
+    author: 'HQMT • GZW Team'
   };
 }
 
@@ -261,7 +261,7 @@ function buildUpdatePayload(client, release, { ping = '' } = {}) {
   const title = sanitizePublicLine(release.title || 'Cập nhật hệ thống GZW') || 'Cập nhật hệ thống GZW';
   const summary = release.summary ? String(release.summary).trim() : '';
   const date = release.date || formatVnDate();
-  const authorLabel = release.author || 'GZW Team';
+  const authorLabel = release.author || 'HQMT • GZW Team';
 
   const added = splitInputList(release.added);
   const improved = splitInputList(release.improved);

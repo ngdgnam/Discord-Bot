@@ -64,6 +64,7 @@ module.exports = {
       startBirthdayScheduler(client);
       startVoiceHeartbeat(client);
       try { require('../services/christmas').startPanelScheduler(client); } catch { /* sự kiện Noel tuỳ chọn */ }
+      try { require('../services/nekoMaySystems').startDailyGreetingScheduler(client); } catch { /* lịch chúc ngày tự động */ }
       try {
         const rec = require('../database/economy').recoverQuestsOnBoot();
         if (rec.recoveredQuests > 0) {

@@ -839,7 +839,7 @@ db.exec(`
   CREATE UNIQUE INDEX IF NOT EXISTS idx_predict_once ON spectator_actions (matchId, userId) WHERE kind = 'predict';
 `);
 
-// ===== Community: giveaway / suggestion / reaction role / sinh nhật (học từ ý tưởng của CorwinDev/Discord-Bot, MIT) =====
+// ===== Community: giveaway / suggestion / reaction role / sinh nhật (HQMT • GZW Team) =====
 db.exec(`
   CREATE TABLE IF NOT EXISTS giveaways (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

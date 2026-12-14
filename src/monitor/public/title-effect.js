@@ -259,7 +259,7 @@ document.addEventListener('DOMContentLoaded', () => {
     </div>
     <div class="hqmt-protect-content">
       <div class="hqmt-protect-header">
-        <span class="hqmt-protect-title" id="hqmt-toast-title">Cảnh Báo Bản Quyền</span>
+        <span class="hqmt-protect-title" id="hqmt-toast-title">Bản Quyền HQMT • GZW Team</span>
         <span class="hqmt-protect-badge">BLOCKED</span>
       </div>
       <p class="hqmt-protect-desc" id="hqmt-toast-desc">Hành động sao chép mã nguồn đã bị hạn chế!</p>
@@ -401,36 +401,19 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // Hàm kiểm tra trạng thái DevTools
+  // Hàm kiểm tra trạng thái DevTools (không dùng debugger gây treo luồng chính & chống báo nhầm khi bật Side Panel/DPI 125%)
   function detectDevTools() {
-    const threshold = 160;
-    // Kiểm tra chênh lệch kích thước cửa sổ (khi DevTools ghim cạnh hoặc đáy)
-    const isDocked = (window.outerWidth - window.innerWidth > threshold) ||
-                     (window.outerHeight - window.innerHeight > threshold);
+    const threshold = 280;
+    const isDocked = (window.outerWidth > 0 && window.innerWidth > 0)
+      && (window.outerWidth - window.innerWidth > threshold);
 
-    let isConsoleOpen = isDocked;
-
-    // Kiểm tra bổ sung bằng debugger (khi DevTools mở dạng cửa sổ tách rời)
-    if (!isConsoleOpen) {
-      const start = performance.now();
-      debugger;
-      if (performance.now() - start > 100) {
-        isConsoleOpen = true;
-      }
-    }
-
-    if (isConsoleOpen) {
+    if (isDocked) {
       showConsoleBlocker();
     } else {
       hideConsoleBlocker();
     }
   }
 
-  // Chạy ngay khi tải file (bắt trường hợp mở console trước khi load web)
-  detectDevTools();
-
-  // Định kỳ quét và theo dõi sự kiện resize
-  setInterval(detectDevTools, 350);
   window.addEventListener('resize', detectDevTools);
   window.addEventListener('DOMContentLoaded', detectDevTools);
 
@@ -441,7 +424,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // ------------------------------------------------------------------------
   const SHOT_CFG = {
     enabled: true,          // Bật / tắt toàn bộ tính năng
-    hideOnBlur: true,       // Che nội dung khi cửa sổ mất focus (chặn Snipping Tool, Win+Shift+S, app switcher...)
+    hideOnBlur: false,      // Không tự che đen khi người dùng bấm thanh địa chỉ / đổi cửa sổ
     flashMs: 3000,          // Thời gian che màn hình khi phát hiện phím chụp (ms)
     blockPrint: true,       // Chặn in trang / lưu PDF (Ctrl+P)
     watermark: false,       // Bật watermark mờ phủ toàn trang để răn đe khi bị chụp
@@ -716,7 +699,7 @@ document.addEventListener('DOMContentLoaded', () => {
           <h2 class="hqmt-shot-title" id="hqmt-shot-title"></h2>
           <p class="hqmt-shot-desc" id="hqmt-shot-desc"></p>
           <div class="hqmt-shot-status"><span class="hqmt-shot-dot"></span><span id="hqmt-shot-status"></span></div>
-          <div class="hqmt-shot-foot">Protected Content • ${location.hostname}</div>
+          <div class="hqmt-shot-foot">© HQMT • GZW Team • ${location.hostname}</div>
         </div>
       `;
       (document.body || document.documentElement).appendChild(shield);

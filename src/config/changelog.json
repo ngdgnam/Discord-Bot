@@ -1,6 +1,28 @@
 {
   "releases": [
     {
+      "id": "v2.27.0",
+      "version": "v2.27.0",
+      "type": "major",
+      "date": "14/12/2026",
+      "title": "Studio Xoá Nền Ảnh RMBG, Tài Xỉu & Bầu Cua Cược Coin, Lì Xì 1 Phút, Bói Bài Tây & Tiện Ích Cộng Đồng",
+      "summary": "Hợp nhất loạt hệ thống giải trí & tiện ích mới trực tiếp vào các lệnh hiện có (không tạo thêm lệnh mới): Studio Avatar & Xoá nền ảnh /avatar rmbg, Tài Xỉu & Bầu Cua cược Coin trong /arcade, Lì Xì 1 phút /coin lixi, Bói Bài Tây 32/52 lá trong /tarot, Ăn Gì/Làm Thơ/GIF/Tâm Thư/Lời Nhắn Chờ trong /social, Kho Emoji & Tủ Đồ Bot trong /server; đồng thời sửa lỗi treo màn hình chờ Dashboard trên Cloudflare.",
+      "added": [
+        "Studio Ảnh (/avatar): rmbg (Xoá nền ảnh tự động xuất PNG trong suốt), check-var (soi uy tín & khác biệt avatar), soi (chấm điểm thần thái) & view HD.",
+        "Trò chơi dân gian & Sự kiện (/arcade, /rps, /coin): Tài Xỉu 3 xúc xắc kèm cầu 12 phiên, Bầu Cua đặt cược Coin, Xù Xì nút bấm 1v1 cược Coin & Phong Bao Lì Xì Đỏ 1 phút (/coin lixi).",
+        "Bói Bài Tây & Tương hợp (/tarot): boibaitay (32/52 lá truyền thống VN), boihop (độ hợp duyên 2 người) & boivui (rút quẻ năng lượng nhận lộc mỗi ngày).",
+        "Tiện ích Đời sống & Tương tác (/social, /noitu-stats, /server): angi (gợi ý món ngon), tho, gif, tamthu, loinhan (nhắn gửi khi online), quendi, lichchuc (chúc sáng/tối tự động), góp từ điển Nối Từ, Kho Emoji & Tủ đồ Avatar/Banner Bot."
+      ],
+      "improved": [
+        "Đồng bộ toàn bộ bản quyền & thông tin phát triển trên toàn hệ thống về HQMT • GZW Team."
+      ],
+      "fixed": [
+        "Khắc phục triệt để lỗi treo vòng xoay chờ GZW CONTROL CENTER trên Web Dashboard khi truy cập qua Cloudflare (chặn Rocket Loader xung đột CSP & thêm cơ chế tự mở giao diện an toàn)."
+      ],
+      "note": "Thử ngay /avatar rmbg, /arcade taixiu, /coin lixi, /tarot boibaitay và /social angi!",
+      "author": "HQMT • GZW Team"
+    },
+    {
       "id": "v2.26.0",
       "version": "v2.26.0",
       "type": "major",
@@ -17,7 +39,7 @@
       ],
       "fixed": [],
       "note": "Mở Web Dashboard và bấm Ctrl+K để trải nghiệm tìm kiếm nhanh, đổi 4 màu chủ đề ở thanh bên và xem Trình Phát Nhạc Live!",
-      "author": "GZW Team"
+      "author": "HQMT • GZW Team"
     },
     {
       "id": "v2.25.0",
@@ -43,7 +65,7 @@
         "Sửa lỗi đếm số lượng Thành viên (không gồm bot) & Bots trên kênh ServerStats, và sửa thanh chỉ số đè lên chữ trên thẻ ảnh Pet."
       ],
       "note": "Trải nghiệm ngay không khí lễ hội với /christmas countdown, /christmas tree, /server stats overview và /games baigaugau!",
-      "author": "GZW Team"
+      "author": "HQMT • GZW Team"
     },
     {
       "id": "v2.24.0",
@@ -67,7 +89,7 @@
         "Chỉ đánh dấu đã chúc khi gửi lời chúc thành công, nếu lỗi sẽ tự thử lại ở lần quét sau."
       ],
       "note": "Chủ bot thử ngay bằng /birthday hqmt hanh-dong:Xem thử rồi chọn thành viên!",
-      "author": "GZW Team"
+      "author": "HQMT • GZW Team"
     },
     {
       "id": "v2.23.0",
@@ -86,7 +108,7 @@
       ],
       "fixed": [],
       "note": "Gõ /afk ly-do:ngủ toan-cuc:True rồi nhờ bạn bè ping thử!",
-      "author": "GZW Team"
+      "author": "HQMT • GZW Team"
     },
     {
       "id": "v2.22.0",
@@ -110,7 +132,7 @@
         "DB cũ tự nâng cấp thêm cột visibility cho bảng afk_states (dữ liệu AFK cũ thành công khai)."
       ],
       "note": "Thử ngay: /afk set ly-do:\"đi ăn\" che-do:Riêng tư — rồi nhờ bạn bè ping bạn để xem bot trả lời!",
-      "author": "GZW Team"
+      "author": "HQMT • GZW Team"
     },
     {
       "id": "v2.21.0",
@@ -134,7 +156,7 @@
         "Sửa lỗi crash ExpectedConstraintError ở nút LFM phòng Voice (nhãn TextInput vượt quá 45 ký tự trong voiceInteractions.js)."
       ],
       "note": "Sau khi kéo bản v2.21.0 về VPS, nhớ chạy npm install để cài @snazzah/davey rồi thử /music doctor & /music play!",
-      "author": "GZW Team"
+      "author": "HQMT • GZW Team"
     },
     {
       "id": "v2.20.0",
@@ -155,7 +177,7 @@
         "Sửa lỗi alias scheduleEarlyBackup chưa được export trong backup.js khiến backup sớm sau mỗi thay đổi bị bỏ qua."
       ],
       "note": "Trước khi xoá all file để update bot, gõ nhanh /server sync để đẩy bản Cloud Backup mới nhất — sau khi upload bản mới & bật bot, mọi dữ liệu sẽ tự động phục hồi 100%!",
-      "author": "GZW Team"
+      "author": "HQMT • GZW Team"
     },
     {
       "id": "v2.19.0",
@@ -177,7 +199,7 @@
       ],
       "fixed": [],
       "note": "Thử ngay /noitu-add (chọn chế độ qua nút), /server customrole, /coin donation, /setup tag và /server network!",
-      "author": "GZW Team"
+      "author": "HQMT • GZW Team"
     },
     {
       "id": "v2.18.0",
@@ -199,7 +221,7 @@
         "Sửa lỗi /summary hiển thị các từ rời rạc không dấu (ben, sv, con, noi) gây khó hiểu."
       ],
       "note": "Toàn bộ Autoresponder, Custom Embed & Button Responder được lưu ngoài thư mục src/ (tại data/bot.sqlite và data/autoresponders-backup.json) — bạn thoải mái xoá & upload src/ mới mà không bao giờ mất cấu hình!",
-      "author": "GZW Team"
+      "author": "HQMT • GZW Team"
     },
     {
       "id": "v2.17.0",
@@ -218,7 +240,7 @@
         "Sửa triệt để lỗi Counting báo phá chuỗi oan ('không thể đếm 2 số liên tiếp') sau khi bot restart/khôi phục backup: bot tự đồng bộ ngược từ lịch sử kênh thật lúc khởi động VÀ tự đối chiếu lại tin nhắn trước đó ngay trước khi chấm lỗi, đồng thời kích hoạt backup sớm sau mỗi lượt đếm."
       ],
       "note": "Kể từ v2.17.0 mọi lần restart/update bot sẽ tự đồng bộ lại toàn bộ Counting, Giveaway, Voice, ServerStats & Jail ngay tức thì!",
-      "author": "GZW Team"
+      "author": "HQMT • GZW Team"
     },
     {
       "id": "v2.16.0",
@@ -235,7 +257,7 @@
       "improved": [],
       "fixed": [],
       "note": "Thử ngay /coin work, /arcade dungeon và /arcade cactpot!",
-      "author": "GZW Team"
+      "author": "HQMT • GZW Team"
     },
     {
       "id": "v2.15.0",
@@ -252,7 +274,7 @@
       "improved": [],
       "fixed": [],
       "note": "Thử ngay /music tts help hoặc /music tts speak để nghe bot đọc giọng Việt cực mượt!",
-      "author": "GZW Team"
+      "author": "HQMT • GZW Team"
     },
     {
       "id": "v2.14.0",
@@ -271,7 +293,7 @@
         "Sửa lỗi TypeError: safeDeferUpdate is not a function trong src/events/loveInteractions.js bằng cách bổ sung và export safeDeferUpdate & safeDeferReply an toàn trong src/services/interactionGuard.js."
       ],
       "note": "Thử ngay /server counter setup để tạo bảng kênh đếm thành viên & bot phong cách GZW!",
-      "author": "GZW Team"
+      "author": "HQMT • GZW Team"
     },
     {
       "id": "v2.13.0",
@@ -289,7 +311,7 @@
       "improved": [],
       "fixed": [],
       "note": "Toàn bộ tính năng mới đều tích hợp gọn vào lệnh sẵn có, không tạo thêm slash command dư thừa!",
-      "author": "GZW Team"
+      "author": "HQMT • GZW Team"
     },
     {
       "id": "v2.12.0",
@@ -306,7 +328,7 @@
       "improved": [],
       "fixed": [],
       "note": "Thử ngay /arcade count help để xem hướng dẫn Đếm Số GZW!",
-      "author": "GZW Team"
+      "author": "HQMT • GZW Team"
     },
     {
       "id": "v2.11.1",
@@ -327,7 +349,7 @@
         "Khắc phục lỗi Error 1033 (Cloudflare Tunnel error) trên gzw.hqmt.io.vn khi triển khai trên VPS Linux."
       ],
       "note": "Đặt CLOUDFLARE_TUNNEL_TOKEN vào file .env trên VPS 1 lần duy nhất — mọi lần update code sau bot sẽ tự bật Tunnel!",
-      "author": "GZW Team"
+      "author": "HQMT • GZW Team"
     },
     {
       "id": "v2.11.0",
@@ -347,7 +369,7 @@
       ],
       "fixed": [],
       "note": "Thử vào kênh Hub tạo phòng để xem Thẻ Điều Khiển GZW tự động ngay trong Voice Chat!",
-      "author": "GZW Team"
+      "author": "HQMT • GZW Team"
     },
     {
       "id": "v2.10.0",
@@ -366,7 +388,7 @@
       "improved": [],
       "fixed": [],
       "note": "Thử ngay /voice help hoặc /voice setup default để mở hệ thống phòng voice tạm thời!",
-      "author": "GZW Team"
+      "author": "HQMT • GZW Team"
     },
     {
       "id": "v2.8.0",
@@ -384,7 +406,7 @@
       "improved": [],
       "fixed": [],
       "note": "Thử ngay: reply một tin nhắn bất kỳ rồi tag bot!",
-      "author": "GZW Team"
+      "author": "HQMT • GZW Team"
     },
     {
       "id": "v2.7.0",
@@ -404,7 +426,7 @@
         "Loại bỏ các file/lệnh dư thừa (gộp /quests cũ vào /quest, bỏ script relay cũ không còn dùng)."
       ],
       "note": "Thử ngay /quest view và /love interact để trải nghiệm hệ thống mới!",
-      "author": "GZW Team"
+      "author": "HQMT • GZW Team"
     },
     {
       "id": "v2.6.1",
@@ -423,7 +445,7 @@
         "Viết lại toàn bộ nội dung embed và lời nhận xét theo phong cách riêng của GZW, bỏ lỗi lặp chữ GZW trên tiêu đề."
       ],
       "note": "Thử lại /love check và /love marry để xem bộ thẻ GZW mới cực cháy nhé!",
-      "author": "GZW Team"
+      "author": "HQMT • GZW Team"
     },
     {
       "id": "v2.6.0",
@@ -441,7 +463,7 @@
         "Gom gọn 9 chức năng vào duy nhất 1 lệnh /love để danh sách slash command luôn sạch đẹp và dễ tìm."
       ],
       "note": "Thử ngay /love check để xem duyên số với nửa kia của bạn nhé!",
-      "author": "GZW Team"
+      "author": "HQMT • GZW Team"
     },
     {
       "id": "v2.5.4",
@@ -458,7 +480,7 @@
         "Khắc phục tình trạng hosting tắt tiến trình sau ~60 giây không có request gây khởi động lại liên tục và kích hoạt cảnh báo tạm giãn đăng nhập 42 phút."
       ],
       "note": "Bot đã hoạt động liền mạch trở lại, chúc mọi người vui vẻ!",
-      "author": "GZW Team"
+      "author": "HQMT • GZW Team"
     },
     {
       "id": "v2.5.3",
@@ -481,7 +503,7 @@
         "Giữ kết nối voice chạy tới sát thời điểm thoát tiến trình thay vì cắt sớm lúc sao lưu."
       ],
       "note": "Bot đã tối ưu hoàn chỉnh cho Node.js 25.9.0. Anh em trải nghiệm nhạc và báo lại nếu còn vướng nhé!",
-      "author": "GZW Team"
+      "author": "HQMT • GZW Team"
     },
     {
       "id": "v2.5.2",
@@ -502,7 +524,7 @@
         "Sửa lỗi bot tự thoát kênh thoại và ngừng phát nhạc mỗi khi bot khởi động lại hoặc gián đoạn kết nối."
       ],
       "note": "Anh em cứ mở nhạc chill thoải mái nhé!",
-      "author": "GZW Team"
+      "author": "HQMT • GZW Team"
     },
     {
       "id": "v2.5.1",
@@ -522,7 +544,7 @@
         "Chấm dứt hoàn toàn vòng lặp các tiến trình Passenger tự tắt lẫn nhau gây cháy hạn mức 1.000 phiên/24h của Discord."
       ],
       "note": "Bot đã vận hành ổn định trở lại 24/7. Cảm ơn anh em đã kiên nhẫn chờ đợi!",
-      "author": "GZW Team"
+      "author": "HQMT • GZW Team"
     },
     {
       "id": "v2.5.0",
@@ -546,7 +568,7 @@
         "Cố định trạng thái bot tuỳ chỉnh không bị vòng lặp tự động ghi đè sau khi đổi từ web."
       ],
       "note": "Staff/Admin gõ /dashboard để mở nhanh Trung Tâm Quản Lý Online nhé!",
-      "author": "GZW Team"
+      "author": "HQMT • GZW Team"
     },
     {
       "id": "v2.4.1",
@@ -569,7 +591,7 @@
         "Khắc phục đồng bộ tài nguyên tĩnh giữa trang web và API trạng thái."
       ],
       "note": "Anh em có thể vào xem trực tiếp trạng thái & toàn bộ lệnh bot tại https://gzw.hqmt.io.vn nhé!",
-      "author": "GZW Team"
+      "author": "HQMT • GZW Team"
     },
     {
       "id": "v2.4.0",
@@ -596,7 +618,7 @@
         "Xử lý dứt điểm cảnh báo giới hạn sự kiện và tình trạng kết nối lại Discord."
       ],
       "note": "Gõ /help để xem nhanh toàn bộ lệnh mới. Chúc mọi người chơi vui!",
-      "author": "GZW Team"
+      "author": "HQMT • GZW Team"
     }
   ]
 }

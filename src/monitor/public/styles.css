@@ -110,10 +110,15 @@ body {
   100% { transform: translate(35px, 28px) scale(1.1); }
 }
 
-/* Preloader (inspired by template) */
+/* Preloader (with pure-CSS failsafe auto-dismiss so Cloudflare/CSP can never hang the page) */
 #loader {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100vw;
+  height: 100vh;
   z-index: 9999;
   display: flex;
   flex-direction: column;
@@ -121,9 +126,13 @@ body {
   justify-content: center;
   gap: 16px;
   background: var(--bg-0);
-  transition: opacity 0.45s ease, visibility 0.45s ease;
+  transition: opacity 0.4s ease, visibility 0.4s ease;
+  animation: gzwLoaderFailsafe 0.45s ease 1.8s forwards;
 }
-#loader.done { opacity: 0; visibility: hidden; pointer-events: none; }
+#loader.done { opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }
+@keyframes gzwLoaderFailsafe {
+  to { opacity: 0; visibility: hidden; pointer-events: none; }
+}
 .loader-ring {
   width: 52px;
   height: 52px;

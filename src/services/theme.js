@@ -70,7 +70,7 @@ function gzwEmbed(client, {
   else if (typeof thumbnail === 'string' && thumbnail) embed.setThumbnail(thumbnail);
   if (typeof image === 'string' && image) embed.setImage(image);
   if (footer) embed.setFooter({ text: footer, iconURL: avatar });
-  else embed.setFooter({ text: `${botName} • Hệ thống đồng bộ 24/7`, iconURL: avatar });
+  else embed.setFooter({ text: `${botName} • HQMT • GZW Team`, iconURL: avatar });
   if (timestamp) embed.setTimestamp();
   return embed;
 }
@@ -98,7 +98,7 @@ function styleEmbedAsGzw(client, rawEmbed, { section = 'Kosmos' } = {}) {
     }
   }
   if (!data.footer || !data.footer.text) {
-    builder.setFooter({ text: `${botName} • Hệ thống đồng bộ 24/7`, iconURL: avatar });
+    builder.setFooter({ text: `${botName} • HQMT • GZW Team`, iconURL: avatar });
   } else if (!data.footer.icon_url && avatar) {
     builder.setFooter({ text: data.footer.text, iconURL: avatar });
   }

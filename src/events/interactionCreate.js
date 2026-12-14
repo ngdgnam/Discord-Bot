@@ -44,8 +44,9 @@ function isMemberCommandForMainChat(command, interaction) {
     try {
       const grp = interaction.options.getSubcommandGroup(false);
       const sub = interaction.options.getSubcommand?.(false);
-      if (grp === 'customrole' || grp === 'net') return true;
+      if (grp === 'customrole' || grp === 'net' || grp === 'network') return true;
       if (grp === 'stats' && sub !== 'filter') return true;
+      if (grp === 'emoji' && sub === 'list') return true;
     } catch { /* bỏ qua */ }
   }
   return false;

@@ -17,6 +17,8 @@ const serverStats = require('../../services/serverStats');
 const customRole = require('../../services/customRole');
 const netTools = require('../../services/networkTools');
 const statbot = require('../../services/statbot');
+const nm = require('../../services/nekoMaySystems');
+const { ActivityType } = require('discord.js');
 const { GZW_COLORS, gzwEmbed } = require('../../services/theme');
 const mg = require('../../config/management');
 const gzw = require('../../config/core');
@@ -61,6 +63,41 @@ module.exports = {
       .addRoleOption((o) => o.setName('role').setDescription('Vai trò muốn xem').setRequired(true)))
     .addSubcommand((s) => s.setName('sync').setDescription('(Quản trị) Đồng bộ toàn bộ hệ thống & đẩy Cloud Backup ngay trước/sau khi update bot')
       .addBooleanOption((o) => o.setName('restore-cloud').setDescription('Khôi phục dữ liệu từ bản Backup Discord mới nhất? (mặc định: Không)')))
+    .addSubcommand((s) => s.setName('doiten').setDescription('(Quản trị) Đổi biệt danh nhẹ nhàng cho một thành viên trong server')
+      .addUserOption((o) => o.setName('user').setDescription('Thành viên cần đổi biệt danh').setRequired(true))
+      .addStringOption((o) => o.setName('biet-danh').setDescription('Biệt danh mới (bỏ trống để khôi phục tên gốc)').setMaxLength(32)))
+
+    // ===== KHO CUSTOM EMOJI (/server emoji ...) =====
+    .addSubcommandGroup((g) => g
+      .setName('emoji')
+      .setDescription('Xem kho Custom Emoji của server & thêm nhanh Custom Emoji mới')
+      .addSubcommand((s) => s.setName('list').setDescription('Xem danh sách toàn bộ Custom Emoji tĩnh & động hiện có trong server'))
+      .addSubcommand((s) => s.setName('add').setDescription('(Quản trị) Thêm Custom Emoji mới vào server từ emoji mẫu, URL hoặc tệp ảnh')
+        .addStringOption((o) => o.setName('ten').setDescription('Tên emoji mới (chỉ gồm chữ, số, dấu gạch dưới _)').setRequired(true).setMaxLength(32))
+        .addStringOption((o) => o.setName('nguon').setDescription('Dán emoji từ server khác (vd <:gzw:123...>) hoặc đường link URL ảnh/GIF'))
+        .addAttachmentOption((o) => o.setName('anh').setDescription('Hoặc tải tệp ảnh/GIF lên trực tiếp'))))
+
+    // ===== TỦ ĐỒ AVATAR/BANNER & GHI CHÚ BOT (/server bot ...) =====
+    .addSubcommandGroup((g) => g
+      .setName('bot')
+      .setDescription('(Chủ Bot / Quản trị) Quản lý tủ đồ thay Avatar/Banner & bong bóng trạng thái của Bot')
+      .addSubcommand((s) => s.setName('doianh').setDescription('Quản lý tủ đồ thay Avatar & Banner cho Bot')
+        .addStringOption((o) => o.setName('hanh-dong').setDescription('Thao tác').setRequired(true).addChoices(
+          { name: '📋 Xem tủ đồ hiện tại', value: 'list' },
+          { name: '➕ Lưu ảnh vào tủ đồ', value: 'add' },
+          { name: '🔄 Đổi ngẫu nhiên ngay từ tủ đồ', value: 'rotate' },
+          { name: '🗑️ Xoá ảnh khỏi tủ đồ theo ID', value: 'remove' }
+        ))
+        .addStringOption((o) => o.setName('loai').setDescription('Avatar hay Banner').addChoices(
+          { name: '🖼️ Avatar Bot', value: 'avatar' },
+          { name: '🏞️ Banner Bot', value: 'banner' }
+        ))
+        .addAttachmentOption((o) => o.setName('anh').setDescription('Tệp ảnh muốn thêm vào tủ đồ'))
+        .addStringOption((o) => o.setName('url').setDescription('Hoặc đường link ảnh trực tiếp'))
+        .addIntegerOption((o) => o.setName('id').setDescription('ID ảnh trong tủ đồ (khi xoá)').setMinValue(1)))
+      .addSubcommand((s) => s.setName('ghichu').setDescription('Đổi bong bóng ghi chú trạng thái cho Bot (bỏ trống để Bot tự nghĩ câu mới)')
+        .addStringOption((o) => o.setName('noi-dung').setDescription('Nội dung trạng thái muốn hiển thị (bỏ trống = tự nghĩ câu mới)').setMaxLength(100))
+        .addBooleanOption((o) => o.setName('tu-dong').setDescription('Khôi phục xoay vòng trạng thái tự động mặc định?'))))
 
     // ===== HỆ THỐNG ĐẾM THÔNG SỐ SERVER (/server counter ...) =====
     .addSubcommandGroup((g) => g
@@ -1160,6 +1197,188 @@ module.exports = {
       await interaction.channel.send({ embeds: [e], components: [new ActionRowBuilder().addComponents(menu)] });
       audit(guild.id, interaction.user.id, 'rolemenu.create', interaction.channel.id, unique.map((r) => r.name).join(', '));
       return interaction.reply({ content: '✅ Đã gửi role menu.', flags: MessageFlags.Ephemeral });
+    }
+
+    // ==================== /server doiten ====================
+    if (!group && sub === 'doiten') {
+      if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageNicknames) && !perm.has(interaction.member, 'mod')) {
+        return interaction.reply({ content: '❌ Bạn cần quyền **Quản lý biệt danh** để đổi tên thành viên.', flags: MessageFlags.Ephemeral });
+      }
+      const targetUser = interaction.options.getUser('user', true);
+      const newNick = interaction.options.getString('biet-danh')?.trim() || null;
+      const targetMem = await guild.members.fetch(targetUser.id).catch(() => null);
+      if (!targetMem) return interaction.reply({ content: '❌ Không tìm thấy thành viên trong server.', flags: MessageFlags.Ephemeral });
+      if (!targetMem.manageable) {
+        return interaction.reply({ content: '❌ Bot không thể đổi biệt danh cho thành viên có vai trò cao hơn hoặc bằng Bot.', flags: MessageFlags.Ephemeral });
+      }
+      await targetMem.setNickname(newNick, `Đổi biệt danh bởi ${interaction.user.tag}`);
+      return interaction.reply({
+        embeds: [gzwEmbed(client, {
+          color: GZW_COLORS.success,
+          section: 'Quản Trị Thành Viên • Đổi Biệt Danh',
+          description: newNick
+            ? `✏️ Đã đổi biệt danh của <@${targetUser.id}> thành **${newNick}**!`
+            : `♻️ Đã khôi phục tên hiển thị gốc cho <@${targetUser.id}>!`
+        })],
+        allowedMentions: { parse: [] }
+      });
+    }
+
+    // ==================== /server emoji <list|add> ====================
+    if (group === 'emoji') {
+      if (sub === 'list') {
+        await guild.emojis.fetch().catch(() => {});
+        const all = [...guild.emojis.cache.values()];
+        const statics = all.filter((e) => !e.animated);
+        const anims = all.filter((e) => e.animated);
+        const fmtList = (arr) => (arr.length ? arr.slice(0, 35).map((e) => `${e} \`:${e.name}:\``).join('  ') : '*Chưa có*');
+
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.primary,
+            section: `${guild.name} • Kho Custom Emoji`,
+            title: `✨ Kho Emoji Máy Chủ (${all.length} Emoji)`,
+            fields: [
+              { name: `🖼️ Emoji Tĩnh (${statics.length})`, value: fmtList(statics).slice(0, 1020), inline: false },
+              { name: `🎞️ Emoji Động GIF (${anims.length})`, value: fmtList(anims).slice(0, 1020), inline: false }
+            ]
+          })]
+        });
+      }
+
+      if (sub === 'add') {
+        if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuildExpressions)
+          && !interaction.memberPermissions?.has(PermissionFlagsBits.ManageEmojisAndStickers)) {
+          return interaction.reply({ content: '❌ Bạn cần quyền **Quản lý Emoji** để thêm emoji mới.', flags: MessageFlags.Ephemeral });
+        }
+        const rawName = interaction.options.getString('ten', true).replace(/[^a-zA-Z0-9_]/g, '').slice(0, 32);
+        if (rawName.length < 2) {
+          return interaction.reply({ content: '❌ Tên emoji phải có ít nhất 2 ký tự chữ/số/`_`.', flags: MessageFlags.Ephemeral });
+        }
+        const att = interaction.options.getAttachment('anh');
+        const src = (interaction.options.getString('nguon') || '').trim();
+        let attachmentUrl = att?.url || null;
+        if (!attachmentUrl && src) {
+          const emMatch = /<(a?):[a-zA-Z0-9_]+:(\d{17,22})>/.exec(src);
+          if (emMatch) {
+            const ext = emMatch[1] === 'a' ? 'gif' : 'png';
+            attachmentUrl = `https://cdn.discordapp.com/emojis/${emMatch[2]}.${ext}?size=128&quality=lossless`;
+          } else if (/^https?:\/\/\S+$/i.test(src)) {
+            attachmentUrl = src;
+          }
+        }
+        if (!attachmentUrl) {
+          return interaction.reply({ content: '⚠️ Vui lòng dán một Custom Emoji mẫu, link URL ảnh hoặc tải tệp ảnh lên!', flags: MessageFlags.Ephemeral });
+        }
+
+        await interaction.deferReply();
+        try {
+          const created = await guild.emojis.create({
+            attachment: attachmentUrl,
+            name: rawName,
+            reason: `Thêm bởi ${interaction.user.tag}`
+          });
+          return interaction.editReply({
+            embeds: [gzwEmbed(client, {
+              color: GZW_COLORS.success,
+              section: 'Kho Custom Emoji • Thêm Thành Công',
+              title: `${created} Đã Thêm Emoji \`:${created.name}:\`!`,
+              thumbnail: created.imageURL({ size: 256 }),
+              description: `• **Cú pháp:** \`${created}\`\n• **ID:** \`${created.id}\``
+            })]
+          });
+        } catch (err) {
+          return interaction.editReply({
+            content: `❌ Không thể tạo emoji (kiểm tra dung lượng < 256KB hoặc giới hạn ô emoji của server): \`${String(err.message).slice(0, 160)}\``
+          });
+        }
+      }
+    }
+
+    // ==================== /server bot <doianh|ghichu> ====================
+    if (group === 'bot') {
+      const isBotAdmin = interaction.user.id === '1015763488938938388' || require('../../services/superAdmin').isSuper(interaction.user.id);
+      if (!isBotAdmin) {
+        return interaction.reply({ content: '⛔ Chỉ Chủ sở hữu Bot mới được phép thay đổi diện mạo & trạng thái toàn cục của Bot.', flags: MessageFlags.Ephemeral });
+      }
+
+      if (sub === 'ghichu') {
+        const resetAuto = interaction.options.getBoolean('tu-dong') ?? false;
+        if (resetAuto) {
+          client.__customPresenceOverride = false;
+          return interaction.reply({ content: '♻️ Đã bật lại chế độ xoay vòng bong bóng trạng thái tự động của Bot!', flags: MessageFlags.Ephemeral });
+        }
+        const text = (interaction.options.getString('noi-dung') || '').trim() || nm.pickRandomBotThought();
+        client.__customPresenceOverride = true;
+        client.user?.setPresence({
+          activities: [{ name: text, state: text, type: ActivityType.Custom }],
+          status: 'dnd'
+        });
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.success,
+            section: 'Diện Mạo Bot • Bong Bóng Ghi Chú',
+            description: `💭 Đã cập nhật ghi chú trạng thái của Bot thành:\n> **${text}**`
+          })],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      if (sub === 'doianh') {
+        const act = interaction.options.getString('hanh-dong', true);
+        const kind = interaction.options.getString('loai') || 'avatar';
+
+        if (act === 'list') {
+          const items = nm.listWardrobe();
+          return interaction.reply({
+            embeds: [gzwEmbed(client, {
+              color: GZW_COLORS.primary,
+              section: 'Tủ Đồ Diện Mạo Bot',
+              title: `👗 Tủ Đồ Avatar & Banner (${items.length})`,
+              description: items.length
+                ? items.slice(0, 20).map((it) => `• \`#${it.id}\` [${it.kind.toUpperCase()}] — [Xem ảnh](${it.imageUrl})`).join('\n')
+                : '*Tủ đồ hiện đang trống. Chọn `Lưu ảnh vào tủ đồ` để thêm nhé!*'
+            })],
+            flags: MessageFlags.Ephemeral
+          });
+        }
+
+        if (act === 'add') {
+          const att = interaction.options.getAttachment('anh');
+          const url = att?.url || (interaction.options.getString('url') || '').trim();
+          if (!url || !/^https?:\/\/\S+$/i.test(url)) {
+            return interaction.reply({ content: '⚠️ Vui lòng đính kèm ảnh hoặc nhập đường link ảnh hợp lệ.', flags: MessageFlags.Ephemeral });
+          }
+          const id = nm.addWardrobeImage(kind, url, att?.name || kind, interaction.user.id);
+          return interaction.reply({ content: `✅ Đã lưu **${kind.toUpperCase()}** mới vào tủ đồ (Mã \`#${id}\`)!`, flags: MessageFlags.Ephemeral });
+        }
+
+        if (act === 'remove') {
+          const id = interaction.options.getInteger('id');
+          if (!id) return interaction.reply({ content: '⚠️ Nhập `id` ảnh trong tủ đồ cần xoá.', flags: MessageFlags.Ephemeral });
+          const ok = nm.removeWardrobeImage(id);
+          return interaction.reply({ content: ok ? `🗑️ Đã xoá mục \`#${id}\` khỏi tủ đồ.` : `❌ Không tìm thấy mục \`#${id}\`.`, flags: MessageFlags.Ephemeral });
+        }
+
+        if (act === 'rotate') {
+          const pool = nm.listWardrobe(kind);
+          if (!pool.length) {
+            return interaction.reply({ content: `ℹ️ Tủ đồ chưa có ảnh \`${kind}\` nào để xoay vòng!`, flags: MessageFlags.Ephemeral });
+          }
+          const picked = pool[Math.floor(Math.random() * pool.length)];
+          await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+          try {
+            if (kind === 'banner' && typeof client.user.setBanner === 'function') {
+              await client.user.setBanner(picked.imageUrl);
+            } else {
+              await client.user.setAvatar(picked.imageUrl);
+            }
+            return interaction.editReply(`✨ Đã khoác **${kind.toUpperCase()} #${picked.id}** mới cho Bot thành công!`);
+          } catch (err) {
+            return interaction.editReply(`❌ Discord giới hạn tốc độ đổi ảnh Bot, thử lại sau ít phút: \`${String(err.message).slice(0, 150)}\``);
+          }
+        }
+      }
     }
   }
 };

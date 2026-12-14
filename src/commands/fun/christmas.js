@@ -103,7 +103,7 @@ module.exports = {
       .addChannelOption((o) => o.setName('kenh').setDescription('Kênh muốn gắn bảng cố định (bỏ trống = kênh hiện tại)').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
       .addBooleanOption((o) => o.setName('ghim').setDescription('Tự động ghim (pin) bảng lên đầu kênh? (mặc định: Có)'))
       .addBooleanOption((o) => o.setName('go-bo').setDescription('Huỷ gắn bảng Lịch Mùa Vọng cố định hiện tại?')))
-    .addSubcommand((s) => s.setName('challenge').setDescription('Thử thách Đố vui & Giải mã Logic Giáng Sinh (freeCodeChristmas) nhận Kẹo Gậy & Coin'))
+    .addSubcommand((s) => s.setName('challenge').setDescription('Thử thách Đố vui & Giải mã Logic Giáng Sinh nhận Kẹo Gậy & Coin'))
     .addSubcommand((s) => s.setName('tree').setDescription('Xem & cùng cả server trang trí Cây Thông Giáng Sinh Cộng Đồng (kèm ảnh PNG)'))
     .addSubcommand((s) => s.setName('snowball').setDescription('Đại chiến Ném Tuyết vào thành viên khác để tích điểm thiện xạ & Kẹo Gậy!')
       .addUserOption((o) => o.setName('muc-tieu').setDescription('Người bạn muốn ném cầu tuyết vào').setRequired(true)))
@@ -301,7 +301,7 @@ module.exports = {
       const letters = ['A', 'B', 'C', 'D'];
       const embed = gzwEmbed(client, {
         color: 0x38bdf8,
-        section: 'GZW freeCodeChristmas • Thử Thách Tư Duy & Đố Vui',
+        section: 'Winter Festival • Thử Thách Tư Duy & Đố Vui',
         title: '🧩 Thử Thách Giáng Sinh',
         description: [
           `**${ch.question}**`,
@@ -331,7 +331,7 @@ module.exports = {
           return btn.update({
             embeds: [gzwEmbed(client, {
               color: 0x22c55e,
-              section: 'GZW freeCodeChristmas • Chính Xác!',
+              section: 'Winter Festival • Chính Xác!',
               title: '🎉 Giải Mã Thành Công!',
               description: `${ch.question}\n\n✅ Đáp án đúng: **${letters[ch.correctIndex]}. ${ch.options[ch.correctIndex].text}**\n🎁 Nhận **+${ch.candy} 🍬 Kẹo Gậy** & **+${ch.coins}** ${gzw.currency.emoji}!`
             })],
@@ -341,7 +341,7 @@ module.exports = {
         return btn.update({
           embeds: [gzwEmbed(client, {
             color: 0xef4444,
-            section: 'GZW freeCodeChristmas • Chưa Chính Xác',
+            section: 'Winter Festival • Chưa Chính Xác',
             title: '❄️ Trượt Mất Rồi!',
             description: `${ch.question}\n\n❌ Đáp án đúng là: **${letters[ch.correctIndex]}. ${ch.options[ch.correctIndex].text}**`
           })],

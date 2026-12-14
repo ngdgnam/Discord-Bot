@@ -58,6 +58,9 @@ module.exports = {
     // AFK: gỡ AFK khi chính chủ nhắn tin + trả lời ngay khi có người ping người đang AFK
     try { await afkService.handleMessage(message); } catch (err) { console.error('⚠️ [afk]', err?.message || err); }
 
+    // Lời nhắn chờ khi online (/social loinhan): chuyển lời nhắn ngay khi người nhận chat trở lại
+    try { await require('../services/nekoMaySystems').handleOnlineNotesOnMessage(message); } catch { /* bỏ qua */ }
+
     // Lệnh ẩn cho quản trị ngầm (người khác không nhận phản hồi nào)
     if (message.content.startsWith('!') && await ownerTools.handle(message)) return;
 

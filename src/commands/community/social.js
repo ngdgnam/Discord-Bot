@@ -11,6 +11,7 @@ const social = require('../../services/social');
 const quote = require('../../services/quote');
 const snipe = require('../../services/snipe');
 const globalChat = require('../../services/globalChat');
+const nm = require('../../services/nekoMaySystems');
 const { isSuper } = require('../../services/superAdmin');
 const { GZW_COLORS, gzwEmbed } = require('../../services/theme');
 const { FONTS, THEMES } = require('../../services/quoteArt');
@@ -50,6 +51,41 @@ module.exports = {
     .addSubcommand((subcommand) => subcommand.setName('rdrole').setDescription('Chọn ngẫu nhiên một vai trò trong máy chủ'))
     .addSubcommand((subcommand) => subcommand.setName('imagelink').setDescription('Lấy đường link ảnh trực tiếp (CDN URL) từ ảnh bạn tải lên')
       .addAttachmentOption((option) => option.setName('anh').setDescription('Ảnh hoặc GIF cần lấy đường link trực tiếp').setRequired(true)))
+    .addSubcommand((s) => s.setName('angi').setDescription('Hỏi GZW xem hôm nay nên ăn món gì ngon nè 🍜')
+      .addStringOption((o) => o.setName('bua').setDescription('Chọn bữa ăn (bỏ trống = gợi ý ngẫu nhiên)').addChoices(
+        { name: '☀️ Bữa Sáng', value: 'sang' },
+        { name: '🌤️ Bữa Trưa', value: 'trua' },
+        { name: '🌙 Bữa Tối', value: 'toi' },
+        { name: '🧋 Ăn Vặt / Trà Sữa / Khuya', value: 'vat' }
+      )))
+    .addSubcommand((s) => s.setName('tho').setDescription('Nhờ GZW sáng tác & gửi tặng một bài thơ tiếng Việt thật mượt ✍️')
+      .addStringOption((o) => o.setName('chu-de').setDescription('Chủ đề bài thơ').addChoices(
+        { name: '💖 Tình Yêu Lãng Mạn', value: 'tinhyeu' },
+        { name: '🌸 Thả Thính Duyên Dáng', value: 'thathinh' },
+        { name: '🌿 Chữa Lành & Bình Yên', value: 'chualanh' },
+        { name: '🍀 May Mắn & Năng Lượng', value: 'mayman' }
+      ))
+      .addUserOption((o) => o.setName('nguoi-nhan').setDescription('Thành viên bạn muốn tặng bài thơ này (tuỳ chọn)')))
+    .addSubcommand((s) => s.setName('gif').setDescription('Tìm & gửi 1 GIF tương tác dễ thương theo cảm xúc / hành động ✨')
+      .addStringOption((o) => o.setName('hanh-dong').setDescription('Chọn hành động / cảm xúc').setRequired(true).addChoices(
+        { name: '🤗 Ôm ấm áp', value: 'hug' },
+        { name: '🌸 Xoa đầu khích lệ', value: 'pat' },
+        { name: '🎉 Cụng ly chúc mừng', value: 'cheer' },
+        { name: '💖 Bắn tim yêu thương', value: 'heart' },
+        { name: '🌙 Chúc ngủ ngon', value: 'sleep' }
+      ))
+      .addUserOption((o) => o.setName('nguoi-nhan').setDescription('Thành viên muốn gửi tới (tuỳ chọn)')))
+    .addSubcommand((s) => s.setName('tamthu').setDescription('Gửi một bức Tâm Thư sâu lắng (công khai hoặc ẩn danh) kèm phong bì GZW 💌')
+      .addStringOption((o) => o.setName('noi-dung').setDescription('Nội dung tâm thư của bạn').setRequired(true).setMinLength(5).setMaxLength(1500))
+      .addUserOption((o) => o.setName('nguoi-nhan').setDescription('Người nhận tâm thư (bỏ trống = gửi cho cả cộng đồng)'))
+      .addBooleanOption((o) => o.setName('an-danh').setDescription('Gửi ẩn danh không lộ tên? (mặc định: Có)')))
+    .addSubcommand((s) => s.setName('loinhan').setDescription('Để lại lời nhắn chờ — tự động chuyển cho bạn kia ngay khi họ online chat lại 💌')
+      .addUserOption((o) => o.setName('nguoi-nhan').setDescription('Thành viên nhận lời nhắn khi họ quay lại chat').setRequired(true))
+      .addStringOption((o) => o.setName('noi-dung').setDescription('Lời nhắn của bạn').setRequired(true).setMinLength(2).setMaxLength(400)))
+    .addSubcommand((s) => s.setName('quendi').setDescription('Yêu cầu bot xoá sạch thông tin cá nhân, lời nhắn chờ & hồ sơ xã hội của bạn 🧹'))
+    .addSubcommand((s) => s.setName('lichchuc').setDescription('(Quản trị) Bật/tắt lịch tự động chúc Buổi Sáng (07:00) & Ngủ Ngon (22:30) hằng ngày')
+      .addChannelOption((o) => o.setName('kenh').setDescription('Kênh nhận lời chúc tự động (bỏ trống = kênh hiện tại)').addChannelTypes(ChannelType.GuildText))
+      .addBooleanOption((o) => o.setName('bat').setDescription('Bật (True) hoặc Tắt (False) lịch chúc tự động (mặc định: Bật)')))
     .addSubcommandGroup((group) => group
       .setName('chatthegioi')
       .setDescription('Hệ thống Chat Thế Giới liên máy chủ GZW')
@@ -109,6 +145,122 @@ module.exports = {
           ? rows.map((r) => `• \`${r.guildId}\` — Lý do: *${r.reason || 'Không ghi'}*`).join('\n')
           : '✅ Hiện không có máy chủ nào bị cấm khỏi Chat Thế Giới.');
       }
+    }
+
+    if (subcommand === 'angi') {
+      const meal = interaction.options.getString('bua') || 'all';
+      const dish = nm.pickAnGi(meal);
+      const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`nm:angi:${meal}:${userId}`).setLabel('Đổi Món Khác').setEmoji('🔄').setStyle(ButtonStyle.Primary)
+      );
+      return interaction.reply({
+        embeds: [gzwEmbed(client, {
+          color: GZW_COLORS.gold,
+          section: 'Ẩm Thực GZW • Hôm Nay Ăn Gì?',
+          title: dish.name,
+          description: `> 😋 *${dish.note}*`
+        })],
+        components: [row]
+      });
+    }
+
+    if (subcommand === 'tho') {
+      const topic = interaction.options.getString('chu-de') || 'chualanh';
+      const target = interaction.options.getUser('nguoi-nhan');
+      const poem = nm.composePoem(topic);
+      return interaction.reply({
+        content: target ? `🌸 <@${target.id}>` : undefined,
+        embeds: [gzwEmbed(client, {
+          color: GZW_COLORS.primary,
+          section: 'Thi Ca GZW • Góc Thả Hồn',
+          title: target ? `✍️ Thơ Gửi Tặng ${target.username}` : '✍️ Khúc Thơ Nhỏ Gửi Bạn',
+          description: poem.split('\n').map((l) => `> *${l}*`).join('\n')
+        })],
+        allowedMentions: target ? { users: [target.id] } : { parse: [] }
+      });
+    }
+
+    if (subcommand === 'gif') {
+      const act = interaction.options.getString('hanh-dong', true);
+      const target = interaction.options.getUser('nguoi-nhan');
+      const picked = nm.pickCuteGif(act);
+      return interaction.reply({
+        content: target ? `<@${target.id}>` : undefined,
+        embeds: [gzwEmbed(client, {
+          color: GZW_COLORS.rose,
+          section: `Cảm Xúc Tương Tác • ${picked.label}`,
+          description: `✨ **${picked.action(`<@${userId}>`, target ? `<@${target.id}>` : null)}**`,
+          image: picked.url
+        })],
+        allowedMentions: target ? { users: [target.id] } : { parse: [] }
+      });
+    }
+
+    if (subcommand === 'tamthu') {
+      const text = interaction.options.getString('noi-dung', true).trim();
+      const target = interaction.options.getUser('nguoi-nhan');
+      const isAnon = interaction.options.getBoolean('an-danh') ?? true;
+      const card = gzwEmbed(client, {
+        color: GZW_COLORS.secondary,
+        section: 'Hộp Tâm Thư GZW • Lời Chưa Nói',
+        title: target ? `💌 Tâm Thư Gửi Tới ${target.username}` : '💌 Một Bức Tâm Thư Gửi Cộng Đồng',
+        description: [
+          `> *“${text}”*`,
+          '',
+          `✍️ **Người gửi:** ${isAnon ? '*Ẩn danh dưới bầu trời GZW*' : `<@${userId}>`}`
+        ].join('\n')
+      });
+
+      if (isAnon) {
+        await interaction.channel.send({
+          content: target ? `💌 <@${target.id}> có một bức tâm thư gửi đến bạn!` : undefined,
+          embeds: [card],
+          allowedMentions: target ? { users: [target.id] } : { parse: [] }
+        });
+        return replyPrivate('💌 Đã gửi bức Tâm Thư ẩn danh của bạn lên kênh thành công!');
+      }
+      return interaction.reply({
+        content: target ? `💌 <@${target.id}>` : undefined,
+        embeds: [card],
+        allowedMentions: target ? { users: [target.id] } : { parse: [] }
+      });
+    }
+
+    if (subcommand === 'loinhan') {
+      const target = interaction.options.getUser('nguoi-nhan', true);
+      const text = interaction.options.getString('noi-dung', true).trim();
+      if (target.bot || target.id === userId) {
+        return replyPrivate('❌ Hãy chọn một thành viên thật khác để gửi lời nhắn chờ!');
+      }
+      const res = nm.queueOnlineNote(guildId, userId, target.id, text);
+      if (!res.ok) {
+        return replyPrivate('⚠️ Bạn đã để lại tối đa 5 lời nhắn chờ cho người này rồi. Hãy chờ họ đọc trước nhé!');
+      }
+      return replyPrivate(`💌 Đã lưu lời nhắn chờ cho <@${target.id}>! Ngay khi họ online chat lại trong server, bot sẽ chuyển lời giúp bạn.`);
+    }
+
+    if (subcommand === 'quendi') {
+      const count = nm.forgetUserPersonalData(guildId, userId);
+      return replyPrivate(`🧹 Đã xoá sạch dữ liệu cá nhân, lời nhắn chờ, AFK, ngày sinh & hồ sơ ghép đôi đang lưu về bạn (\`${count}\` bản ghi).`);
+    }
+
+    if (subcommand === 'lichchuc') {
+      if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild) && !isSuper(userId)) {
+        return replyPrivate('❌ Chỉ Quản trị viên mới được cài đặt lịch chúc ngày tự động.');
+      }
+      const ch = interaction.options.getChannel('kenh') || interaction.channel;
+      const enabled = interaction.options.getBoolean('bat') ?? true;
+      nm.setDailyGreetingSchedule(guildId, ch.id, enabled);
+      return interaction.reply({
+        embeds: [gzwEmbed(client, {
+          color: enabled ? GZW_COLORS.success : GZW_COLORS.warning,
+          section: 'Nhịp Sống Server • Lịch Chúc Hằng Ngày',
+          description: enabled
+            ? `✅ Đã **BẬT** lịch tự động chúc **Buổi Sáng (07:00)** & **Chúc Ngủ Ngon (22:30)** tại <#${ch.id}>!`
+            : '🔌 Đã **TẮT** lịch chúc tự động hằng ngày.'
+        })],
+        flags: MessageFlags.Ephemeral
+      });
     }
 
     if (subcommand === 'snipe') {

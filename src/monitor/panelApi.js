@@ -350,7 +350,7 @@ async function handleManageRequest(req, res, pathname, client, sendJson) {
         improved,
         fixed,
         note,
-        author: 'GZW Team'
+        author: 'HQMT • GZW Team'
       };
 
       const pub = await updateAnnouncer.publishUpdate(client, release, { channelId, ping, markAsLatest: false });

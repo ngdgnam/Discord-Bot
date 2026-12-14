@@ -2,6 +2,8 @@
 
 const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require('discord.js');
 const tarot = require('../../services/tarot');
+const nm = require('../../services/nekoMaySystems');
+const { GZW_COLORS, gzwDivider, gzwEmbed } = require('../../services/theme');
 const core = require('../../config/core');
 
 const SPREAD_CHOICES = Object.values(tarot.SPREADS).map((s) => ({
@@ -38,7 +40,23 @@ module.exports = {
       .setDescription('Xem nhật ký các lần trải bài Tarot gần nhất của bạn'))
     .addSubcommand((sub) => sub
       .setName('stats')
-      .setDescription('Xem thống kê Tarot của bạn (tổng lượt rút, lá gặp nhiều nhất, tỉ lệ Xuôi/Ngược)')),
+      .setDescription('Xem thống kê Tarot của bạn (tổng lượt rút, lá gặp nhiều nhất, tỉ lệ Xuôi/Ngược)'))
+    .addSubcommand((sub) => sub
+      .setName('boibaitay')
+      .setDescription('Bói Bài Tây 32/52 lá truyền thống Việt Nam (luận Quá khứ • Hiện tại • Kết quả)')
+      .addIntegerOption((o) => o.setName('bo-bai').setDescription('Chọn bộ bài 32 lá truyền thống hoặc 52 lá đầy đủ').addChoices(
+        { name: '🃏 Bộ 32 lá truyền thống (7 → Át)', value: 32 },
+        { name: '🎴 Bộ 52 lá đầy đủ (2 → Át)', value: 52 }
+      ))
+      .addStringOption((o) => o.setName('cau-hoi').setDescription('Điều bạn đang băn khoăn muốn xem quẻ (tuỳ chọn)').setMaxLength(160)))
+    .addSubcommand((sub) => sub
+      .setName('boihop')
+      .setDescription('Bói vui độ hợp nhau giữa hai người kèm chỉ số đồng điệu & lời bình duyên dáng')
+      .addUserOption((o) => o.setName('nguoi-kia').setDescription('Người bạn muốn bói độ hợp cùng').setRequired(true))
+      .addUserOption((o) => o.setName('nguoi-thu-hai').setDescription('Hoặc chọn người thứ hai (bỏ trống = bói với chính bạn)')))
+    .addSubcommand((sub) => sub
+      .setName('boivui')
+      .setDescription('Rút một quẻ vui nho nhỏ lấy năng lượng may mắn & nhận lộc GZW Coin cho hôm nay')),
 
   async autocomplete(interaction) {
     const focused = interaction.options.getFocused(true);
@@ -172,6 +190,68 @@ module.exports = {
         )
         .setFooter({ text: 'Dùng /tarot daily mỗi ngày để nhận thông điệp & +10 GZW Coin' });
       return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
+    }
+
+    if (sub === 'boibaitay') {
+      const deckSize = interaction.options.getInteger('bo-bai') || 32;
+      const question = interaction.options.getString('cau-hoi')?.trim() || null;
+      const res = nm.drawBoiBaiTay(deckSize);
+      const embed = gzwEmbed(interaction.client, {
+        color: GZW_COLORS.primary,
+        section: `Bói Bài Tây Truyền Thống • Bộ ${res.deckSize} Lá`,
+        title: `🃏 Quẻ Bài Tây 3 Lá Của ${interaction.user.username}`,
+        description: [
+          question ? `> 💭 **Câu hỏi:** *“${question}”*\n` : '',
+          ...res.picked.map((c, idx) => [
+            `**${idx + 1}. ${c.position}:** ${c.suit.symbol} **${c.rankMeta.label} ${c.suit.name}**`,
+            `　└ *${c.suit.domain}:* ${c.rankMeta.meaning}`
+          ].join('\n')),
+          '',
+          gzwDivider('TỔNG LUẬN QUẺ BÀI'),
+          res.verdict
+        ].filter(Boolean).join('\n')
+      });
+      return interaction.reply({ embeds: [embed] });
+    }
+
+    if (sub === 'boihop') {
+      const uTarget = interaction.options.getUser('nguoi-kia', true);
+      const uSecond = interaction.options.getUser('nguoi-thu-hai') || interaction.user;
+      const res = nm.computeBoiHop(uSecond, uTarget);
+      const embed = gzwEmbed(interaction.client, {
+        color: GZW_COLORS.rose,
+        section: 'Bói Duyên Tương Hợp • Tần Số Vũ Trụ',
+        title: `💞 Độ Hợp Nhau: ${uSecond.username} × ${uTarget.username} — ${res.total}%`,
+        description: [
+          `💖 **Tình cảm:**   ${res.heartBar}`,
+          `💬 **Giao tiếp:**  ${res.talkBar}`,
+          `⚡ **Độ ăn ý:**    ${res.syncBar}`,
+          `🌟 **Tương lai:**  ${res.futureBar}`,
+          '',
+          `> ${res.comment}`
+        ].join('\n')
+      });
+      return interaction.reply({ embeds: [embed] });
+    }
+
+    if (sub === 'boivui') {
+      const res = nm.drawBoiVui(guildId, userId);
+      const embed = gzwEmbed(interaction.client, {
+        color: GZW_COLORS.gold,
+        section: 'Quẻ Vui Hằng Ngày • Trạm Năng Lượng GZW',
+        title: `🎴 Quẻ Hôm Nay Của ${interaction.user.username}: ${res.fortune.rank}`,
+        description: [
+          `> ✨ *“${res.fortune.tip}”*`,
+          '',
+          `🔢 **Con số may mắn:** \`${res.luckyNum}\``,
+          `🎨 **Màu sắc hộ mệnh:** **${res.fortune.color}**`,
+          `⏰ **Khung giờ đẹp:** \`${res.fortune.hour}\``,
+          res.rewardCoins > 0
+            ? `🎁 **Lộc đầu ngày:** **+${res.rewardCoins}** ${core.currency.emoji}`
+            : '📌 *Bạn đã nhận lộc quẻ vui hôm nay rồi — hẹn sáng mai rút quẻ mới nhé!*'
+        ].join('\n')
+      });
+      return interaction.reply({ embeds: [embed] });
     }
   }
 };
