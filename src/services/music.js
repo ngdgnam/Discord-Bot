@@ -817,6 +817,7 @@ async function playTrack(state, track, { startSec = 0, silent = false, preserveP
   killStreamProcesses(state);
   state.current = track;
   state.skipRequested = false;
+  state.skipVotes = new Set();
   state.paused = Boolean(preservePaused);
   if (startSec === 0) {
     state.streamRetries = 0;
@@ -1173,7 +1174,7 @@ async function restoreMusicSessions(client, { attempt = 1 } = {}) {
   return restored;
 }
 
-async function connectAndPlay(interaction, tracks) {
+async function connectAndPlay(interaction, tracks, { mode = 'append' } = {}) {
   const { voice } = ensureLibs();
   const vc = interaction.member?.voice?.channel;
   if (!vc) {
@@ -1217,8 +1218,16 @@ async function connectAndPlay(interaction, tracks) {
   const first = tracks[0];
   const rest = tracks.slice(1);
 
-  if (wasIdle) {
-    state.queue.push(...rest);
+  if (wasIdle || mode === 'playskip') {
+    if (mode === 'playskip' && state.current) {
+      state.history.push(state.current);
+      if (state.history.length > 30) state.history.shift();
+      state.skipRequested = true;
+    }
+    if (rest.length) {
+      if (mode === 'playskip') state.queue.unshift(...rest);
+      else state.queue.push(...rest);
+    }
     try {
       await playTrack(state, first);
     } catch (err) {
@@ -1227,12 +1236,168 @@ async function connectAndPlay(interaction, tracks) {
       clearPersistedSession(state.guildId);
       throw err;
     }
-    return { started: true, track: first, addedCount: tracks.length };
+    return { started: true, track: first, addedCount: tracks.length, skippedPrevious: mode === 'playskip' && !wasIdle };
+  }
+
+  if (mode === 'playtop') {
+    state.queue.unshift(...tracks);
+    persistSession(state);
+    return { started: false, track: first, addedCount: tracks.length, position: 1, mode: 'playtop' };
   }
 
   state.queue.push(...tracks);
   persistSession(state);
   return { started: false, track: first, addedCount: tracks.length, position: state.queue.length - tracks.length + 1 };
+}
+
+async function summonToVoice(interaction) {
+  const { voice } = ensureLibs();
+  const vc = interaction.member?.voice?.channel;
+  if (!vc) return { ok: false, error: '❌ Bạn cần vào một kênh thoại (Voice Channel) trước khi gọi bot!' };
+
+  let state = getQueue(interaction.guildId);
+  if (!state) state = createQueueState(interaction.guildId, interaction.channelId, vc.id);
+  state.manualStop = false;
+  state.voiceChannelId = vc.id;
+  state.client = interaction.client;
+  state.textChannelId = interaction.channelId;
+
+  try {
+    if (state.connection && state.connection.state.status !== voice.VoiceConnectionStatus.Destroyed) {
+      if (state.connection.joinConfig?.channelId !== vc.id) {
+        state.connection.rejoin({ channelId: vc.id, selfDeaf: true, selfMute: false });
+      }
+    } else {
+      const conn = voice.joinVoiceChannel({
+        channelId: vc.id,
+        guildId: interaction.guildId,
+        adapterCreator: interaction.guild.voiceAdapterCreator,
+        selfDeaf: true,
+        selfMute: false
+      });
+      conn.subscribe(state.player);
+      attachConnectionHandlers(voice, state, conn, interaction.guild);
+      state.connection = conn;
+    }
+    if (state.connection.state.status !== voice.VoiceConnectionStatus.Ready) {
+      await voice.entersState(state.connection, voice.VoiceConnectionStatus.Ready, 15_000);
+    }
+    state.connection.subscribe(state.player);
+    return { ok: true, channelId: vc.id, channelName: vc.name };
+  } catch (err) {
+    return { ok: false, error: `❌ Không thể vào kênh thoại: ${err?.message || 'Ready timeout'}` };
+  }
+}
+
+async function voteSkip(guildId, userId, guild) {
+  const state = getQueue(guildId);
+  if (!state || !state.current) return { ok: false, error: 'Không có bài hát nào đang phát.' };
+  if (!state.skipVotes) state.skipVotes = new Set();
+  const humans = Math.max(1, countVoiceListeners(guild, state.voiceChannelId));
+  const required = Math.max(1, Math.ceil(humans / 2));
+  const already = state.skipVotes.has(userId);
+  state.skipVotes.add(userId);
+  const count = state.skipVotes.size;
+  if (count >= required) {
+    const skipped = await skipTrack(guildId);
+    return { ok: true, skipped: true, track: skipped, count, required };
+  }
+  return { ok: true, skipped: false, already, count, required, track: state.current };
+}
+
+async function jumpTrack(guildId, deltaSec) {
+  const state = getQueue(guildId);
+  if (!state || !state.current) return { ok: false, error: 'Không có bài hát nào đang phát.' };
+  const cur = getPlaybackPositionSec(state);
+  const maxSec = state.current.durationSec > 4 ? state.current.durationSec - 2 : cur + Math.max(0, deltaSec);
+  const target = Math.max(0, Math.min(maxSec, cur + Math.round(Number(deltaSec) || 0)));
+  return seekTrack(guildId, target);
+}
+
+function leaveCleanup(guildId, guild) {
+  const state = getQueue(guildId);
+  if (!state || !state.queue.length) return { removed: 0, remaining: state?.queue?.length || 0 };
+  const activeIds = new Set();
+  for (const vs of guild.voiceStates?.cache?.values() || []) {
+    if (vs.channelId === state.voiceChannelId && !vs.member?.user?.bot) activeIds.add(vs.id);
+  }
+  const before = state.queue.length;
+  state.queue = state.queue.filter((t) => !t.requesterId || t.requesterId === '0' || activeIds.has(t.requesterId));
+  const removed = before - state.queue.length;
+  if (removed > 0) persistSession(state);
+  return { removed, remaining: state.queue.length };
+}
+
+function toggleLike(guildId, userId, track) {
+  if (!track || !track.url) return { ok: false, error: 'Không có bài hát hợp lệ.' };
+  const trackId = String(track.id || extractYouTubeId(track.url) || track.url).slice(0, 120);
+  const exists = db.prepare('SELECT 1 FROM music_likes WHERE guildId = ? AND userId = ? AND trackId = ?').get(guildId, userId, trackId);
+  let liked = false;
+  if (exists) {
+    db.prepare('DELETE FROM music_likes WHERE guildId = ? AND userId = ? AND trackId = ?').run(guildId, userId, trackId);
+    liked = false;
+  } else {
+    db.prepare(`
+      INSERT OR REPLACE INTO music_likes (guildId, userId, trackId, title, url, author, durationSec, durationText, thumbnail, likedAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(guildId, userId, trackId, track.title || 'Unknown', track.url, track.author || 'YouTube', Number(track.durationSec) || 0, track.durationText || formatDuration(track.durationSec), track.thumbnail || null, Date.now());
+    liked = true;
+  }
+  try {
+    const backup = require('../monitor/backup');
+    if (typeof backup.scheduleEarlyBackup === 'function') backup.scheduleEarlyBackup();
+  } catch { /* bỏ qua */ }
+  return { ok: true, liked, track };
+}
+
+function listLikedTracks(guildId, userId, limit = 25) {
+  return db.prepare(`
+    SELECT trackId AS id, title, url, author, durationSec, durationText, thumbnail, likedAt
+    FROM music_likes
+    WHERE guildId = ? AND userId = ?
+    ORDER BY likedAt DESC
+    LIMIT ?
+  `).all(guildId, userId, limit);
+}
+
+function getPublicMusicSnapshot() {
+  const sessions = [];
+  for (const state of queues.values()) {
+    if (state.manualStop || !state.current) continue;
+    const guild = state.client?.guilds?.cache?.get(state.guildId);
+    const vc = guild?.channels?.cache?.get(state.voiceChannelId);
+    const posSec = getPlaybackPositionSec(state);
+    sessions.push({
+      guildId: state.guildId,
+      guildName: guild?.name || 'GZW Server',
+      voiceChannelName: vc?.name || 'Voice Channel',
+      listeners: countVoiceListeners(guild, state.voiceChannelId),
+      paused: Boolean(state.paused),
+      volume: state.volume,
+      loopMode: state.loopMode,
+      autoplay: Boolean(state.autoplay),
+      filter: state.filter || 'off',
+      filterLabel: (AUDIO_FILTERS[state.filter || 'off'] || AUDIO_FILTERS.off).label,
+      positionSec: posSec,
+      positionText: formatDuration(posSec),
+      current: {
+        title: state.current.title,
+        url: state.current.url,
+        author: state.current.author,
+        thumbnail: state.current.thumbnail,
+        durationSec: state.current.durationSec,
+        durationText: state.current.durationText,
+        requesterTag: state.current.requesterTag || 'Member'
+      },
+      queueCount: state.queue.length,
+      upNext: state.queue.slice(0, 5).map((t) => ({
+        title: t.title,
+        author: t.author,
+        durationText: t.durationText
+      }))
+    });
+  }
+  return { activeCount: sessions.length, sessions };
 }
 
 function buildNowPlayingPayload(guildId, client) {
@@ -1604,6 +1769,13 @@ module.exports = {
   seekTrack,
   setFilter,
   getDiagnostics,
+  summonToVoice,
+  voteSkip,
+  jumpTrack,
+  leaveCleanup,
+  toggleLike,
+  listLikedTracks,
+  getPublicMusicSnapshot,
   handleMusicButton,
   handleVoiceStateUpdate
 };

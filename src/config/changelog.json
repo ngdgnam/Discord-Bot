@@ -1,6 +1,25 @@
 {
   "releases": [
     {
+      "id": "v2.26.0",
+      "version": "v2.26.0",
+      "type": "major",
+      "date": "14/12/2026",
+      "title": "Nâng Cấp Hệ Thống Nhạc Chuẩn Rythm & Ra Mắt GZW Web Dashboard App-Shell Thế Hệ Mới",
+      "summary": "Bổ sung trọn bộ tính năng nhạc Rythm (playskip, playtop, voteskip, jump tua/lùi, lưu & phát bài yêu thích, leavecleanup, summon) tích hợp gọn vào /music mà không tạo thêm lệnh mới; đồng thời thiết kế lại toàn bộ Web Dashboard GZW theo phong cách App-Shell SaaS hiện đại (Sidebar Obsidian, tìm kiếm nhanh Ctrl+K, 4 bảng màu chủ đạo & Trình phát nhạc Live /api/music).",
+      "added": [
+        "7 tính năng nhạc Rythm tích hợp trong /music: playskip (bỏ qua & phát ngay), playtop (chèn lên #1 hàng chờ), voteskip (bỏ phiếu 50% VC), jump (tua nhanh/lùi giây), like (thích/xem/phát toàn bộ bài yêu thích lưu Cloud Backup), leavecleanup (dọn bài của người đã rời VC) và summon (gọi bot vào VC).",
+        "Endpoint /api/music trả về trạng thái nhạc đang phát thời gian thực kèm tình trạng động cơ âm thanh DAVE E2EE.",
+        "Web Dashboard GZW thế hệ mới: bố cục App-Shell Sidebar Obsidian + Topbar Command, hộp tìm kiếm nhanh Ctrl+K, bộ chuyển 4 chủ đề màu (Cosmic Violet, Cyber Cyan, Emerald Pulse, Sunset Rose) và Widget Trình Phát Nhạc Live có thanh tiến trình + Equalizer động."
+      ],
+      "improved": [
+        "Cập nhật toàn bộ lưới Modules nổi bật trên Dashboard phản ánh đầy đủ hệ sinh thái GZW 2026 (Music DAVE E2EE, Nối Từ 60k+, Autoresponder/Tags Cloud Sync, Custom Role, Donation, Anti-Nuke & Server Sync)."
+      ],
+      "fixed": [],
+      "note": "Mở Web Dashboard và bấm Ctrl+K để trải nghiệm tìm kiếm nhanh, đổi 4 màu chủ đề ở thanh bên và xem Trình Phát Nhạc Live!",
+      "author": "GZW Team"
+    },
+    {
       "id": "v2.25.0",
       "version": "v2.25.0",
       "type": "major",

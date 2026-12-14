@@ -2019,6 +2019,21 @@ db.exec(`
     phrase TEXT PRIMARY KEY COLLATE NOCASE,
     createdAt INTEGER NOT NULL
   );
+
+  -- ===== Music Liked Tracks (kiểu Rythm /like & /liked — đồng bộ Cloud Backup) =====
+  CREATE TABLE IF NOT EXISTS music_likes (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    trackId TEXT NOT NULL,
+    title TEXT NOT NULL,
+    url TEXT NOT NULL,
+    author TEXT,
+    durationSec INTEGER NOT NULL DEFAULT 0,
+    durationText TEXT,
+    thumbnail TEXT,
+    likedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId, trackId)
+  );
 `);
 
 const noituChCols = db.prepare('PRAGMA table_info(noitu_channels)').all().map((c) => c.name);

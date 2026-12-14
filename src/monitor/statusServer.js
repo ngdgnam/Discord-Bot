@@ -32,6 +32,7 @@ const ROUTES = {
   '/styles.css': [assetCandidates('styles.css'), 'text/css; charset=utf-8'],
   '/app.js': [assetCandidates('app.js'), 'text/javascript; charset=utf-8'],
   '/panel.js': [assetCandidates('panel.js'), 'text/javascript; charset=utf-8'],
+  '/dashboard-ui.js': [assetCandidates('dashboard-ui.js'), 'text/javascript; charset=utf-8'],
   '/title-effect.js': [assetCandidates('title-effect.js'), 'text/javascript; charset=utf-8']
 };
 
@@ -41,7 +42,9 @@ const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'no-referrer',
-  'Cache-Control': 'no-store',
+  'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+  'CDN-Cache-Control': 'no-store',
+  'Cloudflare-CDN-Cache-Control': 'no-store',
   'Content-Security-Policy':
     "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; connect-src 'self'; img-src 'self' https: data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 };
@@ -481,6 +484,27 @@ function start(client, { standby = false, leaderPid = null } = {}) {
           try { parsed = JSON.parse(body || '{}'); } catch { parsed = {}; }
           const ok = panelAuth.revokeSession(parsed.token);
           return sendJson(req, res, 200, { ok });
+        }
+      }
+
+      if (pathname === '/api/music') {
+        if (limited(`music:${ip}`, 120, 60_000)) return sendJson(req, res, 429, { error: 'too_many_requests' });
+        try {
+          const music = require('../services/music');
+          const snap = music.getPublicMusicSnapshot();
+          const diag = music.getDiagnostics();
+          return sendJson(req, res, 200, {
+            ...snap,
+            engine: {
+              davey: diag.daveyInstalled,
+              ffmpeg: diag.ffmpegAvailable,
+              ytDlp: diag.ytDlpAvailable,
+              opus: diag.opusInstalled
+            },
+            generatedAt: Date.now()
+          });
+        } catch (err) {
+          return sendJson(req, res, 200, { activeCount: 0, sessions: [], engine: {}, error: err.message, generatedAt: Date.now() });
         }
       }
 

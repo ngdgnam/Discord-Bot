@@ -6,6 +6,25 @@
 
 ---
 
+## v2.26.0 — 14/12/2026 • Hệ Thống Nhạc Chuẩn Rythm & GZW Web Dashboard App-Shell Thế Hệ Mới
+
+### Có gì mới
+- **7 tính năng nhạc chuẩn Rythm tích hợp gọn trong `/music`** *(không tạo thêm slash command mới)*:
+  - `/music playskip`: bỏ qua bài hiện tại và phát ngay bài mới.
+  - `/music playtop`: chèn bài hát lên vị trí **#1** đầu hàng chờ.
+  - `/music voteskip`: bỏ phiếu bỏ qua bài (cần `>= 50%` người trong kênh thoại đồng ý).
+  - `/music jump <giay>`: tua tới (`+30`) hoặc lùi lại (`-15`) ngay trong bài đang nghe.
+  - `/music like`: thích/bỏ thích bài đang phát, xem danh sách yêu thích hoặc phát toàn bộ danh sách yêu thích *(lưu SQLite `music_likes` + tự động đồng bộ Cloud Backup)*.
+  - `/music leavecleanup`: dọn khỏi hàng chờ các bài của thành viên đã rời kênh thoại.
+  - `/music summon`: gọi bot vào kênh thoại hiện tại của bạn.
+- **Thiết kế mới hoàn toàn GZW Web Dashboard (Control Center)**:
+  - Bố cục **App-Shell SaaS** chuyên nghiệp với **Sidebar Obsidian** cố định (tự thu gọn thành drawer trên điện thoại) + **Sticky Command Topbar**.
+  - **Hộp tìm kiếm nhanh `Ctrl+K`** (Command Palette) nhảy tức thì tới mọi mục & lệnh.
+  - **4 bảng màu chủ đạo** lưu vĩnh viễn (`Cosmic Violet`, `Cyber Cyan`, `Emerald Pulse`, `Sunset Rose`).
+  - **Trình Phát Nhạc Live (`/api/music`)** hiển thị bài đang phát, ảnh bìa, cột sóng Equalizer động, thanh tiến trình, hiệu ứng Filter & danh sách Tiếp theo ngay trên Web!
+
+---
+
 ## v2.24.0 — 13/12/2026 • Giao Diện `/afk` Chuẩn GZW & Nâng Cấp Hệ Thống Sinh Nhật
 
 - `/afk` thiết kế lại bằng embed GZW: xác nhận, báo khi bị ping, chào mừng quay lại kèm **Các ping đã nhận** có link nhảy tới tin nhắn.

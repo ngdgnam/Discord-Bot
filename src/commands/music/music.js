@@ -137,6 +137,35 @@ module.exports = {
     .addSubcommand((sub) => sub
       .setName('doctor')
       .setDescription('Kiểm tra chẩn đoán hệ thống âm thanh (DAVE E2EE, FFmpeg, yt-dlp, Voice & luồng phát)'))
+    .addSubcommand((sub) => sub
+      .setName('playskip')
+      .setDescription('Bỏ qua bài hiện tại và phát ngay bài hát bạn yêu cầu')
+      .addStringOption((o) => o.setName('bai-hat').setDescription('Tên bài hát hoặc URL YouTube').setRequired(true)))
+    .addSubcommand((sub) => sub
+      .setName('playtop')
+      .setDescription('Chèn bài hát vào vị trí đầu tiên (#1) của hàng chờ')
+      .addStringOption((o) => o.setName('bai-hat').setDescription('Tên bài hát hoặc URL YouTube').setRequired(true)))
+    .addSubcommand((sub) => sub
+      .setName('voteskip')
+      .setDescription('Bỏ phiếu bỏ qua bài đang phát (cần >= 50% người trong kênh thoại đồng ý)'))
+    .addSubcommand((sub) => sub
+      .setName('jump')
+      .setDescription('Tua nhanh tới (+giây) hoặc lùi lại (-giây) trong bài đang phát')
+      .addIntegerOption((o) => o.setName('giay').setDescription('Số giây muốn tua (dương = tua tới, âm = lùi lại, vd: 30 hoặc -15)').setRequired(true).setMinValue(-3600).setMaxValue(3600)))
+    .addSubcommand((sub) => sub
+      .setName('like')
+      .setDescription('Thích/bỏ thích bài đang phát, xem danh sách yêu thích hoặc phát toàn bộ bài đã thích')
+      .addStringOption((o) => o.setName('hanh-dong').setDescription('Hành động (bỏ trống = thích/bỏ thích bài đang phát)').addChoices(
+        { name: '❤️ Thích / Bỏ thích bài đang phát', value: 'toggle' },
+        { name: '📋 Xem danh sách bài đã thích', value: 'list' },
+        { name: '▶️ Phát toàn bộ bài đã thích', value: 'playall' }
+      )))
+    .addSubcommand((sub) => sub
+      .setName('leavecleanup')
+      .setDescription('Dọn khỏi hàng chờ tất cả bài hát của những người đã rời kênh thoại'))
+    .addSubcommand((sub) => sub
+      .setName('summon')
+      .setDescription('Gọi bot nhạc vào kênh thoại hiện tại của bạn'))
 
     // ===== HỆ THỐNG TEXT-TO-SPEECH GZW (/music tts ...) =====
     .addSubcommandGroup((group) => group
@@ -566,6 +595,79 @@ module.exports = {
       });
     }
 
+    if (sub === 'summon') {
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      const res = await music.summonToVoice(interaction);
+      if (!res.ok) return interaction.editReply({ content: res.error });
+      return interaction.editReply({ content: `🎙️ Đã gọi bot vào kênh thoại **${res.channelName}**! Dùng \`/music play\` để phát nhạc.` });
+    }
+
+    if (sub === 'playskip' || sub === 'playtop') {
+      if (!interaction.member?.voice?.channel) {
+        return interaction.reply({ content: '❌ Bạn cần vào kênh thoại (Voice Channel) trước!', flags: MessageFlags.Ephemeral });
+      }
+      const query = interaction.options.getString('bai-hat', true);
+      await interaction.deferReply();
+      try {
+        const tracks = await music.resolveTracks(query, interaction.user);
+        if (!tracks.length) return interaction.editReply({ content: `❌ Không tìm thấy bài hát phù hợp cho \`${query}\`.` });
+        const res = await music.connectAndPlay(interaction, tracks, { mode: sub });
+        if (res.error) return interaction.editReply({ content: res.error });
+        if (sub === 'playskip') {
+          return interaction.editReply(`⚡ Đã bỏ qua bài cũ và phát ngay **${res.track.title}** (\`${res.track.durationText}\`)!`);
+        }
+        return interaction.editReply(res.started
+          ? `🎶 Đã bắt đầu phát **${res.track.title}** (\`${res.track.durationText}\`)!`
+          : `🔝 Đã chèn **${res.track.title}** lên vị trí **#1** của hàng chờ!`);
+      } catch (err) {
+        return interaction.editReply({ content: `❌ Lỗi phát nhạc: ${err.message}` });
+      }
+    }
+
+    if (sub === 'like') {
+      const action = interaction.options.getString('hanh-dong') || 'toggle';
+      if (action === 'list') {
+        const list = music.listLikedTracks(guildId, interaction.user.id, 20);
+        const desc = list.length
+          ? list.map((t, i) => `\`${i + 1}.\` **[${t.title}](${t.url})** — \`${t.durationText || music.formatDuration(t.durationSec)}\``).join('\n')
+          : '*Bạn chưa thích bài hát nào. Khi đang nghe nhạc, dùng `/music like` để lưu!*';
+        return interaction.reply({
+          embeds: [gzwEmbed(interaction.client, {
+            color: GZW_COLORS.primary,
+            section: 'GZW Music • Bài Hát Yêu Thích',
+            title: `❤️ Danh Sách Yêu Thích (${list.length} bài)`,
+            description: desc
+          })],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+      if (action === 'playall') {
+        if (!interaction.member?.voice?.channel) {
+          return interaction.reply({ content: '❌ Bạn cần vào kênh thoại trước để phát danh sách yêu thích!', flags: MessageFlags.Ephemeral });
+        }
+        const list = music.listLikedTracks(guildId, interaction.user.id, 25);
+        if (!list.length) return interaction.reply({ content: 'ℹ️ Danh sách yêu thích của bạn đang trống.', flags: MessageFlags.Ephemeral });
+        await interaction.deferReply();
+        const tracks = list.map((t) => ({ ...t, requesterId: interaction.user.id, requesterTag: interaction.user.username }));
+        try {
+          const res = await music.connectAndPlay(interaction, tracks);
+          if (res.error) return interaction.editReply({ content: res.error });
+          return interaction.editReply(`❤️ Đã nạp **${tracks.length} bài hát yêu thích** của bạn vào trình phát!`);
+        } catch (err) {
+          return interaction.editReply({ content: `❌ Không thể phát danh sách yêu thích: ${err.message}` });
+        }
+      }
+      const curState = music.getQueue(guildId);
+      if (!curState?.current) return interaction.reply({ content: 'ℹ️ Hiện không có bài hát nào đang phát để thích.', flags: MessageFlags.Ephemeral });
+      const r = music.toggleLike(guildId, interaction.user.id, curState.current);
+      return interaction.reply({
+        content: r.liked
+          ? `❤️ Đã lưu **${r.track.title}** vào danh sách yêu thích của bạn!`
+          : `💔 Đã bỏ thích **${r.track.title}** khỏi danh sách yêu thích.`,
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
     if (sub === 'doctor') {
       const d = music.getDiagnostics(guildId);
       const ok = (v) => (v ? '✅ Sẵn sàng' : '❌ Thiếu / Lỗi');
@@ -693,6 +795,37 @@ module.exports = {
       } catch (err) {
         return interaction.editReply({ content: `❌ Không thể áp dụng hiệu ứng: ${err.message}` });
       }
+    }
+
+    if (sub === 'voteskip') {
+      const res = await music.voteSkip(guildId, interaction.user.id, interaction.guild);
+      if (!res.ok) return interaction.reply({ content: `❌ ${res.error}`, flags: MessageFlags.Ephemeral });
+      if (res.skipped) {
+        return interaction.reply(`🗳️ Đủ phiếu (\`${res.count}/${res.required}\`) — đã bỏ qua **${res.track?.title || 'bài hiện tại'}**!`);
+      }
+      return interaction.reply(res.already
+        ? { content: `ℹ️ Bạn đã bỏ phiếu rồi (\`${res.count}/${res.required}\` phiếu để bỏ qua).`, flags: MessageFlags.Ephemeral }
+        : `🗳️ <@${interaction.user.id}> bỏ phiếu bỏ qua (**\`${res.count}/${res.required}\`** phiếu cần thiết)!`);
+    }
+
+    if (sub === 'jump') {
+      const delta = interaction.options.getInteger('giay', true);
+      await interaction.deferReply();
+      try {
+        const res = await music.jumpTrack(guildId, delta);
+        if (!res.ok) return interaction.editReply({ content: `❌ ${res.error}` });
+        const verb = delta >= 0 ? `⏩ Tua tới \`+${delta}s\`` : `⏪ Lùi lại \`${delta}s\``;
+        return interaction.editReply(`${verb} — **${res.track.title}** đang ở **\`${music.formatDuration(res.positionSec)}\`**!`);
+      } catch (err) {
+        return interaction.editReply({ content: `❌ Không thể tua: ${err.message}` });
+      }
+    }
+
+    if (sub === 'leavecleanup') {
+      const res = music.leaveCleanup(guildId, interaction.guild);
+      return interaction.reply(res.removed > 0
+        ? `🧹 Đã dọn **${res.removed} bài** của các thành viên đã rời kênh thoại (còn lại \`${res.remaining}\` bài trong hàng chờ).`
+        : 'ℹ️ Tất cả người yêu cầu bài trong hàng chờ vẫn đang ở trong kênh thoại!');
     }
   }
 };
