@@ -60,4 +60,107 @@ test('web dashboard v2.22.0: có đủ App-Shell mới và giữ nguyên 100% ID
   assert.ok(uiJs.includes('/api/music'));
   assert.ok(css.includes('.app-sidebar'));
   assert.ok(css.includes('.music-live-card'));
+
+  // Thực thi thật app.js trong môi trường trình duyệt giả lập (localStorage trống) để đảm bảo không bao giờ crash TDZ / ReferenceError
+  const vm = require('node:vm');
+  const appJs = fs.readFileSync(path.join(pubDir, 'app.js'), 'utf8');
+  const elements = new Map();
+  const getEl = (id) => {
+    if (!elements.has(id)) {
+      elements.set(id, {
+        id,
+        textContent: '',
+        innerHTML: '',
+        hidden: id === 'loginWrap' || id === 'masterCard' || id === 'logoutBtn',
+        dataset: {},
+        style: {},
+        classList: { add() {}, remove() {}, toggle() { return false; }, contains() { return false; } },
+        addEventListener() {},
+        setAttribute() {},
+        replaceChildren(...kids) { this.children = kids; },
+        append() {},
+        appendChild() {},
+        querySelectorAll() { return []; },
+        focus() {},
+        remove() {}
+      });
+    }
+    return elements.get(id);
+  };
+
+  let fetchedStatus = false;
+  const fakeWindow = {
+    location: { href: 'https://gzw.hqmt.io.vn/' },
+    history: { replaceState() {} },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    addEventListener() {},
+    dispatchEvent() {},
+    scrollTo() {},
+    CustomEvent: class { constructor(t) { this.type = t; } },
+    AbortController,
+    Intl,
+    URL,
+    fetch: async (url) => {
+      if (url === '/api/status') {
+        fetchedStatus = true;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            status: 'online',
+            version: 'v2.28.1',
+            bot: { username: 'GZW', tag: 'GZW#6323', avatar: 'https://cdn.example/a.png', inviteUrl: 'https://discord.gg/gzwkosmos' },
+            community: { inviteUrl: 'https://discord.gg/gzwkosmos', channels: 45 },
+            ping: 68,
+            guilds: 2,
+            members: 1250,
+            commands: 99,
+            commandCatalog: [{ name: 'music', description: 'Music', group: 'Âm nhạc', subcommands: ['play'] }],
+            changelog: [{ version: 'v2.28.1', type: 'fix', title: 'Fix Dashboard', date: '16/12/2026', author: 'HQMT • GZW Team' }],
+            uptime: { processSec: 3600, connectedSec: 3600, totalOnlineSec: 86400, firstOnlineAt: Date.now(), bootCount: 5 },
+            pingHistory: [{ ping: 65 }, { ping: 70 }],
+            memory: { rssMB: 180, heapUsedMB: 90 },
+            database: { ok: true },
+            generatedAt: Date.now()
+          })
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    },
+    setTimeout: () => 1,
+    clearTimeout() {},
+    setInterval: () => 1,
+    clearInterval() {}
+  };
+  fakeWindow.document = {
+    title: 'GZW Dashboard',
+    hidden: false,
+    body: { dataset: {} },
+    documentElement: { scrollTop: 0 },
+    getElementById: getEl,
+    querySelectorAll: () => [],
+    createElement: (tag) => getEl(`created_${tag}_${Math.random()}`),
+    createElementNS: (_ns, tag) => getEl(`ns_${tag}_${Math.random()}`),
+    createTextNode: (t) => t,
+    addEventListener() {}
+  };
+  fakeWindow.window = fakeWindow;
+
+  vm.runInNewContext(appJs, fakeWindow);
+  // Chờ promise load() hoàn tất
+  return new Promise((resolve, reject) => {
+    setImmediate(() => {
+      try {
+        assert.equal(fetchedStatus, true, 'app.js phải gọi fetch(/api/status) thành công');
+        assert.equal(getEl('statusText').textContent, 'Đang hoạt động bình thường');
+        assert.equal(getEl('versionBadge').textContent, 'v2.28.1');
+        assert.equal(getEl('heroCommands').textContent, '99');
+        assert.equal(getEl('heroPing').textContent, '68 ms');
+        resolve();
+      } catch (e) {
+        reject(e);
+      }
+    });
+  });
 });

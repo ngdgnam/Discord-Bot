@@ -21,46 +21,46 @@ const BANK_CFG = {
 };
 
 const DEFAULT_CATALOG = {
-  VPS: [
+  ZODIAC: [
     {
-      name: 'VPS Starter',
-      sku: 'VPS-STARTER',
-      priceVnd: 99000,
-      spec: { CPU: '2 vCPU', RAM: '4 GB', SSD: '50 GB NVMe', 'Băng thông': 'Không giới hạn' }
-    },
-    {
-      name: 'VPS Pro',
-      sku: 'VPS-PRO',
-      priceVnd: 199000,
-      spec: { CPU: '4 vCPU', RAM: '8 GB', SSD: '100 GB NVMe', 'Băng thông': 'Không giới hạn' }
+      name: 'Role Cung Hoàng Đạo (12 cung)',
+      sku: 'ZODIAC-20K',
+      priceVnd: 20000,
+      spec: { 'Danh mục': '12 Cung Hoàng Đạo', 'Giá': 'Đồng giá 20.000đ', 'Mua hàng': 'Mở ticket tại <#1563624855067435098>' }
     }
   ],
-  BOT: [
+  CUSTOM: [
     {
-      name: 'Bot Hosting Basic',
-      sku: 'BOT-BASIC',
-      priceVnd: 49000,
-      spec: { Runtime: 'Node.js / Python', RAM: '1 GB', Uptime: '24/7 Auto-Restart', 'Hỗ trợ': 'Cơ bản' }
+      name: 'Custom Role • Loại 1',
+      sku: 'CUSTOM-L1',
+      priceVnd: 25000,
+      spec: { 'Quyền lợi': 'Tự chọn Tên role + Màu sắc nổi bật', 'Bảo hành': 'Đổi tên/màu miễn phí 2 lần' }
     },
     {
-      name: 'Bot Hosting Pro',
-      sku: 'BOT-PRO',
-      priceVnd: 99000,
-      spec: { Runtime: 'Node.js / Python', RAM: '2 GB', Uptime: '24/7 Auto-Restart', Backup: 'Hàng ngày' }
+      name: 'Custom Role • Loại 2 (Kèm Icon)',
+      sku: 'CUSTOM-L2',
+      priceVnd: 30000,
+      spec: { 'Quyền lợi': 'Tên + Màu sắc + Ảnh/Icon riêng', 'Bảo hành': 'Đổi tên/màu miễn phí 2 lần' }
     }
   ],
-  WEB: [
+  COUPLE: [
     {
-      name: 'Web Hosting Basic',
-      sku: 'WEB-BASIC',
-      priceVnd: 59000,
-      spec: { 'Dung lượng': '10 GB NVMe', SSL: 'Miễn phí', Domain: '1 Tên miền', 'Băng thông': 'Không giới hạn' }
+      name: 'Role Đôi • Eros & Psyche',
+      sku: 'COUPLE-EROS',
+      priceVnd: 35000,
+      spec: { 'Chủ đề': 'Tình yêu vượt qua thử thách để hóa bất tử', 'Giá': 'Đồng giá 35.000đ / cặp' }
     },
     {
-      name: 'Web Hosting Pro',
-      sku: 'WEB-PRO',
-      priceVnd: 129000,
-      spec: { 'Dung lượng': '30 GB NVMe', SSL: 'Miễn phí', Domain: '5 Tên miền', Backup: 'Hàng ngày' }
+      name: 'Role Đôi • Apollo & Daphne',
+      sku: 'COUPLE-APOLLO',
+      priceVnd: 35000,
+      spec: { 'Chủ đề': 'Mối tình đơn phương và nhành nguyệt quế', 'Giá': 'Đồng giá 35.000đ / cặp' }
+    },
+    {
+      name: 'Role Đôi • Selene & Endymion',
+      sku: 'COUPLE-SELENE',
+      priceVnd: 35000,
+      spec: { 'Chủ đề': 'Ánh trăng bạc và giấc ngủ vĩnh hằng', 'Giá': 'Đồng giá 35.000đ / cặp' }
     }
   ]
 };
@@ -163,14 +163,18 @@ function saveCommerceSettings(guildId, patch) {
 }
 
 function seedDefaultCatalog(guildId) {
-  const count = db.prepare('SELECT COUNT(*) AS cnt FROM commerce_products WHERE guildId = ?').get(guildId).cnt;
-  if (count > 0) return;
   const now = Date.now();
-  const stmt = db.prepare(`
-    INSERT OR IGNORE INTO commerce_products (guildId, type, name, sku, specJson, priceVnd, active, createdAt)
-    VALUES (?, ?, ?, ?, ?, ?, 1, ?)
-  `);
   const tx = db.transaction(() => {
+    // Gỡ bỏ các gói VPS / Bot Hosting / Web Hosting cũ khỏi gian hàng
+    db.prepare(`
+      DELETE FROM commerce_products
+      WHERE guildId = ? AND (type IN ('VPS', 'BOT', 'WEB') OR sku IN ('VPS-STARTER', 'VPS-PRO', 'BOT-BASIC', 'BOT-PRO', 'WEB-BASIC', 'WEB-PRO'))
+    `).run(guildId);
+
+    const stmt = db.prepare(`
+      INSERT OR IGNORE INTO commerce_products (guildId, type, name, sku, specJson, priceVnd, active, createdAt)
+      VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+    `);
     for (const [type, items] of Object.entries(DEFAULT_CATALOG)) {
       for (const it of items) {
         stmt.run(guildId, type, it.name, it.sku, JSON.stringify(it.spec), it.priceVnd, now);

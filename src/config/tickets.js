@@ -23,16 +23,16 @@ const TICKET_TYPES = {
     emoji: '🛒',
     button: 'Mua hàng',
     title: 'MUA HÀNG',
-    description: 'Nâng cấp role, đăng ký dịch vụ hoặc sở hữu các gói đặc quyền.',
+    description: 'Mua Role Cung Hoàng Đạo (20k), Custom Role (25k–30k), Role Đôi Thần Thoại (35k) & các gói đặc quyền.',
     color: COLORS.purple,
     categoryId: '1563744907833778188',
     channelPrefix: 'mua',
-    modalTitle: '🛒 Mua hàng • GZW',
-    greeting: 'Hãy chọn gói ở menu bên dưới (nếu có), đội ngũ GZW sẽ phản hồi sớm nhất có thể.',
+    modalTitle: '🛒 Mua hàng • GZW Role Shop',
+    greeting: 'Cảm ơn cậu đã ghé GZW Role Shop! Hãy chọn gói ở menu bên dưới (nếu có) hoặc gửi thông tin Role muốn mua, đội ngũ Staff sẽ hỗ trợ ngay.',
     fields: [
-      { id: 'product', label: 'Bạn muốn mua gì?', placeholder: 'Role, VPS, Bot, Web, gói đặc quyền...', required: true, max: 100 },
-      { id: 'service_name', label: 'Tên dịch vụ / Hostname / Tên Bot', placeholder: 'vd: gzw-vps-01 (bỏ trống nếu mua role)', max: 60 },
-      { id: 'contact', label: 'Liên hệ khác (Zalo, Facebook, Email)', max: 80 },
+      { id: 'product', label: 'Bạn muốn mua Role nào?', placeholder: 'Role Cung Hoàng Đạo 20k / Custom Role 25k-30k / Role Đôi 35k...', required: true, max: 100 },
+      { id: 'service_name', label: 'Tên Role / Mã Màu / Cặp Role', placeholder: 'vd: Bạch Dương, hoặc Tên + #FF6B9D + link icon', max: 100 },
+      { id: 'contact', label: 'Tag người đi cùng (nếu mua Role Đôi)', placeholder: 'vd: @username (bỏ trống nếu mua cá nhân)', max: 80 },
       { id: 'note', label: 'Ghi chú / Yêu cầu thêm', paragraph: true, max: 300 }
     ]
   },

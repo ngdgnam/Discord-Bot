@@ -401,21 +401,10 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // Hàm kiểm tra trạng thái DevTools (không dùng debugger gây treo luồng chính & chống báo nhầm khi bật Side Panel/DPI 125%)
+  // Không tự khoá màn hình theo outerWidth - innerWidth để tránh chặn nhầm Opera GX Sidebar, Edge Side Panel & màn hình Windows DPI 125-150%
   function detectDevTools() {
-    const threshold = 280;
-    const isDocked = (window.outerWidth > 0 && window.innerWidth > 0)
-      && (window.outerWidth - window.innerWidth > threshold);
-
-    if (isDocked) {
-      showConsoleBlocker();
-    } else {
-      hideConsoleBlocker();
-    }
+    hideConsoleBlocker();
   }
-
-  window.addEventListener('resize', detectDevTools);
-  window.addEventListener('DOMContentLoaded', detectDevTools);
 
   // ------------------------------------------------------------------------
   // 8. CHỐNG CHỤP / QUAY MÀN HÌNH (áp dụng mọi thiết bị: PC, laptop, điện thoại,

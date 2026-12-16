@@ -6,6 +6,20 @@
 
 ---
 
+## v2.28.0 — 16/12/2026 • Gian Hàng GZW Role Shop Mới & Lệnh Trưng Bày `/shop showcase`
+
+### Có gì mới
+- **Làm mới hoàn toàn Shop Server GZW** *(bỏ VPS, Bot Hosting, Web Hosting — tất cả mua qua ticket tại `<#1563624855067435098>`)*:
+  - **12 Role Cung Hoàng Đạo — Đồng giá `20.000đ`**: hiển thị đầy đủ 12 cung kèm đúng Role ID.
+  - **Custom Role**: Loại 1 (**`25.000đ`** — Tên + Màu) & Loại 2 (**`30.000đ`** — Tên + Màu + Ảnh/Icon riêng), hỗ trợ đổi tên/màu 2 lần miễn phí.
+  - **3 Cặp Role Đôi Thần Thoại — Đồng giá `35.000đ`**: **Eros & Psyche**, **Apollo & Daphne**, **Selene & Endymion** kèm đầy đủ câu chuyện thần thoại & cặp Role ID.
+- **Gộp gọn vào `/shop`** *(không tạo thêm slash command mới)*:
+  - `/shop showcase [kieu] [kenh]`: Quản trị viên đăng bảng trưng bày gian hàng siêu đẹp (trọn bộ 3 bảng hoặc bảng tương tác có nút chuyển tab + nút nhảy thẳng sang kênh ticket).
+  - `/shop server`: thành viên xem nhanh gian hàng Role Server.
+  - `/shop coin`: mở GZW Coin Shop (shop tiền ảo).
+
+---
+
 ## v2.26.0 — 14/12/2026 • Hệ Thống Nhạc Chuẩn Rythm & GZW Web Dashboard App-Shell Thế Hệ Mới
 
 ### Có gì mới

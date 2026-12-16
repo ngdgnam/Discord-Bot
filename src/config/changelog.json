@@ -1,6 +1,24 @@
 {
   "releases": [
     {
+      "id": "v2.28.0",
+      "version": "v2.28.0",
+      "type": "major",
+      "date": "16/12/2026",
+      "title": "Làm Mới Shop Server GZW (Role Cung Hoàng Đạo, Custom Role, Role Đôi Thần Thoại) & Lệnh Trưng Bày /shop showcase",
+      "summary": "Gỡ bỏ hoàn toàn shop VPS, Bot Hosting, Web Hosting cũ và thay bằng gian hàng GZW Role Shop thiết kế mới cực đẹp (12 Role Cung Hoàng Đạo 20K, Custom Role 25K/30K, 3 Cặp Role Đôi Thần Thoại 35K kèm đầy đủ câu chuyện), tất cả dẫn trực tiếp về kênh ticket 1563624855067435098 cùng lệnh trưng bày hàng /shop showcase.",
+      "added": [
+        "/shop showcase (gộp chung vào /shop, không tạo lệnh mới): đăng bảng Trưng Bày Gian Hàng siêu đẹp (trọn bộ 3 bảng hoặc bảng tương tác có 4 nút chuyển tab) kèm nút mở thẳng kênh ticket 1563624855067435098.",
+        "/shop server: xem nhanh Gian hàng Role Server GZW (12 Role Cung Hoàng Đạo 20K, Custom Role Loại 1 25K / Loại 2 kèm Icon 30K, 3 Cặp Role Đôi Thần Thoại 35K: Eros & Psyche, Apollo & Daphne, Selene & Endymion)."
+      ],
+      "improved": [
+        "Gỡ bỏ toàn bộ gói VPS, Bot Hosting, Web Hosting khỏi danh mục Store và cập nhật form Ticket mua hàng tập trung cho GZW Role Shop."
+      ],
+      "fixed": [],
+      "note": "Quản trị viên dùng ngay /shop showcase để đăng bảng trưng bày gian hàng mới vào kênh bán hàng!",
+      "author": "HQMT • GZW Team"
+    },
+    {
       "id": "v2.27.0",
       "version": "v2.27.0",
       "type": "major",

@@ -47,20 +47,22 @@
     'Quản trị': '🛡️'
   };
 
+  let token = '';
+  let ownerId = '';
+
   function getActiveAuthToken() {
     try {
       const s = sessionStorage.getItem(SESSION_KEY);
       if (s) return s;
     } catch { /* bỏ qua */ }
     try {
-      return localStorage.getItem(TOKEN_KEY) || token || '';
-    } catch {
-      return token || '';
-    }
+      const saved = localStorage.getItem(TOKEN_KEY);
+      if (saved) return saved;
+    } catch { /* bỏ qua */ }
+    return token || '';
   }
 
-  let token = getActiveAuthToken();
-  let ownerId = '';
+  token = getActiveAuthToken();
   try { ownerId = localStorage.getItem(OWNER_KEY) || ''; } catch { /* bỏ qua */ }
   window.__GZW_AUTH = {
     getToken: getActiveAuthToken,
@@ -99,9 +101,22 @@
   const fmtTime = (ts) => new Date(ts).toLocaleString('vi-VN', { hour12: false });
   const fmtDate = (ts) => new Date(ts).toLocaleDateString('vi-VN');
   const setText = (id, value) => {
-    const el = $(id);
-    if (el) el.textContent = value;
+    const elNode = $(id);
+    if (elNode) elNode.textContent = value;
   };
+  function el(tag, props = {}, ...children) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) {
+      if (k === 'style') node.setAttribute('style', v);
+      else if (k in node) node[k] = v;
+      else node.setAttribute(k, v);
+    }
+    for (const child of children) {
+      if (child == null) continue;
+      node.append(typeof child === 'string' ? document.createTextNode(child) : child);
+    }
+    return node;
+  }
 
   // --- Preloader fadeout ---
   function hideLoader() {
@@ -794,6 +809,7 @@
       }
       if (res.status === 429) {
         if ($('loginWrap')?.hidden !== false && $('content')) $('content').hidden = false;
+        if (!clockBase) setText('statusText', 'Đang chờ giới hạn tải lại...');
         setText('updated', 'Bạn gửi quá nhiều yêu cầu, trang sẽ tự thử lại sau giây lát.');
         return;
       }
@@ -842,7 +858,9 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
 
   initUiInteractions();
-  setInterval(() => { if (!document.hidden) load(); }, REFRESH_MS);
+  setInterval(() => {
+    if (!document.hidden && $('loginWrap')?.hidden !== false) load();
+  }, REFRESH_MS);
   setInterval(() => { if (!document.hidden) renderClock(); }, 1000);
   load();
 })();
