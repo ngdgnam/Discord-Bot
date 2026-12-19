@@ -32,65 +32,98 @@ function calcWinRateText(winnersCount, participantsCount) {
   return `${pct >= 10 ? pct.toFixed(1).replace(/\.0$/, '') : pct.toFixed(2)}%`;
 }
 
+function formatRemainingText(ms) {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const d = Math.floor(totalSec / 86400);
+  const h = Math.floor((totalSec % 86400) / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  if (d > 0) return `${d}d ${h}h`;
+  if (h > 0) return `${h}h ${m}p`;
+  if (m > 0) return `${m}p ${s}s`;
+  return `${s}s`;
+}
+
+function buildGiveawayProgressBar(createdAt, endsAt, size = 12) {
+  const end = Number(endsAt || Date.now());
+  const now = Date.now();
+  const rawStart = Number(createdAt || 0);
+  const start = rawStart > 0 && rawStart < end ? rawStart : end - 86_400_000;
+  const total = Math.max(1, end - start);
+  const elapsed = Math.max(0, Math.min(total, now - start));
+  const ratio = elapsed / total;
+  const pct = Math.max(0, Math.min(100, Math.round(ratio * 100)));
+  const filled = pct >= 100 ? size : Math.max(now < end ? 1 : 0, Math.round(ratio * size));
+  const bar = '■'.repeat(Math.min(size, filled)) + '□'.repeat(Math.max(0, size - filled));
+  return { bar, pct };
+}
+
 function buildMessage(g, ended = false, { client = null, guild = null } = {}) {
   const n = entryCount(g.id);
   const winners = g.winnerIds ? JSON.parse(g.winnerIds) : [];
-  const endsSec = Math.floor(Number(g.endsAt || Date.now()) / 1000);
+  const endsAtMs = Number(g.endsAt || Date.now());
+  const endsSec = Math.floor(endsAtMs / 1000);
   const hostMeta = resolveHostMeta(client, guild, g.hostId);
   const guildLabel = guild?.name || 'Kosmos';
+  const remainingMs = Math.max(0, endsAtMs - Date.now());
+  const { bar, pct } = ended
+    ? { bar: '■'.repeat(12), pct: 100 }
+    : buildGiveawayProgressBar(g.createdAt, endsAtMs, 12);
 
-  const lines = ended
+  const description = ended
     ? [
-        '> 🏆 *Sự kiện đã khép lại — xin chúc mừng những thành viên may mắn nhất!*',
+        `**⏱️ Trạng thái:** \`Đã kết thúc\` (<t:${endsSec}:f>)`,
+        `\`${bar}\` **${pct}%**`,
         '',
-        `⏱️ **Trạng thái:** \`Đã kết thúc\` (<t:${endsSec}:f>)`,
-        `👑 **Nhà tài trợ:** <@${g.hostId}>`,
-        `🎉 **Người chiến thắng:** ${winners.length ? winners.map((w) => `<@${w}>`).join(', ') : '*Không có người tham gia hợp lệ*'}`,
-        `🎟️ **Tổng ghi danh:** \`${n}\` thành viên`,
-        '',
-        gzwDivider('GZW GIVEAWAY HUB')
-      ]
+        `**👥 Người tham gia:** **${n}**`,
+        `**🎉 Người chiến thắng:** ${winners.length ? winners.map((w) => `<@${w}>`).join(', ') : '*Không có người tham gia hợp lệ*'}`
+      ].join('\n')
     : [
-        '> ✨ *Ấn nút **Tham Gia Ngay** bên dưới để nhận vé dự thưởng — xác nhận sẽ được gửi thẳng về DM của bạn!*',
+        `**⏳ Còn lại:** ${formatRemainingText(remainingMs)} (<t:${endsSec}:R>)`,
+        `\`${bar}\` **${pct}%**`,
         '',
-        `⏳ **Mở thưởng:** <t:${endsSec}:R> (<t:${endsSec}:f>)`,
-        `👑 **Nhà tài trợ:** <@${g.hostId}>`,
-        `🏆 **Cơ cấu giải:** \`${g.winners}\` người chiến thắng`,
-        `🎟️ **Đã ghi danh:** \`${n}\` thành viên *(Tỉ lệ trúng: \`${calcWinRateText(g.winners, n)}\`)*`,
+        `**👥 Người tham gia:** **${n}**`,
         '',
-        gzwDivider('GZW GIVEAWAY HUB')
-      ];
+        '❯ **Nhấn nút bên dưới để tham gia!** ❮'
+      ].join('\n');
 
   const embed = gzwEmbed(client, {
-    color: ended ? (winners.length ? GZW_COLORS.success : GZW_COLORS.night) : GZW_COLORS.primary,
-    section: `${guildLabel} • Sự Kiện Giveaway`,
+    color: ended ? (winners.length ? GZW_COLORS.success : GZW_COLORS.night) : GZW_COLORS.info,
+    section: guildLabel,
     title: `🎁 ${g.prize}`,
     thumbnail: hostMeta.avatar || guild?.iconURL?.({ size: 256 }) || true,
-    description: lines.join('\n'),
+    description,
+    fields: [
+      { name: '🪽 Tổ chức bởi', value: `<@${g.hostId}>`, inline: true },
+      { name: '🏆 Số người thắng', value: `**${g.winners}**`, inline: true }
+    ],
     footer: ended
-      ? `Mã sự kiện #${g.id} • Đã kết thúc • ${n} người tham gia`
-      : `Mã sự kiện #${g.id} • ${g.winners} giải thưởng • ${n} người tham gia`
+      ? `🏅 ${g.winners} người thắng • Đã kết thúc • ID #${g.id}`
+      : `🏅 ${g.winners} người thắng • ID #${g.id}`
   });
+  if (hostMeta.avatar && embed.data?.footer) {
+    embed.setFooter({ text: embed.data.footer.text, iconURL: hostMeta.avatar });
+  }
 
-  // Giữ nguyên customId gw_join_<id> để tương thích 100% với mọi Giveaway đang chạy sẵn trên Discord
+  // Giữ nguyên customId gw_join_<id> và gw_list_<id> để tương thích 100% với mọi Giveaway đang chạy sẵn trên Discord
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId(`gw_join_${g.id}`)
-      .setLabel(ended ? `Đã Kết Thúc (${n})` : `Tham Gia Ngay (${n})`)
+      .setLabel(ended ? 'Đã kết thúc' : 'Tham gia ngay')
       .setEmoji('🎉')
-      .setStyle(ended ? ButtonStyle.Secondary : ButtonStyle.Primary)
+      .setStyle(ended ? ButtonStyle.Secondary : ButtonStyle.Success)
       .setDisabled(ended),
     new ButtonBuilder()
       .setCustomId(`gw_list_${g.id}`)
-      .setLabel(`Danh Sách (${n})`)
+      .setLabel('Người tham gia')
       .setEmoji('👥')
       .setStyle(ButtonStyle.Secondary)
   );
 
   return {
     content: ended
-      ? '✦ 🪽 **__Giveaway đã kết thúc__** 🪽 ✦'
-      : '✦ 🎉 **__Giveaway đang diễn ra__** 🎉 ✦',
+      ? '🪽 🪽 **GIVEAWAY ĐÃ KẾT THÚC** 🪽 🪽'
+      : '🪽 🪽 **GIVEAWAY ĐÃ BẮT ĐẦU** 🪽 🪽',
     embeds: [embed],
     components: [row]
   };
@@ -150,9 +183,14 @@ function recoverGiveawayFromMessage(message, giveawayId, guildId) {
 
   const rawTitle = String(emb.title || '').replace(/^🎁\s*/, '').trim();
   const desc = String(emb.description || '');
-  const tsMatch = /<t:(\d{9,12}):[A-Za-z]>/.exec(desc);
-  const hostMatch = /<@!?(\d{17,22})>/.exec(desc);
-  const winMatch = /`(\d+)`\s*(?:người|giải)/i.exec(desc);
+  const fieldsText = Array.isArray(emb.fields)
+    ? emb.fields.map((f) => `${f?.name || ''}: ${f?.value || ''}`).join('\n')
+    : '';
+  const combined = `${desc}\n${fieldsText}`;
+  const tsMatch = /<t:(\d{9,12}):[A-Za-z]>/.exec(combined);
+  const hostMatch = /<@!?(\d{17,22})>/.exec(combined);
+  const winMatch = /`(\d+)`\s*(?:người|giải)/i.exec(combined)
+    || /Số người thắng:\s*\**`?(\d+)`?\**/i.exec(fieldsText);
 
   if (!rawTitle || !tsMatch || !hostMatch) return null;
   const endsAt = Number(tsMatch[1]) * 1000;
@@ -277,6 +315,8 @@ function startScheduler(client) {
 module.exports = {
   buildMessage,
   buildJoinDmPayload,
+  buildGiveawayProgressBar,
+  formatRemainingText,
   calcWinRateText,
   recoverGiveawayFromMessage,
   triggerGiveawayBackup,
