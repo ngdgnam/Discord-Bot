@@ -136,6 +136,29 @@ test('giveaway GZW UI renders active & ended cards and supports id + message-id'
   assert.equal(recoveredNew.prize, gSnowflake.prize);
   assert.equal(recoveredNew.hostId, gSnowflake.hostId);
   assert.equal(recoveredNew.winners, gSnowflake.winners);
+
+  // Kiểm tra thiết kế tin thông báo trúng thưởng & DM cho winner
+  const winPayload = giveaways.buildWinnerAnnouncementPayload(
+    fakeClient,
+    { name: 'GZW Kosmos' },
+    gSnowflake,
+    ['222222222222222222'],
+    { messageUrl: 'https://discord.com/channels/1/2/3', totalEntries: 10, isReroll: false }
+  );
+  assert.ok(winPayload.content.includes('CHÚC MỪNG NGƯỜI CHIẾN THẮNG'));
+  assert.equal(winPayload.embeds.length, 1);
+  assert.equal(winPayload.embeds[0].data.fields.length, 5);
+  assert.equal(winPayload.components.length, 1);
+
+  const dmPayload = giveaways.buildWinnerDmPayload(
+    fakeClient,
+    { name: 'GZW Kosmos' },
+    gSnowflake,
+    { messageUrl: 'https://discord.com/channels/1/2/3', totalEntries: 10, isReroll: false }
+  );
+  assert.equal(dmPayload.embeds.length, 1);
+  assert.ok(dmPayload.embeds[0].data.title.includes('Trúng Giveaway'));
+  assert.equal(dmPayload.components.length, 1);
 });
 
 test('bootSync exports syncAllActiveSystems', () => {
