@@ -38,6 +38,28 @@ test('music service: parseTimeToSeconds, buildProgressBar, AUDIO_FILTERS & getDi
   assert.equal(typeof diag.daveyInstalled, 'boolean');
   assert.equal(typeof diag.ffmpegAvailable, 'boolean');
   assert.equal(diag.connectionStatus, 'none');
+
+  // Kiểm tra fix PYI TMPDIR + multi-client + SoundCloud fallback
+  assert.ok(music.YTDLP_PLAYER_CLIENTS.includes('tv'));
+  assert.ok(music.YTDLP_PLAYER_CLIENTS.includes('mweb'));
+  const ytEnv = music.buildYtDlpEnv();
+  assert.ok(ytEnv.TMPDIR && ytEnv.TMPDIR.includes('ytdlp'));
+  assert.equal(ytEnv.TMPDIR, ytEnv.TEMP);
+  assert.equal(ytEnv.TMPDIR, ytEnv.TMP);
+  assert.equal(
+    music.buildSoundCloudQuery({ title: 'Sóng Gió (Official MV) [4K]', author: 'Jack' }),
+    'scsearch1:Sóng Gió Jack'
+  );
+  assert.equal(
+    music.buildSoundCloudQuery({ title: 'Em Của Ngày Hôm Qua', author: 'YouTube' }),
+    'scsearch1:Em Của Ngày Hôm Qua'
+  );
+  assert.equal(typeof music.runMusicSelfCheck, 'function');
+  const args = music.buildYtDlpBaseArgs('tv');
+  if (diag.ffmpegPath && diag.ffmpegPath !== 'ffmpeg') {
+    assert.ok(args.includes('--ffmpeg-location'));
+    assert.ok(ytEnv.PATH && ytEnv.PATH.includes(path.dirname(diag.ffmpegPath)));
+  }
 });
 
 test('music command: có đủ /music seek, filter, doctor và <= 25 options', () => {
