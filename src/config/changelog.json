@@ -1,6 +1,29 @@
 {
   "releases": [
     {
+      "id": "v2.29.0",
+      "version": "v2.29.0",
+      "type": "major",
+      "date": "20/12/2026",
+      "title": "Đại Cập Nhật GZW Kosmos: Đổ Ngọc Vua Đổ Thạch, Giáng Sinh Co-op Boss, Tự Xuất Video Link, Nông Trại Zeus, Audit Log Bù Offline & Web Dashboard Mới",
+      "summary": "Bản tổng hợp toàn bộ nâng cấp mới nhất trên GZW Bot (tích hợp gọn vào các lệnh sẵn có, giữ nguyên 99 Slash Commands): ra mắt game Đổ Ngọc – Vua Đổ Thạch dùng chung ví Zeus Coin, mở rộng 4 chế độ Giáng Sinh tương tác, tự động xuất file video .mp4 khi gửi link TikTok/YouTube/Reels/X, hệ thống Nông Trại + Bánh Quy May Mắn + Lootbox + Quà Aura + Net Worth + Chủ đề thảo luận + Quản trị XP, đồng bộ toàn bộ Audit Log có tự ghi bù khi bot offline và lột xác hoàn toàn GZW Web Dashboard.",
+      "added": [
+        "💎 Đổ Ngọc – Vua Đổ Thạch (/games muaphoi, khongoc, topdothach, admin-dothach): 3 cấp phôi đá (Đá Thô Sơ 500, Đá Phỉ Thúy 2.000, Đá Hoàng Gia 10.000 Coin), chọn nút 🔪 Rạch Nhẹ hoặc 🔨 Bổ Mạnh, dùng chung ví Zeus Coin có khoá chống bấm đúp & log đối soát; nổ 👑 Đế Vương Lục x10 thông báo toàn server.",
+        "🎄 4 chế độ Giáng Sinh mới (/christmas boss, naughty-nice, sleigh, wishlist): Đột kích Boss Tuyết/Grinch co-op thưởng MVP, Sổ Ngoan/Hư Ông Già Noel, Đua Xe Trượt Tuần Lộc x3.5 Kẹo Gậy & Bức Tường Điều Ước thả sao chúc phúc.",
+        "🎬 Tự động xuất file video từ link chat (/setup video-dl): Gửi link TikTok (không watermark), YouTube Shorts/Video, Instagram Reels, Facebook Reels, X/Twitter, Douyin là bot tự tải và trả file .mp4 ngay dưới tin nhắn.",
+        "🌾 Nông Trại Zeus, Bánh Quy May Mắn, Lootbox, Quà Aura, Net Worth, Topic & Quản trị XP: Tích hợp vào /explore (farm, plant, harvest, farm-unlock), /inventory (view, fortune, lootbox, aura), /balance (Tổng Tài Sản Net Worth), /truth-or-dare (Chủ đề thảo luận) và /rank (xp-add, xp-remove).",
+        "🛡️ Đồng bộ 100% Audit Log & Tự ghi bù khi bot offline: Kênh #logs ghi nhận toàn bộ hoạt động (Emoji, Sticker, Webhook, Invite, Thread, AutoMod, cả Bot khác & User) và tự động quét ghi bù đầy đủ mọi sự kiện diễn ra lúc bot offline ngay khi online lại."
+      ],
+      "improved": [
+        "🌌 GZW Web Dashboard Kosmos hoàn toàn mới: Giao diện Midnight Obsidian lưới chấm vũ trụ, màn hình Splash Hex-Core, thẻ GZW TELEMETRY HUB nghiêng 3D, linh vật Sói Cyber GZW có đôi mắt liếc theo chuột & hiệu ứng vòng quang từ tính + bụi sao + sóng xung kích khi click."
+      ],
+      "fixed": [
+        "Tối ưu hiển thị thanh điều hướng, giãn cách bộ đếm Uptime và chống chồng nút cuộn đầu trang ở chân trang Web Dashboard."
+      ],
+      "note": "Tất cả tính năng mới đều đã tích hợp gọn trong /games, /christmas, /explore, /inventory, /balance, /rank, /truth-or-dare và /setup — thử ngay /games muaphoi hoặc /christmas boss nhé!",
+      "author": "HQMT • GZW Team"
+    },
+    {
       "id": "v2.28.0",
       "version": "v2.28.0",
       "type": "major",

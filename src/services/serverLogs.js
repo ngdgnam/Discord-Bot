@@ -7,6 +7,51 @@ const { GZW_COLORS, gzwEmbed } = require('./theme');
 // Kênh log nội bộ server cố định (KHÔNG dùng chung với kênh update-logs 1579683145006055474)
 const SERVER_LOG_CHANNEL_ID = '1562827148149133313';
 
+db.exec(`
+  CREATE TABLE IF NOT EXISTS server_log_cursors (
+    guildId TEXT PRIMARY KEY,
+    lastAuditId TEXT NOT NULL,
+    updatedAt INTEGER NOT NULL
+  );
+`);
+
+const sentAuditIds = new Set();
+
+function markAuditSent(auditId) {
+  if (!auditId) return;
+  sentAuditIds.add(String(auditId));
+  if (sentAuditIds.size > 500) {
+    const first = sentAuditIds.values().next().value;
+    if (first) sentAuditIds.delete(first);
+  }
+}
+
+function getLastAuditId(guildId) {
+  if (!guildId) return null;
+  try {
+    const row = db.prepare('SELECT lastAuditId FROM server_log_cursors WHERE guildId = ?').get(guildId);
+    return row?.lastAuditId || null;
+  } catch {
+    return null;
+  }
+}
+
+function setLastAuditId(guildId, auditId) {
+  if (!guildId || !auditId) return;
+  const nextId = String(auditId);
+  try {
+    const cur = getLastAuditId(guildId);
+    if (cur && /^\d+$/.test(cur) && /^\d+$/.test(nextId) && BigInt(nextId) <= BigInt(cur)) {
+      return;
+    }
+    db.prepare(`
+      INSERT INTO server_log_cursors (guildId, lastAuditId, updatedAt)
+      VALUES (?, ?, ?)
+      ON CONFLICT(guildId) DO UPDATE SET lastAuditId = excluded.lastAuditId, updatedAt = excluded.updatedAt
+    `).run(guildId, nextId, Date.now());
+  } catch { /* bỏ qua */ }
+}
+
 const CHANNEL_TYPE_LABELS = {
   [ChannelType.GuildText]: 'Kênh văn bản',
   [ChannelType.GuildVoice]: 'Kênh thoại (Voice)',
@@ -67,7 +112,183 @@ async function fetchAuditEntry(guild, type, targetId = null) {
 
 function formatExecutor(entry) {
   if (!entry?.executor) return '`Không rõ`';
-  return `<@${entry.executor.id}> (\`${entry.executor.tag || entry.executor.username}\`)`;
+  const botTag = entry.executor.bot ? ' 🤖' : '';
+  return `<@${entry.executor.id}> (\`${entry.executor.tag || entry.executor.username}\`)${botTag}`;
+}
+
+// Các action Audit Log đã có event chi tiết riêng ở trên (tránh gửi trùng 2 embed giống nhau)
+const DEDUPED_AUDIT_ACTIONS = new Set([
+  AuditLogEvent.ChannelCreate,
+  AuditLogEvent.ChannelDelete,
+  AuditLogEvent.ChannelUpdate,
+  AuditLogEvent.ChannelOverwriteCreate,
+  AuditLogEvent.ChannelOverwriteUpdate,
+  AuditLogEvent.ChannelOverwriteDelete,
+  AuditLogEvent.RoleCreate,
+  AuditLogEvent.RoleDelete,
+  AuditLogEvent.RoleUpdate,
+  AuditLogEvent.MemberUpdate,
+  AuditLogEvent.MemberRoleUpdate,
+  AuditLogEvent.MemberKick,
+  AuditLogEvent.MemberBanAdd,
+  AuditLogEvent.MemberBanRemove,
+  AuditLogEvent.GuildUpdate
+]);
+
+const AUDIT_ACTION_META = {
+  [AuditLogEvent.ChannelCreate]: { section: 'Kênh', title: '➕ Tạo kênh mới', color: GZW_COLORS.success },
+  [AuditLogEvent.ChannelUpdate]: { section: 'Chỉnh Sửa Kênh', title: '⚙️ Cập nhật kênh', color: GZW_COLORS.info },
+  [AuditLogEvent.ChannelDelete]: { section: 'Kênh', title: '🗑️ Xoá kênh', color: GZW_COLORS.danger },
+  [AuditLogEvent.ChannelOverwriteCreate]: { section: 'Phân Quyền Kênh', title: '➕ Thêm phân quyền kênh', color: GZW_COLORS.success },
+  [AuditLogEvent.ChannelOverwriteUpdate]: { section: 'Phân Quyền Kênh', title: '🔧 Cập nhật phân quyền kênh', color: GZW_COLORS.info },
+  [AuditLogEvent.ChannelOverwriteDelete]: { section: 'Phân Quyền Kênh', title: '➖ Gỡ phân quyền kênh', color: GZW_COLORS.warning },
+  [AuditLogEvent.RoleCreate]: { section: 'Role', title: '🏷️ Tạo Role mới', color: GZW_COLORS.success },
+  [AuditLogEvent.RoleUpdate]: { section: 'Chỉnh Quyền Role', title: '🛡️ Cập nhật Role', color: GZW_COLORS.warning },
+  [AuditLogEvent.RoleDelete]: { section: 'Role', title: '🗑️ Xoá Role', color: GZW_COLORS.danger },
+  [AuditLogEvent.MemberUpdate]: { section: 'Thành Viên', title: '👤 Cập nhật thành viên', color: GZW_COLORS.secondary },
+  [AuditLogEvent.MemberRoleUpdate]: { section: 'Thành Viên', title: '👤 Cập nhật Role thành viên', color: GZW_COLORS.secondary },
+  [AuditLogEvent.MemberKick]: { section: 'Thành Viên', title: '👢 Thành viên bị Kick', color: GZW_COLORS.danger },
+  [AuditLogEvent.MemberBanAdd]: { section: 'Cấm (Ban)', title: '🔨 Thành viên bị Ban', color: GZW_COLORS.danger },
+  [AuditLogEvent.MemberBanRemove]: { section: 'Gỡ Cấm (Unban)', title: '🔓 Thành viên được Unban', color: GZW_COLORS.success },
+  [AuditLogEvent.GuildUpdate]: { section: 'Máy Chủ', title: '🏛️ Cập nhật cài đặt Server', color: GZW_COLORS.primary },
+  [AuditLogEvent.EmojiCreate]: { section: 'Emoji', title: '😄 Tạo Emoji mới', color: GZW_COLORS.success },
+  [AuditLogEvent.EmojiUpdate]: { section: 'Emoji', title: '✏️ Cập nhật Emoji', color: GZW_COLORS.info },
+  [AuditLogEvent.EmojiDelete]: { section: 'Emoji', title: '🗑️ Xoá Emoji', color: GZW_COLORS.danger },
+  [AuditLogEvent.StickerCreate]: { section: 'Sticker', title: '🏷️ Tạo Sticker mới', color: GZW_COLORS.success },
+  [AuditLogEvent.StickerUpdate]: { section: 'Sticker', title: '✏️ Cập nhật Sticker', color: GZW_COLORS.info },
+  [AuditLogEvent.StickerDelete]: { section: 'Sticker', title: '🗑️ Xoá Sticker', color: GZW_COLORS.danger },
+  [AuditLogEvent.WebhookCreate]: { section: 'Webhook', title: '🪝 Tạo Webhook mới', color: GZW_COLORS.success },
+  [AuditLogEvent.WebhookUpdate]: { section: 'Webhook', title: '🔧 Cập nhật Webhook', color: GZW_COLORS.info },
+  [AuditLogEvent.WebhookDelete]: { section: 'Webhook', title: '🗑️ Xoá Webhook', color: GZW_COLORS.danger },
+  [AuditLogEvent.InviteCreate]: { section: 'Lời mời', title: '🔗 Tạo link mời (Invite)', color: GZW_COLORS.success },
+  [AuditLogEvent.InviteUpdate]: { section: 'Lời mời', title: '✏️ Cập nhật link mời', color: GZW_COLORS.info },
+  [AuditLogEvent.InviteDelete]: { section: 'Lời mời', title: '🗑️ Xoá link mời', color: GZW_COLORS.danger },
+  [AuditLogEvent.ThreadCreate]: { section: 'Thread', title: '🧵 Tạo chủ đề (Thread)', color: GZW_COLORS.success },
+  [AuditLogEvent.ThreadUpdate]: { section: 'Thread', title: '✏️ Cập nhật chủ đề (Thread)', color: GZW_COLORS.info },
+  [AuditLogEvent.ThreadDelete]: { section: 'Thread', title: '🗑️ Xoá chủ đề (Thread)', color: GZW_COLORS.danger },
+  [AuditLogEvent.MessageDelete]: { section: 'Tin nhắn', title: '🗑️ Xoá tin nhắn (Audit Log)', color: GZW_COLORS.danger },
+  [AuditLogEvent.MessageBulkDelete]: { section: 'Tin nhắn', title: '🧹 Xoá hàng loạt tin nhắn', color: GZW_COLORS.danger },
+  [AuditLogEvent.MessagePin]: { section: 'Tin nhắn', title: '📌 Ghim tin nhắn', color: GZW_COLORS.success },
+  [AuditLogEvent.MessageUnpin]: { section: 'Tin nhắn', title: '📍 Bỏ ghim tin nhắn', color: GZW_COLORS.warning },
+  [AuditLogEvent.BotAdd]: { section: 'Bot', title: '🤖 Thêm Bot vào server', color: GZW_COLORS.primary },
+  [AuditLogEvent.IntegrationCreate]: { section: 'Tích hợp', title: '🔌 Thêm tích hợp (Integration)', color: GZW_COLORS.success },
+  [AuditLogEvent.IntegrationUpdate]: { section: 'Tích hợp', title: '🔧 Cập nhật tích hợp', color: GZW_COLORS.info },
+  [AuditLogEvent.IntegrationDelete]: { section: 'Tích hợp', title: '🗑️ Gỡ tích hợp', color: GZW_COLORS.danger },
+  [AuditLogEvent.MemberMove]: { section: 'Voice', title: '🔀 Di chuyển thành viên Voice', color: GZW_COLORS.info },
+  [AuditLogEvent.MemberDisconnect]: { section: 'Voice', title: '🔌 Ngắt kết nối thành viên Voice', color: GZW_COLORS.warning },
+  [AuditLogEvent.MemberPrune]: { section: 'Thành viên', title: '🧹 Thanh lọc thành viên (Prune)', color: GZW_COLORS.danger },
+  [AuditLogEvent.StageInstanceCreate]: { section: 'Stage', title: '🎤 Mở sân khấu (Stage)', color: GZW_COLORS.success },
+  [AuditLogEvent.StageInstanceUpdate]: { section: 'Stage', title: '✏️ Cập nhật sân khấu', color: GZW_COLORS.info },
+  [AuditLogEvent.StageInstanceDelete]: { section: 'Stage', title: '⏹️ Đóng sân khấu', color: GZW_COLORS.warning },
+  [AuditLogEvent.GuildScheduledEventCreate]: { section: 'Sự kiện', title: '📅 Tạo sự kiện server', color: GZW_COLORS.success },
+  [AuditLogEvent.GuildScheduledEventUpdate]: { section: 'Sự kiện', title: '✏️ Cập nhật sự kiện server', color: GZW_COLORS.info },
+  [AuditLogEvent.GuildScheduledEventDelete]: { section: 'Sự kiện', title: '🗑️ Xoá sự kiện server', color: GZW_COLORS.danger },
+  [AuditLogEvent.AutoModerationRuleCreate]: { section: 'AutoMod', title: '🛡️ Tạo luật AutoMod', color: GZW_COLORS.success },
+  [AuditLogEvent.AutoModerationRuleUpdate]: { section: 'AutoMod', title: '🔧 Cập nhật luật AutoMod', color: GZW_COLORS.info },
+  [AuditLogEvent.AutoModerationRuleDelete]: { section: 'AutoMod', title: '🗑️ Xoá luật AutoMod', color: GZW_COLORS.danger },
+  [AuditLogEvent.AutoModerationBlockMessage]: { section: 'AutoMod', title: '🚫 AutoMod chặn tin nhắn', color: GZW_COLORS.danger },
+  [AuditLogEvent.AutoModerationFlagToChannel]: { section: 'AutoMod', title: '🚩 AutoMod gắn cờ tin nhắn', color: GZW_COLORS.warning },
+  [AuditLogEvent.AutoModerationUserCommunicationDisabled]: { section: 'AutoMod', title: '⏳ AutoMod Timeout thành viên', color: GZW_COLORS.danger },
+  [AuditLogEvent.ApplicationCommandPermissionUpdate]: { section: 'Quyền lệnh', title: '⚙️ Cập nhật quyền Slash Command', color: GZW_COLORS.warning }
+};
+
+const AUDIT_ACTION_NAMES = Object.entries(AuditLogEvent || {}).reduce((acc, [name, val]) => {
+  if (typeof val === 'number') acc[val] = name;
+  return acc;
+}, {});
+
+function formatAuditValue(val) {
+  if (val === undefined || val === null || val === '') return '*(trống)*';
+  if (typeof val === 'boolean') return val ? '`Bật`' : '`Tắt`';
+  if (typeof val === 'object') {
+    if (Array.isArray(val)) {
+      if (!val.length) return '*(trống)*';
+      return val.slice(0, 5).map((x) => (x?.name || x?.id || String(x))).join(', ');
+    }
+    const raw = JSON.stringify(val);
+    return raw.length > 120 ? `${raw.slice(0, 120)}…` : raw;
+  }
+  const s = String(val);
+  return s.length > 120 ? `${s.slice(0, 120)}…` : s;
+}
+
+function formatAuditChanges(changes) {
+  if (!Array.isArray(changes) || !changes.length) return null;
+  const lines = changes.slice(0, 8).map((c) => {
+    const key = String(c?.key || 'unknown');
+    if (c.old !== undefined && c.new !== undefined) {
+      return `• **${key}:** \`${formatAuditValue(c.old)}\` → \`${formatAuditValue(c.new)}\``;
+    }
+    if (c.new !== undefined) return `• **${key}:** \`${formatAuditValue(c.new)}\``;
+    if (c.old !== undefined) return `• **${key}:** đã xoá (\`${formatAuditValue(c.old)}\`)`;
+    return `• **${key}:** đã thay đổi`;
+  });
+  if (changes.length > 8) lines.push(`*… và ${changes.length - 8} thay đổi khác.*`);
+  return lines.join('\n').slice(0, 1000);
+}
+
+function formatAuditTarget(entry) {
+  const target = entry?.target;
+  const targetId = entry?.targetId || target?.id;
+  if (!target && !targetId) return '`Không xác định`';
+  const name = target?.tag || target?.username || target?.name || target?.code || null;
+  if (target?.bot) return `<@${targetId}> (\`${name || targetId}\`) 🤖`;
+  if (target?.username && targetId) return `<@${targetId}> (\`${name}\`)`;
+  if (name && targetId) return `**${name}** (\`${targetId}\`)`;
+  if (name) return `**${name}**`;
+  return `\`${targetId}\``;
+}
+
+function buildAuditEntryEmbed(client, entry, { isBackfill = false } = {}) {
+  const meta = AUDIT_ACTION_META[entry?.action] || {
+    section: 'Audit Log',
+    title: `📋 ${AUDIT_ACTION_NAMES[entry?.action] || `Audit Action #${entry?.action}`}`,
+    color: GZW_COLORS.secondary
+  };
+
+  const fields = [
+    { name: 'Người thực hiện', value: formatExecutor(entry), inline: true },
+    { name: 'Đối tượng', value: formatAuditTarget(entry), inline: true }
+  ];
+
+  if (isBackfill && entry?.createdTimestamp) {
+    fields.push({
+      name: 'Thời điểm xảy ra',
+      value: `<t:${Math.floor(entry.createdTimestamp / 1000)}:F>`,
+      inline: false
+    });
+  }
+
+  const extra = entry?.extra;
+  if (extra && typeof extra === 'object') {
+    const extraParts = [];
+    if (extra.channel?.id) extraParts.push(`Kênh: <#${extra.channel.id}>`);
+    if (extra.count) extraParts.push(`Số lượng: \`${extra.count}\``);
+    if (extra.roleName) extraParts.push(`Role: \`${extra.roleName}\``);
+    if (extra.removed) extraParts.push(`Đã lọc: \`${extra.removed}\``);
+    if (extraParts.length) fields.push({ name: 'Chi tiết bổ sung', value: extraParts.join(' · '), inline: false });
+  }
+
+  const diffText = formatAuditChanges(entry?.changes);
+  if (diffText) {
+    fields.push({ name: 'Thay đổi (Audit Log)', value: diffText, inline: false });
+  }
+
+  if (entry?.reason) {
+    fields.push({ name: 'Lý do', value: String(entry.reason).slice(0, 500), inline: false });
+  }
+
+  const avatar = entry?.executor?.displayAvatarURL?.({ size: 128 }) || undefined;
+  return gzwEmbed(client, {
+    color: meta.color,
+    section: isBackfill ? `Server Logs • ${meta.section} (Bù Offline)` : `Server Logs • ${meta.section}`,
+    title: meta.title,
+    thumbnail: avatar,
+    fields,
+    footer: isBackfill
+      ? `🔄 Tự động cập nhật bù khi bot online lại • Audit Log ID #${entry?.id || 'n/a'}`
+      : `Audit Log ID #${entry?.id || 'n/a'}`
+  });
 }
 
 function diffChannelOverwrites(oldCh, newCh) {
@@ -106,7 +327,8 @@ function attach(client) {
     try {
       const guild = newState.guild || oldState.guild;
       const member = newState.member || oldState.member;
-      if (!guild || !member || member.user?.bot) return;
+      if (!guild || !member) return;
+      const botSuffix = member.user?.bot ? ' 🤖' : '';
 
       const oldId = oldState.channelId;
       const newId = newState.channelId;
@@ -118,7 +340,7 @@ function attach(client) {
           title: '🎙️ Thành viên tham gia kênh Voice',
           thumbnail: member.displayAvatarURL?.({ size: 128 }),
           fields: [
-            { name: 'Thành viên', value: `<@${member.id}> (\`${member.user.tag}\`)`, inline: true },
+            { name: 'Thành viên', value: `<@${member.id}> (\`${member.user?.tag || member.id}\`)${botSuffix}`, inline: true },
             { name: 'Kênh Voice', value: `<#${newId}> (\`${newState.channel?.name || newId}\`)`, inline: true }
           ]
         });
@@ -129,7 +351,7 @@ function attach(client) {
           title: '🔇 Thành viên rời kênh Voice',
           thumbnail: member.displayAvatarURL?.({ size: 128 }),
           fields: [
-            { name: 'Thành viên', value: `<@${member.id}> (\`${member.user.tag}\`)`, inline: true },
+            { name: 'Thành viên', value: `<@${member.id}> (\`${member.user?.tag || member.id}\`)${botSuffix}`, inline: true },
             { name: 'Kênh Voice', value: `<#${oldId}> (\`${oldState.channel?.name || oldId}\`)`, inline: true }
           ]
         });
@@ -140,7 +362,7 @@ function attach(client) {
           title: '🔀 Thành viên chuyển kênh Voice',
           thumbnail: member.displayAvatarURL?.({ size: 128 }),
           fields: [
-            { name: 'Thành viên', value: `<@${member.id}> (\`${member.user.tag}\`)`, inline: false },
+            { name: 'Thành viên', value: `<@${member.id}> (\`${member.user?.tag || member.id}\`)${botSuffix}`, inline: false },
             { name: 'Từ kênh', value: `<#${oldId}>`, inline: true },
             { name: 'Sang kênh', value: `<#${newId}>`, inline: true }
           ]
@@ -302,8 +524,9 @@ function attach(client) {
   // 6. Member Update (Thêm/Gỡ Role, Đổi Biệt Danh, Timeout)
   client.on('guildMemberUpdate', async (oldMember, newMember) => {
     try {
-      if (!newMember.guild || newMember.user?.bot) return;
+      if (!newMember.guild) return;
       const guild = newMember.guild;
+      const botSuffix = newMember.user?.bot ? ' 🤖' : '';
       const diffs = [];
 
       const oldRoles = oldMember.roles?.cache;
@@ -343,7 +566,7 @@ function attach(client) {
         title: '👤 Cập nhật Thành viên / Role',
         thumbnail: newMember.displayAvatarURL?.({ size: 128 }),
         fields: [
-          { name: 'Thành viên', value: `<@${newMember.id}> (\`${newMember.user.tag}\`)`, inline: true },
+          { name: 'Thành viên', value: `<@${newMember.id}> (\`${newMember.user?.tag || newMember.id}\`)${botSuffix}`, inline: true },
           { name: 'Người thực hiện', value: formatExecutor(entry), inline: true },
           { name: 'Chi tiết', value: diffs.join('\n').slice(0, 1000), inline: false }
         ]
@@ -443,11 +666,103 @@ function attach(client) {
       });
     } catch { /* bỏ qua */ }
   });
+
+  // 9. Đồng bộ toàn bộ Audit Log (Emoji, Sticker, Webhook, Invite, Thread, AutoMod, BotAdd, MessageBulkDelete, v.v. — tính cả Bot khác & User)
+  client.on('guildAuditLogEntryCreate', async (auditLogEntry, guild) => {
+    try {
+      if (!guild || !auditLogEntry) return;
+      setLastAuditId(guild.id, auditLogEntry.id);
+      if (sentAuditIds.has(String(auditLogEntry.id))) return;
+      markAuditSent(auditLogEntry.id);
+      if (DEDUPED_AUDIT_ACTIONS.has(auditLogEntry.action)) return;
+      const embed = buildAuditEntryEmbed(client, auditLogEntry);
+      await sendServerLog(guild, embed);
+    } catch { /* bỏ qua */ }
+  });
+
+  // 10. Tự động cập nhật bù Audit Log mỗi khi kết nối Discord được nối lại sau khi rớt mạng/offline ngắn
+  client.on('shardResume', () => {
+    syncMissedAuditLogs(client).catch(() => {});
+  });
+}
+
+/**
+ * Quét bù toàn bộ Audit Log phát sinh trong khoảng thời gian bot offline rồi gửi về kênh logs (1562827148149133313).
+ * - Lần chạy đầu tiên chưa có con trỏ DB: lấy mốc thời gian tin nhắn gần nhất trong #logs (trong vòng 24h) để bù,
+ *   nếu không có thì đặt con trỏ tại Audit Log mới nhất để tránh spam lịch sử cũ.
+ */
+async function syncMissedAuditLogs(client, { maxEntriesPerGuild = 40, delayMs = 350 } = {}) {
+  if (!client?.guilds?.cache) return { guildsChecked: 0, entriesBackfilled: 0 };
+  let guildsChecked = 0;
+  let entriesBackfilled = 0;
+
+  for (const guild of client.guilds.cache.values()) {
+    if (!guild || typeof guild.fetchAuditLogs !== 'function') continue;
+    guildsChecked += 1;
+    try {
+      const logs = await guild.fetchAuditLogs({ limit: 50 });
+      const entries = [...(logs?.entries?.values?.() || [])]
+        .filter((e) => e && e.id && /^\d+$/.test(String(e.id)));
+      if (!entries.length) continue;
+
+      entries.sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : BigInt(a.id) > BigInt(b.id) ? 1 : 0));
+      const newestId = String(entries[entries.length - 1].id);
+      const lastId = getLastAuditId(guild.id);
+
+      let missed = [];
+      if (lastId && /^\d+$/.test(lastId)) {
+        const cursorBig = BigInt(lastId);
+        missed = entries.filter((e) => BigInt(e.id) > cursorBig && !sentAuditIds.has(String(e.id)));
+      } else {
+        // Lần đầu tiên triển khai con trỏ: kiểm tra tin nhắn gần nhất trong kênh #logs (tối đa 24h trước)
+        let sinceTs = 0;
+        const ch = resolveLogChannel(guild) || await guild.channels.fetch?.(SERVER_LOG_CHANNEL_ID).catch(() => null);
+        if (ch?.messages?.fetch) {
+          const recentMsgs = await ch.messages.fetch({ limit: 1 }).catch(() => null);
+          const lastMsg = recentMsgs?.first?.();
+          if (lastMsg?.createdTimestamp && Date.now() - lastMsg.createdTimestamp <= 86_400_000) {
+            sinceTs = lastMsg.createdTimestamp;
+          }
+        }
+        if (sinceTs > 0) {
+          missed = entries.filter((e) => Number(e.createdTimestamp || 0) > sinceTs && !sentAuditIds.has(String(e.id)));
+        } else {
+          setLastAuditId(guild.id, newestId);
+          continue;
+        }
+      }
+
+      if (missed.length > maxEntriesPerGuild) {
+        missed = missed.slice(-maxEntriesPerGuild);
+      }
+
+      for (const entry of missed) {
+        markAuditSent(entry.id);
+        const embed = buildAuditEntryEmbed(client, entry, { isBackfill: true });
+        const sent = await sendServerLog(guild, embed);
+        if (sent) entriesBackfilled += 1;
+        setLastAuditId(guild.id, entry.id);
+        if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
+      }
+
+      setLastAuditId(guild.id, newestId);
+    } catch { /* thiếu quyền ViewAuditLog hoặc lỗi tạm thời -> bỏ qua */ }
+  }
+
+  return { guildsChecked, entriesBackfilled };
 }
 
 module.exports = {
   SERVER_LOG_CHANNEL_ID,
+  DEDUPED_AUDIT_ACTIONS,
+  AUDIT_ACTION_META,
   resolveLogChannel,
   sendServerLog,
+  buildAuditEntryEmbed,
+  formatExecutor,
+  formatAuditChanges,
+  getLastAuditId,
+  setLastAuditId,
+  syncMissedAuditLogs,
   attach
 };

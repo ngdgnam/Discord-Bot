@@ -6,6 +6,7 @@ const { postSetupPanel } = require('../../services/werewolf');
 const social = require('../../services/social');
 const jail = require('../../services/jail');
 const ar = require('../../services/autoresponder');
+const videoDl = require('../../services/videoDownloader');
 const { GZW_COLORS, gzwEmbed } = require('../../services/theme');
 
 const MATCH_CHOICES = [
@@ -66,6 +67,11 @@ module.exports = {
       .setDescription('Thiết lập hệ thống Nhà Tù GZW Jail (kênh nhà tù & vai trò Tù Nhân)')
       .addChannelOption((option) => option.setName('kenh').setDescription('Kênh Nhà Tù (bỏ trống sẽ tự tạo)').addChannelTypes(ChannelType.GuildText))
       .addRoleOption((option) => option.setName('role').setDescription('Vai trò Tù Nhân (bỏ trống sẽ tự tạo)')))
+    .addSubcommand((subcommand) => subcommand
+      .setName('video-dl')
+      .setDescription('Bật/tắt tự động xuất file video khi gửi link TikTok, YouTube, Reels, X')
+      .addBooleanOption((o) => o.setName('bat').setDescription('Bật (True) hoặc Tắt (False) tự động tải video toàn server'))
+      .addChannelOption((o) => o.setName('chan-kenh').setDescription('Bật/tắt chặn tự tải video tại một kênh cụ thể').addChannelTypes(...TEXT_CHANNELS)))
 
     // ===== MIMU-STYLE AUTORESPONDERS (/setup autoresponder ...) =====
     .addSubcommandGroup((g) => g
@@ -159,6 +165,44 @@ module.exports = {
     const group = interaction.options.getSubcommandGroup(false);
     const subcommand = interaction.options.getSubcommand();
     const guildId = interaction.guildId;
+
+    // ==================== /setup video-dl ====================
+    if (!group && subcommand === 'video-dl') {
+      const toggle = interaction.options.getBoolean('bat');
+      const blockCh = interaction.options.getChannel('chan-kenh');
+      const cur = videoDl.getSettings(guildId);
+      let disabledChannels = [...cur.disabledChannels];
+      let note = '';
+
+      if (blockCh) {
+        if (disabledChannels.includes(blockCh.id)) {
+          disabledChannels = disabledChannels.filter((id) => id !== blockCh.id);
+          note = `✅ Đã **bật lại** tự xuất video tại <#${blockCh.id}>.`;
+        } else {
+          disabledChannels.push(blockCh.id);
+          note = `🚫 Đã **tắt** tự xuất video tại <#${blockCh.id}>.`;
+        }
+      }
+
+      const saved = (toggle !== null || blockCh)
+        ? videoDl.saveSettings(guildId, { enabled: toggle !== null ? toggle : cur.enabled, disabledChannels })
+        : cur;
+
+      return interaction.reply({
+        embeds: [gzwEmbed(interaction.client, {
+          color: saved.enabled ? GZW_COLORS.success : GZW_COLORS.warning,
+          section: 'GZW Video Auto-Export',
+          title: '🎬 Cấu Hình Tự Động Xuất Video Từ Link',
+          description: note || 'Khi thành viên gửi link **TikTok, YouTube Shorts/Video, Instagram Reels, Facebook Reels, X/Twitter, Douyin**, bot sẽ tự động xuất file `.mp4` ngay dưới tin nhắn.',
+          fields: [
+            { name: 'Trạng thái toàn server', value: saved.enabled ? '🟢 Đang BẬT' : '🔴 Đang TẮT', inline: true },
+            { name: 'Kênh đang loại trừ', value: saved.disabledChannels.length ? saved.disabledChannels.map((id) => `<#${id}>`).join(', ') : '`Không có`', inline: true }
+          ],
+          footer: 'Mẹo: Bọc link trong <link> nếu muốn gửi link mà không xuất video.'
+        })],
+        flags: MessageFlags.Ephemeral
+      });
+    }
 
     // ==================== /setup tag (send / view / list cho mọi thành viên) ====================
     if (group === 'tag') {

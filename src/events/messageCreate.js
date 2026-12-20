@@ -17,6 +17,7 @@ const globalChat = require('../services/globalChat');
 const counting = require('../services/counting');
 const tts = require('../services/tts');
 const autoresponder = require('../services/autoresponder');
+const videoDownloader = require('../services/videoDownloader');
 
 // Theo dõi spam & cooldown quest chat gọn nhẹ (có dọn định kỳ tránh phình RAM)
 const messageLog = new Map();
@@ -114,6 +115,9 @@ module.exports = {
 
     // Quote: reply một tin nhắn rồi tag bot (chạy nền để không chặn XP / nhiệm vụ).
     quote.handleMention(message).catch((err) => console.error('⚠️ Lỗi quote:', err));
+
+    // Tự động xuất file video khi thành viên gửi link TikTok, YouTube Shorts, Reels, X/Twitter (chạy nền).
+    videoDownloader.handleMessage(message).catch(() => {});
 
     recordChat(message.guild.id, message.author.id);
     try { statbot.recordMessage(message); } catch { /* bỏ qua */ }

@@ -85,12 +85,75 @@ function buildTreePayload(client, guild) {
   return { embeds: [embed], files, components: [row] };
 }
 
+function buildBossPayload(client, guild, lastActionText = null) {
+  const boss = xmas.ensureBoss(guild.id);
+  const dmgMap = JSON.parse(boss.damageMapJson || '{}');
+  const topList = Object.entries(dmgMap)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([uid, dmg], i) => `**#${i + 1}** <@${uid}> — \`${dmg} DMG\``);
+
+  const embed = gzwEmbed(client, {
+    color: boss.def.tier === 3 ? 0x38bdf8 : (boss.def.tier === 2 ? 0xdc2626 : 0x22c55e),
+    section: `${guild.name} • Đột Kích Boss Giáng Sinh`,
+    title: `${boss.def.emoji} ${boss.def.name} (Cấp ${boss.def.tier})`,
+    description: [
+      xmas.buildBossHpBar(boss.hp, boss.maxHp),
+      boss.buffActive ? '🛡️ **Buff Ấm Áp đang bật:** Đòn kế tiếp gây **+25% sát thương**!' : '',
+      lastActionText ? `\n> ${lastActionText}` : '',
+      '',
+      `🎁 **Thưởng khi hạ gục:** +**${boss.def.baseCandy} 🍬** & +**${boss.def.baseCoins}** ${gzw.currency.emoji} cho mọi người tham gia *(MVP nhận thêm +50 🍬 & +300 Coin!)*`
+    ].filter(Boolean).join('\n'),
+    fields: [
+      {
+        name: '⚔️ Top Sát Thương Đợt Này',
+        value: topList.length ? topList.join('\n') : '*Chưa có ai tấn công — bấm nút bên dưới để khai hoả!*',
+        inline: false
+      }
+    ],
+    footer: `Đã tiêu diệt ${boss.defeats} Boss mùa Noel này • Hồi chiêu 8 giây/lượt`
+  });
+
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('xmas:boss:snowball').setLabel('Ném Tuyết Nhanh (Miễn phí)').setEmoji('❄️').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId('xmas:boss:fireball').setLabel('Cầu Lửa Gừng (10🍬)').setEmoji('🔥').setStyle(ButtonStyle.Danger),
+    new ButtonBuilder().setCustomId('xmas:boss:buff').setLabel('Buff Ấm Áp (+25%)').setEmoji('🛡️').setStyle(ButtonStyle.Success)
+  );
+  return { embeds: [embed], components: [row], allowedMentions: { parse: [] } };
+}
+
+function buildWishPayload(client, guild, wish) {
+  const embed = gzwEmbed(client, {
+    color: 0xfacc15,
+    section: `${guild.name} • Bức Tường Điều Ước Giáng Sinh`,
+    title: `🌠 Điều Ước Noel #${wish.id}`,
+    description: [
+      `> *"${wish.wishText}"*`,
+      '',
+      `👤 **Người gửi ước:** <@${wish.userId}>`,
+      `✨ **Lượt sao chúc phúc:** **${wish.blessCount}** ⭐`
+    ].join('\n'),
+    footer: 'Bấm nút bên dưới để chúc phúc: +10 🍬 cho người ước & +5 🍬 cho bạn!'
+  });
+
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`xmas:wish:${wish.id}`)
+      .setLabel(`Thả Sao Chúc Phúc (${wish.blessCount} ⭐)`)
+      .setEmoji('✨')
+      .setStyle(ButtonStyle.Success)
+  );
+  return { embeds: [embed], components: [row], allowedMentions: { users: [wish.userId] } };
+}
+
 module.exports = {
   group: 'Sự kiện Giáng Sinh',
   cooldown: 3,
   buildAdventGrid,
   buildAdventComponents,
   buildTreePayload,
+  buildBossPayload,
+  buildWishPayload,
   data: new SlashCommandBuilder()
     .setName('christmas')
     .setDescription('🎄 Sự kiện Giáng Sinh GZW: Lịch Mùa Vọng 25 ngày, Cây Thông Server, Đố vui, Ném tuyết & Secret Santa')
@@ -118,7 +181,16 @@ module.exports = {
     .addSubcommand((s) => s.setName('gacha').setDescription(`Mở Tất Quà Giáng Sinh (${xmas.STOCKING_COST} Kẹo Gậy/lượt) săn Tuần Lộc Rudolph & Xe Trượt Ánh Sao`))
     .addSubcommand((s) => s.setName('profile').setDescription('Xem túi Kẹo Gậy, thành tích Ném Tuyết & Bộ sưu tập Giáng Sinh')
       .addUserOption((o) => o.setName('user').setDescription('Thành viên muốn xem (bỏ trống = bạn)')))
-    .addSubcommand((s) => s.setName('leaderboard').setDescription('Bảng xếp hạng Tinh Thần Giáng Sinh toàn server')),
+    .addSubcommand((s) => s.setName('leaderboard').setDescription('Bảng xếp hạng Tinh Thần Giáng Sinh toàn server'))
+    .addSubcommand((s) => s.setName('boss').setDescription('☃️ Đột kích Boss Tuyết / Grinch co-op cùng cả server nhận Kẹo Gậy & Zeus Coin!'))
+    .addSubcommand((s) => s.setName('naughty-nice').setDescription('📜 Kiểm tra Sổ Ngoan / Hư của Ông Già Noel cho bạn hoặc bạn bè')
+      .addUserOption((o) => o.setName('user').setDescription('Thành viên muốn kiểm tra (bỏ trống = bạn)')))
+    .addSubcommand((s) => s.setName('sleigh').setDescription('🦌 Đua Xe Trượt Tuần Lộc! Chọn 1 trong 4 chú tuần lộc (ăn x3.5 Kẹo Gậy)')
+      .addStringOption((o) => o.setName('tuan-loc').setDescription('Chọn chú tuần lộc bạn đặt niềm tin').setRequired(true)
+        .addChoices(...xmas.REINDEERS.map((r) => ({ name: `${r.emoji} ${r.name}`, value: r.id }))))
+      .addIntegerOption((o) => o.setName('cuoc-keo').setDescription('Số Kẹo Gậy cược (0 = chơi vui nhận 15🍬 nếu thắng, tối đa 200🍬)').setMinValue(0).setMaxValue(200)))
+    .addSubcommand((s) => s.setName('wishlist').setDescription('🌠 Treo Điều Ước Giáng Sinh lên tường để mọi người thả sao chúc phúc (+Kẹo Gậy)')
+      .addStringOption((o) => o.setName('dieu-uoc').setDescription('Điều ước Giáng Sinh của bạn').setRequired(true).setMinLength(4).setMaxLength(220))),
 
   async execute(interaction, client) {
     const gid = interaction.guildId;
@@ -559,6 +631,65 @@ module.exports = {
         })],
         allowedMentions: { parse: [] }
       });
+    }
+
+    if (sub === 'boss') {
+      return interaction.reply(buildBossPayload(client, interaction.guild));
+    }
+
+    if (sub === 'naughty-nice') {
+      const target = interaction.options.getUser('user') || interaction.user;
+      const res = xmas.evaluateNaughtyNice(gid, target.id);
+      const filled = Math.round(res.niceScore / 10);
+      const meter = `${res.isNice ? '🟩'.repeat(filled) : '🟥'.repeat(filled)}${'⬛'.repeat(10 - filled)}`;
+      return interaction.reply({
+        embeds: [gzwEmbed(client, {
+          color: res.isNice ? 0x22c55e : 0xdc2626,
+          section: 'Sổ Ngoan / Hư Của Ông Già Noel',
+          title: res.isNice ? `😇 ${target.username} — DANH SÁCH NGOAN!` : `😈 ${target.username} — DANH SÁCH HƯ!`,
+          thumbnail: target.displayAvatarURL({ size: 256 }),
+          description: [
+            `**Chỉ số Ngoan:** ${meter} **${res.niceScore}/100**`,
+            '',
+            `> 🎅 *${res.verdict}*`
+          ].join('\n'),
+          fields: [
+            { name: '🎄 Trang trí cây', value: `\`${res.prof.ornamentsContributed}\``, inline: true },
+            { name: '💌 Thiệp đã gửi', value: `\`${res.prof.giftsSent}\``, inline: true },
+            { name: '❄️ Ném tuyết', value: `\`${res.prof.snowballHits}\``, inline: true }
+          ]
+        })]
+      });
+    }
+
+    if (sub === 'sleigh') {
+      const pick = interaction.options.getString('tuan-loc', true);
+      const bet = interaction.options.getInteger('cuoc-keo') || 0;
+      const res = xmas.runSleighRace(gid, uid, pick, bet);
+      if (!res.ok) return interaction.reply({ content: `❌ ${res.error}`, flags: MessageFlags.Ephemeral });
+
+      return interaction.reply({
+        embeds: [gzwEmbed(client, {
+          color: res.won ? 0x22c55e : 0xef4444,
+          section: 'GZW Winter Festival • Đua Xe Trượt Tuần Lộc',
+          title: res.won ? `🏆 ${res.winner.name} Về Đích Số 1 — Bạn Đã Thắng!` : `🦌 ${res.winner.name} Đã Về Đích Trước!`,
+          description: [
+            res.tracks.join('\n'),
+            '',
+            res.won
+              ? `🎉 Bạn chọn **${res.chosen.emoji} ${res.chosen.name}** và thắng **+${res.payout} 🍬 Kẹo Gậy**!`
+              : `❄️ Bạn chọn **${res.chosen.emoji} ${res.chosen.name}**${res.stake > 0 ? ` (-${res.stake} 🍬)` : ''} — hẹn lượt sau phục thù nhé!`,
+            `🍬 **Kẹo Gậy hiện có:** \`${res.remainingCandy}\``
+          ].join('\n')
+        })]
+      });
+    }
+
+    if (sub === 'wishlist') {
+      const wishText = interaction.options.getString('dieu-uoc', true);
+      const res = xmas.createWish(gid, uid, wishText);
+      if (!res.ok) return interaction.reply({ content: `❌ ${res.error}`, flags: MessageFlags.Ephemeral });
+      return interaction.reply(buildWishPayload(client, interaction.guild, res.wish));
     }
   }
 };

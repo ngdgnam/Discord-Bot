@@ -1,5 +1,7 @@
 'use strict';
 
+const crypto = require('crypto');
+
 /**
  * Hệ thống Sự Kiện Giáng Sinh GZW (/christmas) — Bản quyền: HQMT • GZW Team.
  * Thiết kế độc lập 100% (dễ dàng gỡ bỏ sau mùa lễ): Lịch Mùa Vọng 25 ngày, Bảng Cố Định,
@@ -74,7 +76,50 @@ db.exec(`
     messageId TEXT NOT NULL,
     updatedAt INTEGER NOT NULL DEFAULT 0
   );
+
+  CREATE TABLE IF NOT EXISTS christmas_bosses (
+    guildId TEXT PRIMARY KEY,
+    tier INTEGER NOT NULL DEFAULT 1,
+    hp INTEGER NOT NULL DEFAULT 350,
+    maxHp INTEGER NOT NULL DEFAULT 350,
+    buffActive INTEGER NOT NULL DEFAULT 0,
+    damageMapJson TEXT NOT NULL DEFAULT '{}',
+    defeats INTEGER NOT NULL DEFAULT 0,
+    updatedAt INTEGER NOT NULL DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS christmas_wishes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    wishText TEXT NOT NULL,
+    blessCount INTEGER NOT NULL DEFAULT 0,
+    createdAt INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS christmas_wish_blessings (
+    wishId INTEGER NOT NULL,
+    userId TEXT NOT NULL,
+    blessedAt INTEGER NOT NULL,
+    PRIMARY KEY (wishId, userId)
+  );
 `);
+
+const BOSS_COOLDOWN_MS = 8_000;
+const bossAttackCooldowns = new Map();
+
+const XMAS_BOSSES = [
+  { tier: 1, name: 'Người Tuyết Khổng Lồ', emoji: '☃️', maxHp: 350, baseCandy: 30, baseCoins: 180 },
+  { tier: 2, name: 'Grinch Đánh Cắp Quà', emoji: '👹', maxHp: 600, baseCandy: 55, baseCoins: 350 },
+  { tier: 3, name: 'Vua Băng Tuyết Cổ Đại', emoji: '🧊', maxHp: 1000, baseCandy: 90, baseCoins: 600 }
+];
+
+const REINDEERS = [
+  { id: 'rudolph', name: 'Rudolph Mũi Đỏ', emoji: '🔴' },
+  { id: 'dasher', name: 'Dasher Tia Chớp', emoji: '⚡' },
+  { id: 'frosty', name: 'Frosty Bão Tuyết', emoji: '❄️' },
+  { id: 'comet', name: 'Comet Sao Chổi', emoji: '🌟' }
+];
 
 function triggerXmasBackup() {
   try {
@@ -767,10 +812,227 @@ function renderGreetingCardPng({ fromName, toName, message, candyGift }) {
   }
 }
 
+/* ==================== 1. SNOW BOSS CO-OP RAID ==================== */
+function getBossDef(tier) {
+  return XMAS_BOSSES[(Math.max(1, Number(tier) || 1) - 1) % XMAS_BOSSES.length];
+}
+
+function ensureBoss(guildId) {
+  let row = db.prepare('SELECT * FROM christmas_bosses WHERE guildId = ?').get(guildId);
+  if (!row) {
+    const def = getBossDef(1);
+    db.prepare('INSERT INTO christmas_bosses (guildId, tier, hp, maxHp, buffActive, damageMapJson, defeats, updatedAt) VALUES (?, 1, ?, ?, 0, ?, 0, ?)')
+      .run(guildId, def.maxHp, def.maxHp, '{}', Date.now());
+    row = db.prepare('SELECT * FROM christmas_bosses WHERE guildId = ?').get(guildId);
+  }
+  return { ...row, def: getBossDef(row.tier) };
+}
+
+function buildBossHpBar(hp, maxHp, size = 14) {
+  const ratio = Math.max(0, Math.min(1, hp / Math.max(1, maxHp)));
+  const filled = Math.round(ratio * size);
+  return `${'🟥'.repeat(filled)}${'⬛'.repeat(size - filled)} \`${hp}/${maxHp} HP\``;
+}
+
+function attackBoss(guildId, userId, mode = 'snowball') {
+  const now = Date.now();
+  const cdKey = `${guildId}:${userId}`;
+  const last = bossAttackCooldowns.get(cdKey) || 0;
+  if (now - last < BOSS_COOLDOWN_MS) {
+    return { ok: false, waitSec: Math.ceil((BOSS_COOLDOWN_MS - (now - last)) / 1000), error: 'cooldown' };
+  }
+
+  const prof = ensureProfile(guildId, userId);
+  const boss = ensureBoss(guildId);
+  const dmgMap = JSON.parse(boss.damageMapJson || '{}');
+
+  if (mode === 'buff') {
+    bossAttackCooldowns.set(cdKey, now);
+    db.prepare('UPDATE christmas_bosses SET buffActive = 1, updatedAt = ? WHERE guildId = ?').run(now, guildId);
+    db.prepare('UPDATE christmas_profiles SET candyCanes = candyCanes + 5, updatedAt = ? WHERE guildId = ? AND userId = ?').run(now, guildId, userId);
+    return { ok: true, mode: 'buff', boss: ensureBoss(guildId), rewardCandy: 5 };
+  }
+
+  let candyCost = 0;
+  let dmg = crypto.randomInt(15, 36);
+  let crit = false;
+
+  if (mode === 'fireball') {
+    candyCost = 10;
+    if (prof.candyCanes < candyCost) {
+      return { ok: false, error: 'no_candy', need: candyCost, current: prof.candyCanes };
+    }
+    dmg = crypto.randomInt(55, 96);
+    if (Math.random() < 0.3) {
+      dmg *= 2;
+      crit = true;
+    }
+    db.prepare('UPDATE christmas_profiles SET candyCanes = candyCanes - ?, updatedAt = ? WHERE guildId = ? AND userId = ?')
+      .run(candyCost, now, guildId, userId);
+  } else if (Math.random() < 0.12) {
+    dmg = Math.round(dmg * 1.6);
+    crit = true;
+  }
+
+  const hadBuff = Boolean(boss.buffActive);
+  if (hadBuff) dmg = Math.round(dmg * 1.25);
+
+  bossAttackCooldowns.set(cdKey, now);
+  dmgMap[userId] = (dmgMap[userId] || 0) + dmg;
+  const nextHp = Math.max(0, boss.hp - dmg);
+
+  if (nextHp > 0) {
+    db.prepare('UPDATE christmas_bosses SET hp = ?, buffActive = 0, damageMapJson = ?, updatedAt = ? WHERE guildId = ?')
+      .run(nextHp, JSON.stringify(dmgMap), now, guildId);
+    db.prepare('UPDATE christmas_profiles SET candyCanes = candyCanes + 3, updatedAt = ? WHERE guildId = ? AND userId = ?')
+      .run(now, guildId, userId);
+    return { ok: true, mode, dmg, crit, hadBuff, defeated: false, boss: ensureBoss(guildId) };
+  }
+
+  // Boss bị hạ gục -> phát thưởng cho tất cả người tham gia & MVP!
+  const contributors = Object.entries(dmgMap).sort((a, b) => b[1] - a[1]);
+  const mvpId = contributors[0]?.[0] || userId;
+  const rewards = [];
+  for (const [uid, dealt] of contributors) {
+    const isMvp = uid === mvpId;
+    const candy = boss.def.baseCandy + (isMvp ? 50 : 0);
+    const coins = boss.def.baseCoins + (isMvp ? 300 : 0);
+    ensureProfile(guildId, uid);
+    db.prepare('UPDATE christmas_profiles SET candyCanes = candyCanes + ?, updatedAt = ? WHERE guildId = ? AND userId = ?')
+      .run(candy, now, guildId, uid);
+    eco.addCoins(guildId, uid, coins, 'christmas', `boss_defeat_t${boss.tier}`);
+    rewards.push({ userId: uid, dealt, candy, coins, isMvp });
+  }
+
+  const nextTier = (boss.tier % XMAS_BOSSES.length) + 1;
+  const nextDef = getBossDef(nextTier);
+  db.prepare('UPDATE christmas_bosses SET tier = ?, hp = ?, maxHp = ?, buffActive = 0, damageMapJson = ?, defeats = defeats + 1, updatedAt = ? WHERE guildId = ?')
+    .run(nextTier, nextDef.maxHp, nextDef.maxHp, '{}', now, guildId);
+  triggerXmasBackup();
+
+  return {
+    ok: true,
+    mode,
+    dmg,
+    crit,
+    hadBuff,
+    defeated: true,
+    defeatedBoss: boss.def,
+    mvpId,
+    rewards,
+    boss: ensureBoss(guildId)
+  };
+}
+
+/* ==================== 2. NAUGHTY OR NICE METER ==================== */
+function evaluateNaughtyNice(guildId, userId) {
+  const prof = ensureProfile(guildId, userId);
+  const adv = getAdventState(guildId, userId);
+  const hash = crypto.createHash('sha256').update(`${guildId}:${userId}:${vnDateParts().year}`).digest()[0];
+  const baseScore = 45 + (hash % 36); // 45..80
+  const activityBonus = Math.min(25, prof.ornamentsContributed * 3 + prof.giftsSent * 5 + adv.claimedSet.size * 2)
+    - Math.min(20, Math.floor(prof.snowballHits * 1.5));
+  const niceScore = Math.max(5, Math.min(100, baseScore + activityBonus));
+  const isNice = niceScore >= 55;
+
+  const niceVerdicts = [
+    'Ông Già Noel chấm điểm 10/10! Đêm 24/12 nhớ treo chiếc tất to nhất nhé 🧦✨',
+    'Thành viên gương mẫu của GZW! Tuần lộc Rudolph đang ship quà hoả tốc cho bạn 🦌🎁',
+    'Trái tim ấm áp hơn cả lò sưởi mùa đông! Chắc chắn có quà xịn năm nay 🎄💖'
+  ];
+  const naughtyVerdicts = [
+    'Suỵt! Ông Già Noel thấy bạn đi ném tuyết hơi nhiều rồi đó… tặng trước 1 cục than hồng 🪨🔥',
+    'Danh sách Hư đang gọi tên bạn! Mau đi trang trí Cây Thông hoặc gửi thiệp để chuộc lỗi ngay 😈🎄',
+    'Hơi nghịch một xíu nhưng vẫn dễ thương — tặng 1 cây Kẹo Gậy an ủi nha 🍬'
+  ];
+  const list = isNice ? niceVerdicts : naughtyVerdicts;
+  const verdict = list[hash % list.length];
+  return { niceScore, isNice, verdict, prof, adventCount: adv.claimedSet.size };
+}
+
+/* ==================== 3. REINDEER SLEIGH RACE ==================== */
+function runSleighRace(guildId, userId, pickId, betCandy = 0) {
+  const chosen = REINDEERS.find((r) => r.id === pickId);
+  if (!chosen) return { ok: false, error: 'Tuần lộc không hợp lệ.' };
+
+  const stake = Math.max(0, Math.min(200, Math.floor(Number(betCandy) || 0)));
+  const prof = ensureProfile(guildId, userId);
+  if (stake > 0 && prof.candyCanes < stake) {
+    return { ok: false, error: `Bạn không đủ Kẹo Gậy để cược (cần \`${stake}\` 🍬, hiện có \`${prof.candyCanes}\` 🍬).` };
+  }
+
+  const now = Date.now();
+  if (stake > 0) {
+    db.prepare('UPDATE christmas_profiles SET candyCanes = candyCanes - ?, updatedAt = ? WHERE guildId = ? AND userId = ?')
+      .run(stake, now, guildId, userId);
+  }
+
+  const racers = REINDEERS.map((r) => ({ ...r, pos: 4 + crypto.randomInt(7) }));
+  const winnerIdx = crypto.randomInt(racers.length);
+  racers[winnerIdx].pos = 12;
+  const winner = racers[winnerIdx];
+  const won = winner.id === chosen.id;
+
+  let payout = 0;
+  if (won) {
+    payout = stake > 0 ? Math.round(stake * 3.5) : 15;
+    db.prepare('UPDATE christmas_profiles SET candyCanes = candyCanes + ?, updatedAt = ? WHERE guildId = ? AND userId = ?')
+      .run(payout, now, guildId, userId);
+    triggerXmasBackup();
+  }
+
+  const tracks = racers.map((r) => {
+    const done = '═'.repeat(r.pos);
+    const left = '─'.repeat(Math.max(0, 12 - r.pos));
+    const mark = r.id === winner.id ? '🏆' : (r.id === chosen.id ? '👈' : '');
+    return `${r.emoji} \`${done}🦌${left}🏁\` **${r.name}** ${mark}`;
+  });
+
+  const updated = ensureProfile(guildId, userId);
+  return { ok: true, chosen, winner, won, stake, payout, tracks, remainingCandy: updated.candyCanes };
+}
+
+/* ==================== 4. CHRISTMAS WISH WALL ==================== */
+function createWish(guildId, userId, wishText) {
+  const clean = String(wishText || '').trim().slice(0, 220);
+  if (clean.length < 4) return { ok: false, error: 'Điều ước cần dài tối thiểu 4 ký tự.' };
+  const now = Date.now();
+  const info = db.prepare('INSERT INTO christmas_wishes (guildId, userId, wishText, blessCount, createdAt) VALUES (?, ?, ?, 0, ?)')
+    .run(guildId, userId, clean, now);
+  triggerXmasBackup();
+  return { ok: true, wish: db.prepare('SELECT * FROM christmas_wishes WHERE id = ?').get(info.lastInsertRowid) };
+}
+
+function getWish(wishId) {
+  return db.prepare('SELECT * FROM christmas_wishes WHERE id = ?').get(wishId) || null;
+}
+
+function blessWish(guildId, wishId, blesserId) {
+  const wish = getWish(wishId);
+  if (!wish || wish.guildId !== guildId) return { ok: false, error: 'Không tìm thấy điều ước này.' };
+  if (wish.userId === blesserId) return { ok: false, error: 'Bạn không thể tự thả sao chúc phúc cho điều ước của chính mình!' };
+
+  const now = Date.now();
+  const ins = db.prepare('INSERT OR IGNORE INTO christmas_wish_blessings (wishId, userId, blessedAt) VALUES (?, ?, ?)')
+    .run(wishId, blesserId, now);
+  if (!ins.changes) return { ok: false, error: 'Bạn đã thả sao chúc phúc cho điều ước này rồi!' };
+
+  db.prepare('UPDATE christmas_wishes SET blessCount = blessCount + 1 WHERE id = ?').run(wishId);
+  ensureProfile(guildId, wish.userId);
+  ensureProfile(guildId, blesserId);
+  db.prepare('UPDATE christmas_profiles SET candyCanes = candyCanes + 10, updatedAt = ? WHERE guildId = ? AND userId = ?').run(now, guildId, wish.userId);
+  db.prepare('UPDATE christmas_profiles SET candyCanes = candyCanes + 5, updatedAt = ? WHERE guildId = ? AND userId = ?').run(now, guildId, blesserId);
+  triggerXmasBackup();
+
+  return { ok: true, wish: getWish(wishId), wisherCandy: 10, blesserCandy: 5 };
+}
+
 module.exports = {
   STOCKING_COST,
   ORNAMENT_TYPES,
   STOCKING_POOL,
+  XMAS_BOSSES,
+  REINDEERS,
   getCountdown,
   ensureProfile,
   ensureTree,
@@ -797,5 +1059,13 @@ module.exports = {
   refreshAllPanels,
   startPanelScheduler,
   renderTreePng,
-  renderGreetingCardPng
+  renderGreetingCardPng,
+  ensureBoss,
+  buildBossHpBar,
+  attackBoss,
+  evaluateNaughtyNice,
+  runSleighRace,
+  createWish,
+  getWish,
+  blessWish
 };

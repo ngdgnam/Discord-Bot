@@ -266,6 +266,61 @@ module.exports = {
           components: [row]
         });
       }
+
+      if (kind === 'boss') {
+        const mode = parts[2] || 'snowball';
+        const res = xmas.attackBoss(gid, uid, mode);
+        if (!res.ok) {
+          const msg = res.error === 'cooldown'
+            ? `⏳ Chờ **${res.waitSec}s** nữa mới ném tiếp được nhé!`
+            : `❌ Bạn cần **${res.need} 🍬 Kẹo Gậy** để dùng Cầu Lửa Gừng (hiện có \`${res.current}\` 🍬).`;
+          return interaction.reply({ content: msg, flags: MessageFlags.Ephemeral });
+        }
+
+        let actionLine = '';
+        if (res.mode === 'buff') {
+          actionLine = `🛡️ <@${uid}> vừa bật **Buff Ấm Áp** (+25% sát thương cho đòn kế tiếp · +5 🍬)!`;
+        } else {
+          const critTxt = res.crit ? ' 💥 **CHÍ MẠNG!**' : '';
+          const buffTxt = res.hadBuff ? ' *(+25% Buff)*' : '';
+          actionLine = `${res.mode === 'fireball' ? '🔥' : '❄️'} <@${uid}> gây **${res.dmg} DMG**${critTxt}${buffTxt}!`;
+        }
+
+        if (res.defeated) {
+          const rewardLines = res.rewards.slice(0, 8).map((r) =>
+            `${r.isMvp ? '👑 **MVP** ' : '• '}<@${r.userId}> (\`${r.dealt} DMG\`) → +**${r.candy} 🍬** & +**${r.coins.toLocaleString('vi-VN')}** ${gzw.currency.emoji}`
+          );
+          await interaction.update(xmasCmd.buildBossPayload(client, interaction.guild, `🎉 **${res.defeatedBoss.emoji} ${res.defeatedBoss.name} ĐÃ BỊ HẠ GỤC!** Boss mới đã xuất hiện!`));
+          return interaction.followUp({
+            embeds: [gzwEmbed(client, {
+              color: 0xfacc15,
+              section: 'Boss Giáng Sinh Đã Bị Tiêu Diệt!',
+              title: `🏆 Chiến Thắng ${res.defeatedBoss.emoji} ${res.defeatedBoss.name}!`,
+              description: [
+                `🎯 Đòn kết liễu bởi <@${uid}> (${res.dmg} DMG)!`,
+                '',
+                rewardLines.join('\n')
+              ].join('\n')
+            })],
+            allowedMentions: { users: res.rewards.map((r) => r.userId) }
+          });
+        }
+
+        return interaction.update(xmasCmd.buildBossPayload(client, interaction.guild, actionLine));
+      }
+
+      if (kind === 'wish') {
+        const wishId = Number(parts[2]);
+        const res = xmas.blessWish(gid, wishId, uid);
+        if (!res.ok) {
+          return interaction.reply({ content: `❌ ${res.error}`, flags: MessageFlags.Ephemeral });
+        }
+        await interaction.update(xmasCmd.buildWishPayload(client, interaction.guild, res.wish));
+        return interaction.followUp({
+          content: `✨ Bạn vừa thả sao chúc phúc cho điều ước của <@${res.wish.userId}>! (+**${res.blesserCandy} 🍬** cho bạn & +**${res.wisherCandy} 🍬** cho người ước!)`,
+          flags: MessageFlags.Ephemeral
+        });
+      }
     } catch (err) {
       if (isIgnorableRace(err)) return;
       console.error('[christmasInteractions] Lỗi:', err);
