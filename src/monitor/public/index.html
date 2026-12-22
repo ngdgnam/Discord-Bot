@@ -1,249 +1,268 @@
 <!DOCTYPE html>
-<html lang="vi" data-accent="violet">
+<html lang="vi" class="dark" data-accent="ice" style="color-scheme: dark;">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#7c3aed">
-  <meta name="description" content="GZW Bot Dashboard — Bảng điều khiển thời gian thực, Trình phát nhạc Live DAVE E2EE, Thư viện lệnh, Quản trị Server & Giám sát 24/7.">
+  <meta name="theme-color" content="#000000">
+  <meta name="description" content="GZW Bot — Hệ thống quản trị, bảo vệ Anti-Nuke, Nhạc Live DAVE E2EE, tự động đồng bộ Audit Log & giải trí toàn diện cho cộng đồng Discord. Powered By HQMT - GZW Team.">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="GZW Bot • Control Center &amp; Live Dashboard">
-  <meta property="og:description" content="Trung tâm điều khiển, thư viện lệnh, trình phát nhạc Live và giám sát thời gian thực của GZW Bot.">
-  <title>GZW Bot • Control Center &amp; Dashboard</title>
+  <meta property="og:site_name" content="GZW Bot">
+  <meta property="og:title" content="GZW Bot — Hệ Thống Điều Khiển & Bảo Vệ Discord">
+  <meta property="og:description" content="Trung tâm điều khiển thời gian thực, thư viện 99+ Slash Commands, Nhạc Live DAVE E2EE, Anti-Nuke & Giám sát 24/7. Powered By HQMT - GZW Team.">
+  <title>GZW Bot — Hệ Thống Điều Khiển &amp; Giám Sát Discord</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
-  <link rel="stylesheet" href="/styles.css?v=2.27.0">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="/styles.css?v=3.2.0">
 </head>
 <body data-status="starting" class="app-shell-body">
-  <!-- Ambient Background -->
+  <!-- Pitch-Black Obsidian Grid + Ambient Bokeh Canvas -->
   <div class="bg-canvas" aria-hidden="true">
     <div class="bg-grid"></div>
-    <div class="bg-orb orb-1"></div>
-    <div class="bg-orb orb-2"></div>
-    <div class="bg-orb orb-3"></div>
+    <canvas id="ambientBokehCanvas" class="ambient-bokeh"></canvas>
+    <div class="bg-vignette"></div>
   </div>
 
-  <!-- Preloader -->
-  <div id="loader" aria-hidden="true">
+  <!-- Glowing Cyan-Ice Mouse Cursor Trail -->
+  <canvas id="cursorTrailCanvas" class="cursor-trail-canvas" aria-hidden="true"></canvas>
+
+  <!-- Cinematic GZW Hex-Core Splash Intro -->
+  <div id="gzwSplash" class="gzw-splash" aria-hidden="true">
+    <div class="splash-emblem">
+      <svg viewBox="0 0 220 220" width="176" height="176" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="splashGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#a5b4fc"/>
+            <stop offset="50%" stop-color="#38bdf8"/>
+            <stop offset="100%" stop-color="#34d399"/>
+          </linearGradient>
+          <filter id="splashGlow" x="-30%" y="-30%" width="160%" height="160%">
+            <feGaussianBlur stdDeviation="6" result="blur"/>
+            <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
+        </defs>
+        <polygon points="110,18 190,64 190,156 110,202 30,156 30,64" stroke="url(#splashGrad)" stroke-width="3.5" fill="rgba(129,140,248,0.06)" filter="url(#splashGlow)"/>
+        <polygon points="110,34 176,72 176,148 110,186 44,148 44,72" stroke="rgba(255,255,255,0.16)" stroke-width="1.2" stroke-dasharray="6 5"/>
+        <text x="110" y="122" text-anchor="middle" font-family="'Plus Jakarta Sans', sans-serif" font-size="46" font-weight="800" letter-spacing="2" fill="#ffffff" filter="url(#splashGlow)">GZW</text>
+        <text x="110" y="144" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="600" letter-spacing="4" fill="#94a3b8">KOSMOS</text>
+      </svg>
+    </div>
+    <button type="button" id="splashSkipBtn" class="splash-skip-btn">BỎ QUA INTRO →</button>
+  </div>
+
+  <!-- Preloader (compatibility hook for app.js) -->
+  <div id="loader" aria-hidden="true" hidden>
     <div class="loader-ring"></div>
     <div class="loader-label">GZW Control Center</div>
   </div>
 
-  <!-- Mobile Sidebar Backdrop -->
+  <!-- Mobile Sidebar Backdrop & Drawer -->
   <div id="sidebarBackdrop" class="sidebar-backdrop" aria-hidden="true"></div>
+  <aside id="appSidebar" class="app-sidebar" aria-label="Điều hướng GZW">
+    <div class="sidebar-head">
+      <a href="#hero" class="brand">
+        <div class="brand-avatar-wrap">
+          <img id="botAvatar" class="brand-avatar" alt="GZW Bot" hidden>
+          <div id="botAvatarFallback" class="brand-avatar-fallback">GZW</div>
+        </div>
+        <div style="min-width:0">
+          <div class="brand-name" id="botName">GZW Bot</div>
+          <div class="brand-status" role="status" aria-live="polite">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="statusText">Đang đồng bộ...</span>
+          </div>
+        </div>
+      </a>
+      <button type="button" id="sidebarCloseBtn" class="sidebar-close-btn" aria-label="Đóng menu">✕</button>
+    </div>
+    <div class="sidebar-scroll">
+      <div class="side-group-label">Điều Hướng</div>
+      <nav class="side-nav">
+        <a href="#hero" class="side-link active" data-title="Tổng Quan"><span>Tổng quan</span></a>
+        <a href="#commands" class="side-link" data-title="Tài Liệu Lệnh"><span>Tài liệu lệnh</span></a>
+        <a href="#architecture" class="side-link" data-title="Kiến Trúc Hệ Thống"><span>Kiến trúc</span></a>
+        <a href="#musicLive" class="side-link" data-title="Nhạc Live"><span>Nhạc Live</span><span class="side-pill">LIVE</span></a>
+        <a href="#features" class="side-link" data-title="Hệ Sinh Thái"><span>Tính năng</span></a>
+        <a href="#updates" class="side-link" data-title="Bản Cập Nhật"><span>Bản cập nhật</span></a>
+        <a href="#systemSec" class="side-link" data-title="Giám Sát 24/7"><span>Giám sát 24/7</span></a>
+        <a href="#connect" class="side-link" data-title="Cộng Đồng & API"><span>Cộng đồng &amp; API</span></a>
+      </nav>
+    </div>
+    <div class="sidebar-foot">
+      <div class="side-health-card">
+        <div class="side-health-row"><span>☁️ Snapshot Backup</span><strong class="ok-txt">Auto Sync</strong></div>
+        <div class="side-health-row"><span>🔐 Voice DAVE</span><strong class="ok-txt">E2EE Ready</strong></div>
+      </div>
+    </div>
+  </aside>
 
-  <!-- App Shell: Fixed Sidebar + Workspace -->
-  <div class="app-shell">
-    <!-- Left Navigation Sidebar (inspired by fuma-nama / Sylo / djs-next-dashboard) -->
-    <aside id="appSidebar" class="app-sidebar" aria-label="Điều hướng Control Center">
-      <div class="sidebar-head">
-        <a href="#hero" class="brand">
-          <div class="brand-avatar-wrap">
-            <img id="botAvatar" class="brand-avatar" alt="GZW Bot" hidden>
-            <div id="botAvatarFallback" class="brand-avatar-fallback">GZW</div>
-          </div>
-          <div style="min-width:0">
-            <div class="brand-name" id="botName">GZW Bot</div>
-            <div class="brand-status" role="status" aria-live="polite">
-              <span class="status-dot" aria-hidden="true"></span>
-              <span id="statusText">Đang đồng bộ...</span>
-            </div>
-          </div>
+  <!-- Floating Obsidian Pill Navbar -->
+  <header class="navbar pill-navbar-wrap" id="navbar">
+    <div class="pill-navbar">
+      <div class="pill-nav-left">
+        <button type="button" id="sidebarToggleBtn" class="menu-toggle" aria-label="Mở menu">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <path id="menuIconPath" d="M4 6h16M4 12h16M4 18h16"></path>
+          </svg>
+        </button>
+        <a href="#hero" class="pill-brand">
+          <span class="pill-brand-star" aria-hidden="true">✦</span>
+          <span class="pill-brand-text">GZW Bot</span>
         </a>
-        <button type="button" id="sidebarCloseBtn" class="sidebar-close-btn" aria-label="Đóng thanh bên">✕</button>
+        <span class="topbar-crumb-hidden" id="topbarCrumb" hidden>Tổng Quan</span>
       </div>
 
-      <div class="sidebar-scroll">
-        <div class="side-group-label">Không Gian Chính</div>
-        <nav class="side-nav">
-          <a href="#hero" class="side-link active" data-title="Tổng Quan Hệ Thống">
-            <span class="side-ico">⚡</span><span>Tổng quan</span>
-          </a>
-          <a href="#musicLive" class="side-link" data-title="Trình Phát Nhạc Live">
-            <span class="side-ico">🎵</span><span>Nhạc Live</span>
-            <span class="side-pill">LIVE</span>
-          </a>
-          <a href="#features" class="side-link" data-title="Hệ Sinh Thái Modules">
-            <span class="side-ico">🧩</span><span>Modules &amp; Tính năng</span>
-          </a>
-        </nav>
+      <nav class="pill-nav-links" aria-label="Điều hướng chính">
+        <a href="#hero" class="pill-link active">Tổng quan</a>
+        <a href="#commands" class="pill-link">Tài liệu lệnh</a>
+        <a href="#architecture" class="pill-link">Kiến trúc</a>
+        <a href="#musicLive" class="pill-link">Nhạc Live</a>
+        <a href="#updates" class="pill-link">Cập nhật</a>
+        <a href="#systemSec" class="pill-link">Giám sát</a>
+        <a id="navDiscordPill" href="https://discord.gg/ZmSHyCZPYt" target="_blank" rel="noopener noreferrer" class="pill-link pill-discord">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994.021-.041.001-.09-.041-.106a13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028z"/>
+          </svg>
+          <span>Discord</span>
+        </a>
+      </nav>
 
-        <div class="side-group-label">Công Cụ &amp; Dữ Liệu</div>
-        <nav class="side-nav">
-          <a href="#commands" class="side-link" data-title="Thư Viện Slash Commands">
-            <span class="side-ico">📚</span><span>Thư viện lệnh</span>
-          </a>
-          <a href="#updates" class="side-link" data-title="Nhật Ký Cập Nhật">
-            <span class="side-ico">🚀</span><span>Bản cập nhật</span>
-          </a>
-          <a href="#systemSec" class="side-link" data-title="Giám Sát Hạ Tầng 24/7">
-            <span class="side-ico">🛡️</span><span>Giám sát 24/7</span>
-          </a>
-          <a href="#connect" class="side-link" data-title="Cộng Đồng &amp; System API">
-            <span class="side-ico">🌐</span><span>Cộng đồng &amp; API</span>
-          </a>
-        </nav>
-
-        <div class="side-group-label">Chủ Đề Giao Diện</div>
-        <div class="accent-picker" role="group" aria-label="Chọn màu chủ đạo">
-          <button type="button" class="accent-dot dot-violet active" data-set-accent="violet" title="Cosmic Violet"></button>
-          <button type="button" class="accent-dot dot-cyan" data-set-accent="cyan" title="Cyber Cyan"></button>
-          <button type="button" class="accent-dot dot-emerald" data-set-accent="emerald" title="Emerald Pulse"></button>
-          <button type="button" class="accent-dot dot-rose" data-set-accent="rose" title="Sunset Rose"></button>
+      <div class="pill-nav-right">
+        <button type="button" id="cmdkTrigger" class="pill-icon-btn" title="Tìm nhanh (Ctrl+K)" aria-label="Tìm kiếm nhanh (Ctrl+K)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <kbd>⌘K</kbd>
+        </button>
+        <button type="button" id="logoutBtn" class="btn btn-glass btn-sm" hidden>Đăng xuất</button>
+        <a id="navInviteBtn" href="https://discord.gg/ZmSHyCZPYt" target="_blank" rel="noopener noreferrer" class="pill-cta-btn">
+          <span>Vào GZW</span>
+          <span aria-hidden="true">↗</span>
+        </a>
+        <div class="pill-avatar-ring" title="GZW Bot">
+          <img id="navBotAvatar" class="pill-avatar-img" alt="GZW Bot" hidden>
+          <span id="navBotFallback" class="pill-avatar-glyph">G</span>
         </div>
+        <button type="button" id="menuToggle" hidden aria-hidden="true"></button>
+      </div>
+    </div>
+    <div id="mobileMenu" class="mobile-menu" hidden></div>
+  </header>
+
+  <!-- Main Workspace -->
+  <div class="app-main">
+    <main class="workspace-container">
+      <!-- Token Login Gate -->
+      <div id="loginWrap" class="login-wrap" hidden>
+        <form id="login" class="card login-card spotlight-card">
+          <div class="login-icon">🔐</div>
+          <h2>Khu Vực Quản Trị GZW</h2>
+          <p>Trang trạng thái này đang được bảo vệ bằng mật khẩu. Nhập mã truy cập để xem toàn bộ số liệu trực tiếp.</p>
+          <div class="login-row" style="margin-bottom:8px">
+            <input id="ownerId" class="input" type="text" inputmode="numeric" placeholder="Discord ID (chỉ nhập nếu dùng mã Chủ sở hữu)">
+          </div>
+          <div class="login-row">
+            <input id="token" class="input" type="password" autocomplete="current-password" required placeholder="Nhập DASHBOARD_TOKEN...">
+            <button type="submit" class="btn btn-white">Mở khoá</button>
+          </div>
+          <p id="loginError" role="alert"></p>
+        </form>
       </div>
 
-      <div class="sidebar-foot">
-        <div class="side-health-card">
-          <div class="side-health-row">
-            <span>☁️ Cloud Backup</span>
-            <strong class="ok-txt">Auto Sync</strong>
-          </div>
-          <div class="side-health-row">
-            <span>🔐 Voice DAVE</span>
-            <strong class="ok-txt">E2EE Ready</strong>
-          </div>
-        </div>
-      </div>
-    </aside>
-
-    <!-- Main Workspace Area -->
-    <div class="app-main">
-      <!-- Sticky Command Topbar -->
-      <header class="navbar app-topbar" id="navbar">
-        <div class="topbar-inner">
-          <div class="topbar-left">
-            <button type="button" id="sidebarToggleBtn" class="menu-toggle" aria-label="Mở menu">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-                <path id="menuIconPath" d="M4 6h16M4 12h16M4 18h16"></path>
-              </svg>
-            </button>
-            <div class="topbar-breadcrumb">
-              <span class="crumb-root">GZW</span>
-              <span class="crumb-sep">/</span>
-              <strong id="topbarCrumb">Tổng Quan Hệ Thống</strong>
-            </div>
-          </div>
-
-          <button type="button" id="cmdkTrigger" class="cmdk-trigger" aria-label="Tìm kiếm nhanh (Ctrl+K)">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-              <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-            </svg>
-            <span>Tìm nhanh lệnh hoặc mục...</span>
-            <kbd>Ctrl K</kbd>
-          </button>
-
-          <div class="nav-actions">
-            <button type="button" id="logoutBtn" class="btn btn-glass btn-sm" hidden>Đăng xuất</button>
-            <a id="navInviteBtn" href="https://discord.gg/ZmSHyCZPYt" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm shine">Tham gia GZW</a>
-            <button type="button" id="menuToggle" hidden aria-hidden="true"></button>
-          </div>
-        </div>
-        <div id="mobileMenu" class="mobile-menu" hidden></div>
-      </header>
-
-      <main class="workspace-container">
-        <!-- Token Login Gate -->
-        <div id="loginWrap" class="login-wrap" hidden>
-          <form id="login" class="card login-card">
-            <div class="login-icon">🔐</div>
-            <h2>Khu Vực Quản Trị GZW</h2>
-            <p>Trang trạng thái này đang được bảo vệ bằng mật khẩu. Nhập mã truy cập để xem toàn bộ số liệu trực tiếp.</p>
-            <div class="login-row" style="margin-bottom:8px">
-              <input id="ownerId" class="input" type="text" inputmode="numeric" placeholder="Discord ID (chỉ nhập nếu dùng mã Chủ sở hữu)">
-            </div>
-            <div class="login-row">
-              <input id="token" class="input" type="password" autocomplete="current-password" required placeholder="Nhập DASHBOARD_TOKEN...">
-              <button type="submit" class="btn btn-primary shine">Mở khoá</button>
-            </div>
-            <p id="loginError" role="alert"></p>
-          </form>
-        </div>
-
-        <!-- Main Dashboard Content -->
-        <div id="content">
-          <!-- Hero Bento Section -->
-          <section id="hero" class="hero-sec">
-            <div class="hero-grid">
-              <div>
-                <span class="pill-badge">
-                  <span>✦ GZW Next-Gen Control Center</span>
-                  <span class="ver-tag" id="versionBadge">v2.26.0</span>
-                </span>
-                <h1 class="hero-title">
-                  Điều khiển toàn bộ cộng đồng với <span class="accent">GZW Bot</span>
-                </h1>
-                <p class="hero-desc">
-                  Nền tảng Bot Discord thế hệ mới: Nhạc chất lượng cao chuẩn DAVE E2EE &amp; Rythm, Nối Từ 60.000+ từ, Autoresponder &amp; Tags Cloud Sync, Custom Role, Donation Tiers, TempVoice, TTS 14 ngôn ngữ, Ma Sói 2.0, Tarot 78 lá &amp; Anti-Nuke 24/7.
-                </p>
-                <div class="hero-cta">
-                  <a href="#commands" class="btn btn-primary shine">📚 Thư viện Lệnh</a>
-                  <a href="#musicLive" class="btn btn-glass">🎵 Nhạc Live</a>
-                  <a id="heroDiscordBtn" href="https://discord.gg/ZmSHyCZPYt" target="_blank" rel="noopener noreferrer" class="btn btn-discord shine">
-                    Cộng Đồng GZW
-                  </a>
-                  <a id="heroInviteBtn" href="https://discord.gg/ZmSHyCZPYt" target="_blank" rel="noopener noreferrer" class="btn btn-glass">
-                    Mời Bot
-                  </a>
-                </div>
-                <div class="hero-mini-metrics">
-                  <div class="hero-mini-item">
-                    <strong class="num" id="heroMembers">–</strong>
-                    <span>Thành viên phục vụ</span>
-                  </div>
-                  <div class="hero-mini-item">
-                    <strong class="num" id="heroCommands">–</strong>
-                    <span>Slash Commands</span>
-                  </div>
-                  <div class="hero-mini-item">
-                    <strong class="num" id="heroPing">–</strong>
-                    <span>Độ trễ Gateway</span>
-                  </div>
-                  <div class="hero-mini-item">
-                    <strong class="num" id="heroGuilds">–</strong>
-                    <span>Máy chủ hoạt động</span>
-                  </div>
-                </div>
+      <!-- Main Content -->
+      <div id="content">
+        <!-- HERO SECTION -->
+        <section id="hero" class="hero-sec">
+          <div class="hero-grid">
+            <div class="hero-copy">
+              <div class="hero-status-pill">
+                <span class="status-dot" aria-hidden="true"></span>
+                <span>GZW Kosmos Ecosystem • Miễn phí 100%</span>
+                <span class="ver-tag" id="versionBadge">v3.0.0</span>
               </div>
 
-              <!-- Floating Live Telemetry Card -->
-              <div class="hero-panel">
-                <div class="hero-panel-glow" aria-hidden="true"></div>
-                <div class="card live-card">
-                  <div class="live-top">
+              <h1 class="hero-title">
+                Trung tâm điều khiển<br>
+                <span class="hero-title-grad">thế hệ mới</span> cho GZW.
+              </h1>
+
+              <p class="hero-desc">
+                Nền tảng Bot Discord đồng bộ cho cộng đồng <strong>GZW</strong>: phòng thủ Anti-Nuke &amp; tự ghi bù Audit Log khi offline, tự động xuất video TikTok/YouTube, Nhạc Live chuẩn <strong>DAVE E2EE</strong>, Nông Trại Zeus, Nối Từ 60.000+ từ &amp; Sao lưu Cloud 24/7.
+              </p>
+
+              <div class="hero-cta">
+                <a id="heroDiscordBtn" href="https://discord.gg/ZmSHyCZPYt" target="_blank" rel="noopener noreferrer" class="btn-grad-primary">
+                  <span>Tham gia GZW</span>
+                  <span aria-hidden="true">↗</span>
+                </a>
+                <a href="#commands" class="btn-pill-dark">
+                  <span class="mono-ico">&gt;_</span>
+                  <span>Thư viện 99+ lệnh</span>
+                </a>
+                <a id="heroInviteBtn" href="https://discord.gg/ZmSHyCZPYt" target="_blank" rel="noopener noreferrer" class="btn-pill-dark">
+                  <span>Mời Bot</span>
+                </a>
+              </div>
+
+              <div class="hero-cmd-row">
+                <button type="button" id="copyQuickCmdBtn" class="cmd-copy-pill" data-copy="/help">
+                  <span class="cmd-dollar">$</span>
+                  <code>/help</code>
+                  <span class="cmd-copy-ico" title="Sao chép lệnh">⧉</span>
+                </button>
+              </div>
+
+              <div class="hero-foot-meta">
+                <span>Ping <strong id="heroPing">–</strong></span>
+                <span>·</span>
+                <span><strong id="heroCommands">–</strong> Slash Commands</span>
+                <span>·</span>
+                <span><strong id="heroMembers">–</strong> Thành viên</span>
+                <span>·</span>
+                <span><strong id="heroGuilds">–</strong> Máy chủ</span>
+              </div>
+            </div>
+
+            <!-- Right Side: Unified GZW Flagship Telemetry Hub (3D Tilt) -->
+            <div class="hero-showcase hero-showcase-single" id="heroShowcase">
+              <div class="showcase-card showcase-gzw spotlight-card" data-tilt>
+                <div class="showcase-head">
+                  <span class="showcase-dot dot-violet"></span>
+                  <span class="showcase-label">GZW TELEMETRY HUB</span>
+                  <span class="showcase-badge badge-mint" id="liveChipText">LIVE</span>
+                </div>
+
+                <div class="showcase-inner">
+                  <div class="live-bot-row">
                     <div class="live-bot-info">
                       <img id="heroAvatar" class="live-bot-avatar" alt="GZW Avatar" hidden>
                       <div id="heroAvatarFallback" class="live-bot-avatar brand-avatar-fallback">GZW</div>
                       <div>
-                        <div style="font-weight:800;font-size:16px" id="heroBotTag">GZW Bot</div>
-                        <div style="font-size:12.5px;color:var(--muted)" id="heroNodeMeta">Node.js • Đồng bộ trực tiếp</div>
+                        <div class="live-bot-name" id="heroBotTag">GZW Bot</div>
+                        <div class="live-bot-sub" id="heroNodeMeta">Node.js • Đồng bộ trực tiếp</div>
                       </div>
                     </div>
-                    <span class="live-chip">
-                      <span class="status-dot" aria-hidden="true"></span>
-                      <span id="liveChipText">Đang kết nối</span>
-                    </span>
                   </div>
 
-                  <div class="clock-label">Tổng thời gian trực tuyến tích luỹ</div>
+                  <div class="clock-label">TỔNG THỜI GIAN TRỰC TUYẾN</div>
                   <div class="clock-display num" id="clock" aria-live="off">–</div>
                   <p class="hero-sub" id="heroSub">Đang đồng bộ số liệu phiên chạy...</p>
 
                   <div class="trace-box">
                     <div class="trace-head">
-                      <strong>Biểu đồ độ trễ Gateway</strong>
-                      <span id="traceBadge">Cập nhật mỗi 10s</span>
+                      <strong>Gateway Latency</strong>
+                      <span id="traceBadge">10s</span>
                     </div>
                     <svg class="trace-svg" id="traceSvg" viewBox="0 0 600 110" preserveAspectRatio="none" role="img" aria-label="Biểu đồ ping trực tiếp">
                       <defs>
                         <linearGradient id="pingStroke" x1="0%" y1="0%" x2="100%" y2="0%">
-                          <stop offset="0%" stop-color="#a855f7"></stop>
-                          <stop offset="55%" stop-color="#ec4899"></stop>
-                          <stop offset="100%" stop-color="#38bdf8"></stop>
+                          <stop offset="0%" stop-color="#818cf8"></stop>
+                          <stop offset="50%" stop-color="#38bdf8"></stop>
+                          <stop offset="100%" stop-color="#34d399"></stop>
                         </linearGradient>
                         <linearGradient id="pingFill" x1="0%" y1="0%" x2="0%" y2="100%">
-                          <stop offset="0%" stop-color="#a855f7" stop-opacity="0.34"></stop>
-                          <stop offset="100%" stop-color="#a855f7" stop-opacity="0.01"></stop>
+                          <stop offset="0%" stop-color="#818cf8" stop-opacity="0.32"></stop>
+                          <stop offset="100%" stop-color="#34d399" stop-opacity="0.01"></stop>
                         </linearGradient>
                       </defs>
                       <line x1="0" y1="30" x2="600" y2="30"></line>
@@ -253,265 +272,577 @@
                     </svg>
                     <p class="trace-note" id="traceNote">Đang chờ số liệu ping...</p>
                   </div>
+
+                  <div class="hub-chip-grid">
+                    <div class="hub-chip"><span class="chk">✓</span> Anti-Nuke &amp; Audit Bù</div>
+                    <div class="hub-chip"><span class="chk">✓</span> Auto Video Export</div>
+                    <div class="hub-chip"><span class="chk">✓</span> Nhạc DAVE E2EE</div>
+                    <div class="hub-chip"><span class="chk">✓</span> Cloud Backup 3 Lớp</div>
+                  </div>
+                </div>
+
+                <div class="showcase-foot">
+                  <span class="showcase-foot-txt">Powered By HQMT - GZW Team</span>
+                  <span class="showcase-pill-ok">24/7 READY</span>
                 </div>
               </div>
             </div>
-
-            <!-- 8 Live KPI Tiles -->
-            <div class="kpi-grid reveal">
-              <div class="kpi-card"><span class="kpi-label">Ping</span><span class="kpi-val num" id="sPing">–</span></div>
-              <div class="kpi-card"><span class="kpi-label">Online liên tục</span><span class="kpi-val num" id="sConnected">–</span></div>
-              <div class="kpi-card"><span class="kpi-label">Máy chủ</span><span class="kpi-val num" id="sGuilds">–</span></div>
-              <div class="kpi-card"><span class="kpi-label">Thành viên</span><span class="kpi-val num" id="sMembers">–</span></div>
-              <div class="kpi-card"><span class="kpi-label">Tổng lệnh</span><span class="kpi-val num" id="sCommands">–</span></div>
-              <div class="kpi-card"><span class="kpi-label">RAM (RSS)</span><span class="kpi-val num" id="sMem">–</span></div>
-              <div class="kpi-card"><span class="kpi-label">Tự phục hồi</span><span class="kpi-val num" id="sRecoveries">–</span></div>
-              <div class="kpi-card"><span class="kpi-label">Shard</span><span class="kpi-val num" id="sShards">–</span></div>
-            </div>
-          </section>
-
-          <!-- Live Music Studio Widget -->
-          <section id="musicLive" class="block">
-            <div class="sec-head-inline reveal">
-              <div>
-                <span class="sec-kicker">GZW Music Studio • Realtime</span>
-                <h2>Trình Phát Nhạc Trực Tiếp</h2>
-              </div>
-              <span id="musicEngineBadge" class="engine-badge">Đang kiểm tra động cơ âm thanh...</span>
-            </div>
-            <div id="musicLiveBody" class="music-live-wrap reveal"></div>
-          </section>
-
-          <!-- Features Bento Grid -->
-          <section id="features" class="block">
-            <div class="sec-head reveal">
-              <span class="sec-kicker">Hệ sinh thái 2026</span>
-              <h2>Modules Tích Hợp Toàn Diện</h2>
-              <p>Thiết kế dạng subcommand gọn gàng, giao diện GZW đồng bộ và sao lưu đám mây tự động 100%.</p>
-            </div>
-
-            <div class="features-grid">
-              <article class="feature-card shine reveal">
-                <div>
-                  <div class="feat-header">
-                    <div class="feat-ico">🎵</div>
-                    <span class="feat-stat-pill">DAVE E2EE + Rythm</span>
-                  </div>
-                  <h3>Âm Nhạc 24/7 &amp; TTS 14 Ngôn Ngữ</h3>
-                  <p>Phát nhạc chống đứt mạng bộ đệm 4MB, 7 hiệu ứng Bassboost/Nightcore/8D, playskip, playtop, voteskip, lưu bài yêu thích &amp; đọc văn bản TTS miễn phí.</p>
-                </div>
-                <div class="feat-tags"><span class="tag">/music play</span><span class="tag">/music filter</span><span class="tag">/music playskip</span><span class="tag">/music tts</span></div>
-              </article>
-
-              <article class="feature-card shine reveal">
-                <div>
-                  <div class="feat-header">
-                    <div class="feat-ico">🔗</div>
-                    <span class="feat-stat-pill" id="statWerewolf">60.000+ Từ &amp; Games</span>
-                  </div>
-                  <h3>Nối Từ 60k+, Ma Sói 2.0 &amp; Tarot</h3>
-                  <p>Nối từ 3 độ khó Bot &amp; PvP kèm kho từ đóng góp Cloud Sync, Ma Sói 2.0 phòng riêng có ảnh, Tarot 78 lá Rider-Waite, Cactpot, Dungeon &amp; Pet RPG.</p>
-                </div>
-                <div class="feat-tags"><span class="tag">/noitu-add</span><span class="tag">/werewolf</span><span class="tag">/tarot</span><span class="tag">/arcade</span></div>
-              </article>
-
-              <article class="feature-card shine reveal">
-                <div>
-                  <div class="feat-header">
-                    <div class="feat-ico">🤖</div>
-                    <span class="feat-stat-pill" id="statPets">Cloud Sync 3 Lớp</span>
-                  </div>
-                  <h3>Autoresponder, Embed, Button &amp; Tags</h3>
-                  <p>Tạo phản hồi tự động, thẻ Custom Embed, nút bấm tương tác &amp; Server Tags tái sử dụng — tự động đồng bộ Cloud Backup an toàn kể cả khi xoá sạch file.</p>
-                </div>
-                <div class="feat-tags"><span class="tag">/setup autoresponder</span><span class="tag">/setup embed</span><span class="tag">/setup button</span><span class="tag">/setup tag</span></div>
-              </article>
-
-              <article class="feature-card shine reveal">
-                <div>
-                  <div class="feat-header">
-                    <div class="feat-ico">💎</div>
-                    <span class="feat-stat-pill" id="statOrders">Kinh Tế &amp; Donate</span>
-                  </div>
-                  <h3>Custom Role, Donation &amp; Store VNĐ</h3>
-                  <p>Thành viên tự sửa tên/màu Custom Role riêng, theo dõi Donate tự động trao Role theo mốc, Store VNĐ 6 hạng Buyer, Redeem Code, Xổ số &amp; Giao dịch 2 chiều.</p>
-                </div>
-                <div class="feat-tags"><span class="tag">/server customrole</span><span class="tag">/coin donation</span><span class="tag">/store</span><span class="tag">/coin drop</span></div>
-              </article>
-
-              <article class="feature-card shine reveal">
-                <div>
-                  <div class="feat-header">
-                    <div class="feat-ico">🎙️</div>
-                    <span class="feat-stat-pill" id="statSocial">TempVoice &amp; Social</span>
-                  </div>
-                  <h3>TempVoice, Giveaway &amp; Counting</h3>
-                  <p>Phòng Voice tạm thời tự tạo kèm bảng điều khiển đầy đủ, Giveaway GZW nút đếm realtime, Counting tự đồng bộ sau restart, Tinder &amp; Confession ẩn danh.</p>
-                </div>
-                <div class="feat-tags"><span class="tag">/voice</span><span class="tag">/giveaway</span><span class="tag">/tinder</span><span class="tag">/social</span></div>
-              </article>
-
-              <article class="feature-card shine reveal">
-                <div>
-                  <div class="feat-header">
-                    <div class="feat-ico">🛡️</div>
-                    <span class="feat-stat-pill" id="statMembers">Bảo vệ 24/7</span>
-                  </div>
-                  <h3>Anti-Nuke &lt;7 Ngày, Network &amp; Sync</h3>
-                  <p>Tự động kick/ban tài khoản dưới 7 ngày, Auto Role, gán/gỡ Role hàng loạt, tra cứu DNS/Paping, ServerStats đếm mem &amp; đồng bộ toàn hệ thống 1 chạm.</p>
-                </div>
-                <div class="feat-tags"><span class="tag">/antinuke</span><span class="tag">/server sync</span><span class="tag">/server role</span><span class="tag">/server network</span></div>
-              </article>
-            </div>
-          </section>
-
-          <!-- Interactive Commands Explorer -->
-          <section id="commands" class="block">
-            <div class="sec-head reveal">
-              <span class="sec-kicker">Thư viện lệnh trực tiếp</span>
-              <h2>Khám Phá Toàn Bộ Lệnh Bot</h2>
-              <p id="cmdCountNote">Đang đồng bộ danh sách lệnh trực tiếp từ máy chủ...</p>
-            </div>
-
-            <div class="card cmd-shell reveal">
-              <div class="cmd-toolbar">
-                <div class="cmd-search-wrap">
-                  <svg class="search-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="11" cy="11" r="8"></circle>
-                    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-                  </svg>
-                  <input id="cmdSearch" class="input" type="search" placeholder="Tìm nhanh lệnh hoặc subcommand (vd: music, noitu, setup, server, coin)...">
-                </div>
-                <div class="view-switch" role="tablist" aria-label="Chế độ xem lệnh">
-                  <button type="button" id="viewAccBtn" class="view-btn active" data-view="accordion">Danh mục</button>
-                  <button type="button" id="viewGridBtn" class="view-btn" data-view="grid">Lưới chi tiết</button>
-                </div>
-              </div>
-              <div class="cmd-tabs" id="cmdTabs"></div>
-              <div id="cmdAccordion" class="accordion-list"></div>
-              <div id="cmdGrid" class="cmd-grid" hidden></div>
-            </div>
-          </section>
-
-          <!-- Live Changelog Section -->
-          <section id="updates" class="block">
-            <div class="sec-head reveal">
-              <span class="sec-kicker">Nhật ký phát triển</span>
-              <h2>Bản Cập Nhật Mới Nhất</h2>
-              <p>Theo dõi những tính năng mới, cải tiến và bản vá lỗi vừa được triển khai trên GZW Bot.</p>
-            </div>
-            <div id="changelogList" class="changelog-grid reveal"></div>
-          </section>
-
-          <!-- System Monitoring & Diagnostics -->
-          <section id="systemSec" class="block">
-            <div class="sec-head reveal">
-              <span class="sec-kicker">Giám sát 24/7</span>
-              <h2>Sức Khoẻ Hạ Tầng &amp; Nhật Ký</h2>
-              <p>Thông số kết nối Discord, cơ sở dữ liệu, sao lưu và các sự kiện hệ thống theo thời gian thực.</p>
-            </div>
-            <div class="diag-grid reveal">
-              <section class="card">
-                <div class="card-title">
-                  <span>Thông số hạ tầng</span>
-                  <button type="button" id="refreshNowBtn" class="btn btn-glass btn-sm">Làm mới</button>
-                </div>
-                <ul class="plain rows" id="system"></ul>
-              </section>
-
-              <section class="card">
-                <div class="card-title"><span>Báo cáo định kỳ &amp; Sự cố</span></div>
-                <div class="report-box" id="report" hidden>
-                  <p id="reportTitle" style="font-weight:700"></p>
-                  <p class="when" id="reportWhen"></p>
-                  <p class="when" id="reportNet"></p>
-                  <ul class="plain incidents" id="reportIssues"></ul>
-                </div>
-                <p class="empty" id="reportEmpty">Báo cáo đầu tiên sẽ xuất hiện sau vài phút kể từ lúc bot khởi động.</p>
-                <h3 style="margin:18px 0 10px;font-size:15.5px;font-weight:800">Nhật ký sự kiện gần đây</h3>
-                <ul class="plain incidents" id="incidents"></ul>
-              </section>
-            </div>
-          </section>
-
-          <!-- Connect & API Section -->
-          <section id="connect" class="block">
-            <div class="sec-head reveal">
-              <span class="sec-kicker">Kết nối &amp; API</span>
-              <h2>Cộng Đồng &amp; Trạng Thái Endpoints</h2>
-              <p>Tham gia máy chủ chính thức hoặc kiểm tra trực tiếp dữ liệu JSON thời gian thực.</p>
-            </div>
-            <div class="connect-grid reveal">
-              <div class="card card-hover connect-card shine">
-                <div class="connect-head">
-                  <div class="connect-icon discord-bg">
-                    <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994.021-.041.001-.09-.041-.106a13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028z"></path>
-                    </svg>
-                  </div>
-                  <div>
-                    <h3>GZW Community</h3>
-                    <p>Máy chủ Discord chính thức</p>
-                  </div>
-                </div>
-                <div class="connect-foot">
-                  <div class="connect-meta">
-                    <span style="display:inline-flex;align-items:center;gap:6px"><span class="status-dot" style="background:var(--ok)"></span><strong class="num" id="connectMembers">–</strong> thành viên</span>
-                    <span>•</span>
-                    <span class="num" id="connectChannels">– kênh</span>
-                  </div>
-                  <a id="connectDiscordBtn" href="https://discord.gg/ZmSHyCZPYt" target="_blank" rel="noopener noreferrer" class="btn btn-discord btn-sm">Vào Server</a>
-                </div>
-              </div>
-
-              <div class="card card-hover connect-card shine">
-                <div class="connect-head">
-                  <div class="connect-icon">⚡</div>
-                  <div>
-                    <h3>GZW System API</h3>
-                    <p>Endpoints JSON thời gian thực</p>
-                  </div>
-                </div>
-                <div class="connect-foot">
-                  <div class="connect-meta">
-                    <span>Phiên bản <strong id="connectVersion">v2.22.0</strong></span>
-                    <span>•</span>
-                    <span id="connectDbText">DB ổn định</span>
-                  </div>
-                  <div style="display:flex;gap:6px;flex-wrap:wrap">
-                    <a href="/health" target="_blank" rel="noopener noreferrer" class="btn btn-glass btn-sm">/health</a>
-                    <a href="/api/music" target="_blank" rel="noopener noreferrer" class="btn btn-glass btn-sm">/api/music</a>
-                    <a href="/api/status" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">/api/status</a>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          <section class="section" id="masterCard" hidden>
-            <div class="card">
-              <h3 style="margin-top:0">🔑 Quản Lý Tất Cả Mã Truy Cập (Chủ Sở Hữu Tối Cao)</h3>
-              <p class="empty" style="margin-top:0">Chỉ ID <code>1015763488938938388</code> với mã đặc biệt mới thấy và điều khiển được bảng này.</p>
-              <div class="login-row" style="margin-bottom:12px">
-                <input id="newTokenLabel" class="input" type="text" placeholder="Tên gợi nhớ (vd: Staff Duyệt Đơn)">
-                <button id="createTokenBtn" type="button" class="btn btn-primary">+ Tạo mã truy cập</button>
-              </div>
-              <p id="createdTokenOut" style="font-family:monospace;color:var(--ok);margin:8px 0"></p>
-              <ul class="plain kv-list" id="masterTokensList"></ul>
-            </div>
-          </section>
-        </div>
-      </main>
-
-      <footer class="site-footer">
-        <div class="workspace-container">
-          <div class="footer-bottom" style="border-top:0;padding-top:0">
-            <span>© 2026 HQMT • GZW Team. Không trực thuộc Discord Inc.</span>
-            <span id="updated">Đang đồng bộ dữ liệu...</span>
           </div>
-          <a id="footerInviteLink" href="https://discord.gg/ZmSHyCZPYt" hidden></a>
+
+          <!-- Section Divider -->
+          <div class="section-rule reveal">
+            <span>01 / THÔNG SỐ THỜI GIAN THỰC</span>
+            <span>TELEMETRY • SHARDS • RUNTIME</span>
+          </div>
+
+          <!-- 8 Live KPI Tiles -->
+          <div class="kpi-grid reveal">
+            <div class="kpi-card spotlight-card"><span class="kpi-label">Ping Gateway</span><span class="kpi-val num" id="sPing">–</span></div>
+            <div class="kpi-card spotlight-card"><span class="kpi-label">Online liên tục</span><span class="kpi-val num" id="sConnected">–</span></div>
+            <div class="kpi-card spotlight-card"><span class="kpi-label">Máy chủ</span><span class="kpi-val num" id="sGuilds">–</span></div>
+            <div class="kpi-card spotlight-card"><span class="kpi-label">Thành viên</span><span class="kpi-val num" id="sMembers">–</span></div>
+            <div class="kpi-card spotlight-card"><span class="kpi-label">Tổng lệnh</span><span class="kpi-val num" id="sCommands">–</span></div>
+            <div class="kpi-card spotlight-card"><span class="kpi-label">RAM (RSS)</span><span class="kpi-val num" id="sMem">–</span></div>
+            <div class="kpi-card spotlight-card"><span class="kpi-label">Tự phục hồi</span><span class="kpi-val num" id="sRecoveries">–</span></div>
+            <div class="kpi-card spotlight-card"><span class="kpi-label">Shard</span><span class="kpi-val num" id="sShards">–</span></div>
+          </div>
+        </section>
+
+        <!-- ARCHITECTURE MATRIX SECTION -->
+        <section id="architecture" class="block">
+          <div class="section-rule reveal">
+            <span>02 / KIẾN TRÚC &amp; CƠ CHẾ PHẢN ỨNG</span>
+            <span>EVENT PIPELINE • ZERO-LAG</span>
+          </div>
+
+          <div class="arch-head reveal">
+            <div class="hero-eyebrow">ATOMIC CONCURRENCY PIPELINE</div>
+            <h2>Ma Trận Hệ Thống GZW &amp; Cơ Chế Phản Ứng.</h2>
+            <p>Mọi sự kiện Gateway, Audit Log, luồng âm thanh và sao lưu đám mây đều được điều phối độc lập, đảm bảo tự phục hồi tức thì khi mất kết nối.</p>
+          </div>
+
+          <div class="arch-layout reveal">
+            <div class="arch-table-wrap spotlight-card">
+              <table class="arch-table">
+                <thead>
+                  <tr>
+                    <th>SỰ KIỆN / MODULE</th>
+                    <th>CHẾ ĐỘ</th>
+                    <th>CƠ CHẾ XỬ LÝ &amp; PHỤC HỒI</th>
+                    <th>LỆNH KÍCH HOẠT</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="mono-cell">GUILD_AUDIT_LOG_SYNC</td>
+                    <td class="latency-cell">Real-time + Bù</td>
+                    <td>Đồng bộ toàn bộ Audit Log &amp; tự ghi bù khi bot offline quay lại</td>
+                    <td><code>#logs</code></td>
+                  </tr>
+                  <tr>
+                    <td class="mono-cell">ANTINUKE_GUARD</td>
+                    <td class="latency-cell">&lt; 1ms</td>
+                    <td>Khoá tài khoản &lt;7 ngày, chống raid &amp; bảo vệ cấu trúc server</td>
+                    <td><code>/antinuke</code></td>
+                  </tr>
+                  <tr>
+                    <td class="mono-cell">VIDEO_AUTO_EXPORT</td>
+                    <td class="latency-cell">Auto Stream</td>
+                    <td>Xuất thẳng file .mp4 khi gửi link TikTok, YT Shorts, Reels, X</td>
+                    <td><code>/setup video-dl</code></td>
+                  </tr>
+                  <tr>
+                    <td class="mono-cell">MUSIC_DAVE_E2EE</td>
+                    <td class="latency-cell">4MB Buffer</td>
+                    <td>Âm thanh mã hoá DAVE E2EE, tự nối mạch &amp; fallback SoundCloud</td>
+                    <td><code>/music play</code></td>
+                  </tr>
+                  <tr>
+                    <td class="mono-cell">CLOUD_BACKUP_3L</td>
+                    <td class="latency-cell">Auto Sync</td>
+                    <td>Sao lưu SQLite + JSON tự động lên Discord &amp; khôi phục khi boot</td>
+                    <td><code>/server sync</code></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="arch-kpi-stack">
+              <div class="matrix-kpi spotlight-card">
+                <strong class="num">99+</strong>
+                <span>Slash Commands Tích Hợp</span>
+              </div>
+              <div class="matrix-kpi spotlight-card">
+                <strong class="num">24/7</strong>
+                <span>Giám Sát &amp; Tự Phục Hồi</span>
+              </div>
+              <div class="matrix-kpi spotlight-card">
+                <strong class="num">100%</strong>
+                <span>Đồng Bộ Audit Log Bù Offline</span>
+              </div>
+              <div class="matrix-kpi spotlight-card">
+                <strong class="num">Zero-Lag</strong>
+                <span>Node.js + SQLite WAL</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- LIVE MUSIC STUDIO -->
+        <section id="musicLive" class="block">
+          <div class="section-rule reveal">
+            <span>03 / TRÌNH PHÁT NHẠC LIVE</span>
+            <span>DAVE E2EE • AUDIO STUDIO</span>
+          </div>
+          <div class="sec-head-inline reveal">
+            <div>
+              <div class="hero-eyebrow">GZW MUSIC STUDIO // REALTIME</div>
+              <h2>Trình Phát Nhạc Trực Tiếp.</h2>
+            </div>
+            <span id="musicEngineBadge" class="engine-badge">Đang kiểm tra động cơ âm thanh...</span>
+          </div>
+          <div id="musicLiveBody" class="music-live-wrap reveal"></div>
+        </section>
+
+        <!-- FEATURES BENTO GRID -->
+        <section id="features" class="block">
+          <div class="section-rule reveal">
+            <span>04 / HỆ SINH THÁI MODULES</span>
+            <span>COMMUNITY • GAMES • AUTOMATION</span>
+          </div>
+          <div class="sec-head reveal">
+            <div class="hero-eyebrow">ALL-IN-ONE ECOSYSTEM</div>
+            <h2>Modules Tích Hợp Toàn Diện.</h2>
+            <p>Mọi tính năng được gộp nhóm subcommand tinh gọn, không vượt giới hạn lệnh Discord và hoàn toàn miễn phí cho cộng đồng GZW.</p>
+          </div>
+
+          <div class="features-grid">
+            <article class="feature-card spotlight-card reveal">
+              <div>
+                <div class="feat-header">
+                  <div class="feat-ico">🎵</div>
+                  <span class="feat-stat-pill">DAVE E2EE</span>
+                </div>
+                <h3>Âm Nhạc 24/7 &amp; TTS 14 Ngôn Ngữ</h3>
+                <p>Phát nhạc bộ đệm 4MB chống đứt luồng, 7 bộ lọc Bassboost/Nightcore/8D, playskip, voteskip, lưu bài yêu thích &amp; đọc văn bản TTS.</p>
+              </div>
+              <div class="feat-tags"><span class="tag">/music play</span><span class="tag">/music filter</span><span class="tag">/music tts</span></div>
+            </article>
+
+            <article class="feature-card spotlight-card reveal">
+              <div>
+                <div class="feat-header">
+                  <div class="feat-ico">🎬</div>
+                  <span class="feat-stat-pill">Auto Export</span>
+                </div>
+                <h3>Tự Xuất Video Link &amp; Audit Log Bù</h3>
+                <p>Gửi link TikTok, YouTube Shorts, Reels, X là xuất thẳng file video .mp4; tự đồng bộ toàn bộ Audit Log kể cả khi bot offline quay lại.</p>
+              </div>
+              <div class="feat-tags"><span class="tag">/setup video-dl</span><span class="tag">#logs sync</span></div>
+            </article>
+
+            <article class="feature-card spotlight-card reveal">
+              <div>
+                <div class="feat-header">
+                  <div class="feat-ico">🌾</div>
+                  <span class="feat-stat-pill" id="statPets">Zeus Economy</span>
+                </div>
+                <h3>Nông Trại, Bánh Quy, Lootbox &amp; Aura</h3>
+                <p>Trồng 6 loại cây thu hoạch Zeus Coin, mở Bánh Quy May Mắn, Rương Kho Báu Mythic, tặng Aura Gift &amp; tính Tổng Tài Sản Net Worth.</p>
+              </div>
+              <div class="feat-tags"><span class="tag">/explore farm</span><span class="tag">/inventory fortune</span><span class="tag">/balance</span></div>
+            </article>
+
+            <article class="feature-card spotlight-card reveal">
+              <div>
+                <div class="feat-header">
+                  <div class="feat-ico">🔗</div>
+                  <span class="feat-stat-pill" id="statWerewolf">60.000+ Từ</span>
+                </div>
+                <h3>Nối Từ 60k+, Ma Sói 2.0 &amp; Tarot</h3>
+                <p>Nối từ 3 độ khó Bot &amp; PvP đồng bộ kho từ Cloud, Ma Sói 2.0 phòng riêng có ảnh, Tarot 78 lá Rider-Waite, Chủ đề thảo luận &amp; Pet RPG.</p>
+              </div>
+              <div class="feat-tags"><span class="tag">/noitu-new</span><span class="tag">/werewolf</span><span class="tag">/tarot</span><span class="tag">/truth-or-dare</span></div>
+            </article>
+
+            <article class="feature-card spotlight-card reveal">
+              <div>
+                <div class="feat-header">
+                  <div class="feat-ico">🤖</div>
+                  <span class="feat-stat-pill" id="statOrders">Cloud Sync 3 Lớp</span>
+                </div>
+                <h3>Autoresponder, Embed, Button &amp; Tags</h3>
+                <p>Tạo phản hồi tự động, Custom Embed, Button Responder, Server Tags, Custom Role, Donation Tiers &amp; Ticket phân danh mục tự động.</p>
+              </div>
+              <div class="feat-tags"><span class="tag">/setup autoresponder</span><span class="tag">/setup tag</span><span class="tag">/server customrole</span></div>
+            </article>
+
+            <article class="feature-card spotlight-card reveal">
+              <div>
+                <div class="feat-header">
+                  <div class="feat-ico">🛡️</div>
+                  <span class="feat-stat-pill" id="statSocial">24/7 Guard</span>
+                </div>
+                <h3>Giveaway Pro, TempVoice &amp; Anti-Nuke</h3>
+                <p>Giveaway thanh tiến trình + DM người thắng + danh sách chỉ Host xem, TempVoice tự tạo, Counting tự đồng bộ, Anti-Nuke &amp; quản trị XP.</p>
+              </div>
+              <div class="feat-tags"><span class="tag">/giveaway</span><span class="tag">/voice</span><span class="tag">/antinuke</span><span class="tag">/rank</span></div>
+            </article>
+          </div>
+          <span id="statMembers" hidden></span>
+        </section>
+
+        <!-- INTERACTIVE COMMANDS EXPLORER -->
+        <section id="commands" class="block">
+          <div class="section-rule reveal">
+            <span>05 / DANH MỤC LỆNH &amp; TRA CỨU</span>
+            <span>SLASH COMMANDS /</span>
+          </div>
+          <div class="sec-head reveal">
+            <div class="hero-eyebrow">COMMAND REFERENCE // 99+ COMMANDS</div>
+            <h2>Tài liệu hệ thống lệnh.</h2>
+            <p id="cmdCountNote">Đang đồng bộ danh sách lệnh trực tiếp từ máy chủ...</p>
+          </div>
+
+          <div class="card cmd-shell spotlight-card">
+            <div class="cmd-toolbar">
+              <div class="cmd-search-wrap">
+                <svg class="search-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="11" cy="11" r="8"></circle>
+                  <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+                <input id="cmdSearch" class="input" type="search" placeholder="Tìm kiếm lệnh (ví dụ: music, explore, inventory, giveaway, setup)...">
+              </div>
+              <div class="view-switch" role="tablist" aria-label="Chế độ xem lệnh">
+                <button type="button" id="viewAccBtn" class="view-btn active" data-view="accordion">Danh Sách Lệnh</button>
+                <button type="button" id="viewGridBtn" class="view-btn" data-view="grid">Lưới Chi Tiết</button>
+              </div>
+            </div>
+            <div class="cmd-tabs" id="cmdTabs"></div>
+            <div id="cmdAccordion" class="accordion-list"></div>
+            <div id="cmdGrid" class="cmd-grid" hidden></div>
+          </div>
+        </section>
+
+        <!-- CHANGELOG -->
+        <section id="updates" class="block">
+          <div class="section-rule reveal">
+            <span>06 / NHẬT KÝ CẬP NHẬT</span>
+            <span>RELEASES • CHANGELOG</span>
+          </div>
+          <div class="sec-head reveal">
+            <div class="hero-eyebrow">CONTINUOUS DEPLOYMENT</div>
+            <h2>Bản Cập Nhật Mới Nhất.</h2>
+            <p>Theo dõi những tính năng mới, tối ưu hiệu năng và bản vá vừa được triển khai trên GZW Bot.</p>
+          </div>
+          <div id="changelogList" class="changelog-grid reveal"></div>
+        </section>
+
+        <!-- SYSTEM MONITORING -->
+        <section id="systemSec" class="block">
+          <div class="section-rule reveal">
+            <span>07 / GIÁM SÁT HẠ TẦNG 24/7</span>
+            <span>DIAGNOSTICS • INCIDENTS</span>
+          </div>
+          <div class="sec-head reveal">
+            <div class="hero-eyebrow">SYSTEM HEALTH // LIVE METRICS</div>
+            <h2>Sức Khoẻ Hạ Tầng &amp; Nhật Ký.</h2>
+            <p>Thông số kết nối Discord Gateway, cơ sở dữ liệu SQLite, Cloud Backup và các sự kiện hệ thống theo thời gian thực.</p>
+          </div>
+          <div class="diag-grid reveal">
+            <section class="card spotlight-card">
+              <div class="card-title">
+                <span>Thông số hạ tầng</span>
+                <button type="button" id="refreshNowBtn" class="btn btn-glass btn-sm">Làm mới</button>
+              </div>
+              <ul class="plain rows" id="system"></ul>
+            </section>
+
+            <section class="card spotlight-card">
+              <div class="card-title"><span>Báo cáo định kỳ &amp; Sự cố</span></div>
+              <div class="report-box" id="report" hidden>
+                <p id="reportTitle" style="font-weight:700"></p>
+                <p class="when" id="reportWhen"></p>
+                <p class="when" id="reportNet"></p>
+                <ul class="plain incidents" id="reportIssues"></ul>
+              </div>
+              <p class="empty" id="reportEmpty">Báo cáo đầu tiên sẽ xuất hiện sau vài phút kể từ lúc bot khởi động.</p>
+              <h3 style="margin:18px 0 10px;font-size:15px;font-weight:700">Nhật ký sự kiện gần đây</h3>
+              <ul class="plain incidents" id="incidents"></ul>
+            </section>
+          </div>
+        </section>
+
+        <!-- CONNECT & API -->
+        <section id="connect" class="block">
+          <div class="section-rule reveal">
+            <span>08 / KẾT NỐI &amp; ENDPOINTS</span>
+            <span>COMMUNITY • LIVE API</span>
+          </div>
+          <div class="connect-grid reveal">
+            <div class="card spotlight-card connect-card">
+              <div class="connect-head">
+                <div class="connect-icon discord-bg">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994.021-.041.001-.09-.041-.106a13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028z"/>
+                  </svg>
+                </div>
+                <div>
+                  <h3>GZW Community</h3>
+                  <p>Máy chủ Discord chính thức</p>
+                </div>
+              </div>
+              <div class="connect-foot">
+                <div class="connect-meta">
+                  <span style="display:inline-flex;align-items:center;gap:6px"><span class="status-dot" style="background:var(--ok)"></span><strong class="num" id="connectMembers">–</strong> thành viên</span>
+                  <span>•</span>
+                  <span class="num" id="connectChannels">– kênh</span>
+                </div>
+                <a id="connectDiscordBtn" href="https://discord.gg/ZmSHyCZPYt" target="_blank" rel="noopener noreferrer" class="btn-pill-dark btn-sm">Vào Server ↗</a>
+              </div>
+            </div>
+
+            <div class="card spotlight-card connect-card">
+              <div class="connect-head">
+                <div class="connect-icon">⚡</div>
+                <div>
+                  <h3>GZW System API</h3>
+                  <p>Endpoints JSON thời gian thực</p>
+                </div>
+              </div>
+              <div class="connect-foot">
+                <div class="connect-meta">
+                  <span>Phiên bản <strong id="connectVersion">v3.0.0</strong></span>
+                  <span>•</span>
+                  <span id="connectDbText">DB ổn định</span>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  <a href="/health" target="_blank" rel="noopener noreferrer" class="btn-pill-dark btn-sm">/health</a>
+                  <a href="/api/music" target="_blank" rel="noopener noreferrer" class="btn-pill-dark btn-sm">/api/music</a>
+                  <a href="/api/status" target="_blank" rel="noopener noreferrer" class="btn-pill-dark btn-sm">/api/status</a>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- CTA Banner -->
+          <div class="cta-banner spotlight-card reveal">
+            <h2>Sẵn Sàng Trải Nghiệm Cùng Cộng Đồng GZW.</h2>
+            <div class="cta-banner-actions">
+              <a href="https://discord.gg/ZmSHyCZPYt" target="_blank" rel="noopener noreferrer" class="btn-pill-dark">Tham Gia Server GZW ↗</a>
+              <a href="#commands" class="btn-pill-dark">Khám Phá 99+ Lệnh →</a>
+            </div>
+          </div>
+        </section>
+
+        <!-- GZW LEGAL & TRUST CENTER (Privacy Policy & Terms of Service) -->
+        <section id="legal" class="block">
+          <div class="section-rule reveal">
+            <span>09 / QUY CHUẨN CỘNG ĐỒNG &amp; PHÁP LÝ</span>
+            <span>PRIVACY • TERMS OF SERVICE</span>
+          </div>
+
+          <div class="legal-head reveal">
+            <div>
+              <div class="hero-eyebrow">GZW TRUST CENTER // TRANSPARENCY</div>
+              <h2>Bảo Mật &amp; Điều Khoản Sử Dụng.</h2>
+              <p>GZW Bot vận hành phi thương mại cho cộng đồng Discord, minh bạch dữ liệu lưu trữ và tuân thủ đầy đủ chính sách nhà phát triển Discord.</p>
+            </div>
+            <div class="legal-tabs" role="tablist" aria-label="Chuyển mục pháp lý">
+              <button type="button" class="legal-tab active" data-legal-tab="privacy" role="tab" aria-selected="true">🔒 Chính sách bảo mật</button>
+              <button type="button" class="legal-tab" data-legal-tab="terms" role="tab" aria-selected="false">📜 Điều khoản dịch vụ</button>
+            </div>
+          </div>
+
+          <!-- Panel 1: Privacy Policy (100% original GZW content, 2-col Bento) -->
+          <div id="legalPanelPrivacy" class="legal-bento reveal">
+            <article class="card spotlight-card legal-card">
+              <div class="legal-card-head"><span class="legal-ico">🗂️</span><h3>Dữ Liệu Bot Ghi Nhận</h3></div>
+              <p>GZW Bot chỉ lưu các định danh kỹ thuật cần thiết để tính năng hoạt động đúng: <strong>User ID, Guild ID, Channel ID, Role ID</strong> cùng số liệu trò chơi (Zeus Coin, Nông Trại, Câu Cá, Đổ Ngọc, XP, điểm danh Giáng Sinh) và cấu hình kênh do Quản trị viên cài đặt.</p>
+            </article>
+
+            <article class="card spotlight-card legal-card">
+              <div class="legal-card-head"><span class="legal-ico">🔇</span><h3>Không Theo Dõi Tin Nhắn Riêng</h3></div>
+              <p>Bot <strong>không</strong> lưu kho nội dung chat hàng ngày hay tin nhắn DM của thành viên. Tính năng xuất video link TikTok/YouTube chỉ xử lý tạm thời trong thư mục rác và <strong>xoá ngay lập tức</strong> sau khi gửi xong; âm thanh Voice tuân thủ mã hoá đầu cuối <strong>DAVE E2EE</strong>.</p>
+            </article>
+
+            <article class="card spotlight-card legal-card">
+              <div class="legal-card-head"><span class="legal-ico">💘</span><h3>Dữ Liệu Tự Nguyện (Tinder &amp; Confession)</h3></div>
+              <p>Ảnh và thông tin trong <strong>Hồ sơ Hẹn Duyên</strong> hay <strong>Confession</strong> chỉ được tạo khi chính bạn chủ động gửi biểu mẫu. Bạn có thể ẩn, gỡ ảnh (<code>Ảnh: bo</code>) hoặc xoá vĩnh viễn toàn bộ hồ sơ bất kỳ lúc nào qua <code>/tinder erase</code>.</p>
+            </article>
+
+            <article class="card spotlight-card legal-card">
+              <div class="legal-card-head"><span class="legal-ico">☁️</span><h3>Lưu Trữ, Sao Lưu &amp; Không Bán Dữ Liệu</h3></div>
+              <p>Dữ liệu được lưu cục bộ trong SQLite nội bộ kết hợp sao lưu riêng cho máy chủ để tự khôi phục khi bảo trì. <strong>HQMT - GZW Team</strong> cam kết tuyệt đối <strong>không bán, không cho thuê và không chia sẻ</strong> dữ liệu cho bên thứ ba hay mạng quảng cáo.</p>
+            </article>
+
+            <article class="card spotlight-card legal-card legal-card-wide">
+              <div class="legal-card-head"><span class="legal-ico">🗑️</span><h3>Quyền Kiểm Soát &amp; Xoá Dữ Liệu Của Bạn</h3></div>
+              <p>Thành viên có thể tự xoá dữ liệu tương tác cá nhân bằng lệnh <code>/social quendi</code>, <code>/tinder erase</code> hoặc liên hệ trực tiếp đội ngũ quản trị tại máy chủ <strong>GZW Community</strong> để yêu cầu xoá sạch toàn bộ bản ghi liên quan đến tài khoản Discord của mình.</p>
+            </article>
+          </div>
+
+          <!-- Panel 2: Terms of Service (100% original GZW content, 2-col Bento) -->
+          <div id="legalPanelTerms" class="legal-bento" hidden>
+            <article class="card spotlight-card legal-card">
+              <div class="legal-card-head"><span class="legal-ico">🤝</span><h3>Phạm Vi &amp; Chấp Thuận</h3></div>
+              <p>Khi mời hoặc tương tác với <strong>GZW Bot</strong> trên Discord, bạn đồng ý tuân thủ các quy tắc sử dụng dưới đây song song với <strong>Điều khoản Dịch vụ (ToS)</strong> và <strong>Nguyên tắc Cộng đồng</strong> của Discord.</p>
+            </article>
+
+            <article class="card spotlight-card legal-card">
+              <div class="legal-card-head"><span class="legal-ico">🎮</span><h3>Giá Trị Tiền Ảo &amp; Phi Thương Mại</h3></div>
+              <p><strong>GZW Bot</strong> hoạt động miễn phí phục vụ cộng đồng. Toàn bộ đơn vị như <strong>Zeus Coin</strong>, Kẹo Gậy, cá, phôi ngọc hay vật phẩm trong bot chỉ có giá trị giải trí nội bộ và <strong>không quy đổi thành tiền thật</strong>.</p>
+            </article>
+
+            <article class="card spotlight-card legal-card">
+              <div class="legal-card-head"><span class="legal-ico">🚫</span><h3>Hành Vi Không Được Phép</h3></div>
+              <p>Nghiêm cấm dùng công cụ tự động (macro/self-bot) để spam lệnh gây quá tải máy chủ, lợi dụng lỗi hệ thống kinh tế/minigame, đăng nội dung 18+ vi phạm pháp luật vào Confession/Tinder hoặc lợi dụng bot để quấy rối người khác.</p>
+            </article>
+
+            <article class="card spotlight-card legal-card">
+              <div class="legal-card-head"><span class="legal-ico">🛡️</span><h3>Quyền Hạn &amp; Vận Hành Hệ Thống</h3></div>
+              <p>Một số mô-đun như <strong>Anti-Nuke, Audit Log bù offline, TempVoice, Custom Role</strong> yêu cầu vai trò của bot nằm trên các role cần quản lý. Quản trị viên server chịu trách nhiệm về cấu hình phân quyền tại máy chủ của mình.</p>
+            </article>
+
+            <article class="card spotlight-card legal-card legal-card-wide">
+              <div class="legal-card-head"><span class="legal-ico">⚖️</span><h3>Cập Nhật Điều Khoản &amp; Hạn Chế Truy Cập</h3></div>
+              <p><strong>HQMT - GZW Team</strong> có quyền điều chỉnh tính năng, cân bằng trò chơi hoặc tạm ngưng quyền sử dụng bot đối với tài khoản/máy chủ vi phạm nghiêm trọng mà không cần báo trước nhằm bảo vệ sự ổn định chung của cộng đồng.</p>
+            </article>
+          </div>
+        </section>
+
+        <!-- Master Owner Panel -->
+        <section class="section" id="masterCard" hidden>
+          <div class="card spotlight-card">
+            <h3 style="margin-top:0">🔑 Quản Lý Mã Truy Cập (Chủ Sở Hữu)</h3>
+            <p class="empty" style="margin-top:0">Chỉ ID <code>1015763488938938388</code> với mã đặc biệt mới thấy và điều khiển được bảng này.</p>
+            <div class="login-row" style="margin-bottom:12px">
+              <input id="newTokenLabel" class="input" type="text" placeholder="Tên gợi nhớ (vd: Staff Duyệt Đơn)">
+              <button id="createTokenBtn" type="button" class="btn btn-white">+ Tạo mã truy cập</button>
+            </div>
+            <p id="createdTokenOut" style="font-family:'JetBrains Mono',monospace;color:var(--ok);margin:8px 0"></p>
+            <ul class="plain kv-list" id="masterTokensList"></ul>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- 4-Column Obsidian Footer -->
+    <footer class="site-footer">
+      <div class="workspace-container">
+        <div class="footer-grid">
+          <div class="footer-brand-col">
+            <div class="footer-brand-head">
+              <span class="pill-avatar-ring">
+                <img id="footerBotAvatar" class="pill-avatar-img" alt="GZW Bot" hidden>
+                <span id="footerBotFallback" class="pill-avatar-glyph">G</span>
+              </span>
+              <strong>GZW Bot</strong>
+            </div>
+            <p>Hệ thống Bot Discord đa năng cho cộng đồng GZW: bảo vệ Anti-Nuke, đồng bộ Audit Log, tự xuất video, Nhạc Live DAVE E2EE &amp; trò chơi cộng đồng — hoàn toàn miễn phí.</p>
+            <div class="footer-op-pill">
+              <span class="status-dot" style="background:#22c55e" aria-hidden="true"></span>
+              <span>SYSTEMS OPERATIONAL • 24/7 ONLINE</span>
+            </div>
+          </div>
+
+          <div class="footer-col">
+            <h4>ĐIỀU HƯỚNG</h4>
+            <a href="#hero">Tổng Quan</a>
+            <a href="#commands">Tài Liệu Lệnh</a>
+            <a href="#architecture">Kiến Trúc Hệ Thống</a>
+            <a href="#musicLive">Nhạc Live</a>
+            <a href="#updates">Bản Cập Nhật</a>
+          </div>
+
+          <div class="footer-col">
+            <h4>HỆ THỐNG &amp; PHÁP LÝ</h4>
+            <a href="#features">Modules Tính Năng</a>
+            <a href="#systemSec">Giám Sát 24/7</a>
+            <a href="#legal" data-open-legal="privacy">Chính Sách Bảo Mật</a>
+            <a href="#legal" data-open-legal="terms">Điều Khoản Dịch Vụ</a>
+          </div>
+
+          <div class="footer-col">
+            <h4>KẾT NỐI HỆ THỐNG</h4>
+            <a id="footerInviteLink" href="https://discord.gg/ZmSHyCZPYt" target="_blank" rel="noopener noreferrer">Máy Chủ Cộng Đồng GZW ↗</a>
+            <div class="footer-prefix-note">Slash Command: <kbd>/</kbd></div>
+            <div class="footer-updated" id="updated">Đang đồng bộ dữ liệu...</div>
+          </div>
         </div>
-      </footer>
+
+        <div class="footer-bottom">
+          <span>© 2026 GZW BOT • Powered By HQMT - GZW Team</span>
+          <div class="footer-bottom-links">
+            <a href="#legal" data-open-legal="privacy">Bảo mật</a>
+            <span aria-hidden="true">·</span>
+            <a href="#legal" data-open-legal="terms">Điều khoản</a>
+            <span aria-hidden="true">·</span>
+            <a href="#hero" class="back-top-link">Về đầu trang ↑</a>
+          </div>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Floating Interactive GZW Cyber-Wolf Companion (eyes track mouse) -->
+  <div id="gzwMascot" class="gzw-mascot" title="GZW Cyber-Wolf — Bấm vào tôi!" aria-hidden="true">
+    <div id="mascotBubble" class="mascot-bubble" hidden>Chào mừng tới GZW! 🐺</div>
+    <svg class="mascot-svg" viewBox="0 0 116 116" width="76" height="76" fill="none">
+      <defs>
+        <linearGradient id="wolfGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#1e1b4b"/>
+          <stop offset="55%" stop-color="#0f172a"/>
+          <stop offset="100%" stop-color="#090d16"/>
+        </linearGradient>
+        <linearGradient id="wolfRim" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#818cf8"/>
+          <stop offset="50%" stop-color="#38bdf8"/>
+          <stop offset="100%" stop-color="#34d399"/>
+        </linearGradient>
+        <filter id="wolfGlow" x="-25%" y="-25%" width="150%" height="150%">
+          <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#818cf8" flood-opacity="0.34"/>
+        </filter>
+      </defs>
+      <!-- Pointed Cyber-Wolf Ears -->
+      <path d="M26 48 L18 14 L48 34 Z" fill="url(#wolfGrad)" stroke="url(#wolfRim)" stroke-width="2.4" stroke-linejoin="round"/>
+      <path d="M90 48 L98 14 L68 34 Z" fill="url(#wolfGrad)" stroke="url(#wolfRim)" stroke-width="2.4" stroke-linejoin="round"/>
+      <path d="M28 42 L24 22 L42 34 Z" fill="rgba(129,140,248,0.28)"/>
+      <path d="M88 42 L92 22 L74 34 Z" fill="rgba(56,189,248,0.28)"/>
+      <!-- Hex-Rounded Cyber Head -->
+      <rect x="20" y="30" width="76" height="68" rx="26" fill="url(#wolfGrad)" stroke="url(#wolfRim)" stroke-width="2.6" filter="url(#wolfGlow)"/>
+      <!-- Visor -->
+      <rect x="30" y="47" width="56" height="24" rx="12" fill="#030712" stroke="rgba(129,140,248,0.4)" stroke-width="1.4"/>
+      <!-- Glowing Tracking Eyes -->
+      <g id="mascotEyes">
+        <ellipse cx="45" cy="59" rx="5.2" ry="5.6" fill="#38bdf8"/>
+        <ellipse cx="71" cy="59" rx="5.2" ry="5.6" fill="#34d399"/>
+        <circle cx="43.5" cy="57" r="1.8" fill="#ffffff"/>
+        <circle cx="69.5" cy="57" r="1.8" fill="#ffffff"/>
+      </g>
+      <!-- Little Wolf Nose & GZW Badge -->
+      <polygon points="58,76 53,72 63,72" fill="#a5b4fc"/>
+      <text x="58" y="90" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700" fill="#94a3b8" letter-spacing="1.4">GZW</text>
+    </svg>
+  </div>
+
+  <!-- Changelog Detail Popup Modal -->
+  <div id="changelogModal" class="cmdk-backdrop" hidden role="dialog" aria-modal="true" aria-label="Chi tiết bản cập nhật">
+    <div class="cmdk-dialog rel-modal-dialog">
+      <div class="rel-modal-head">
+        <div class="rel-modal-badges">
+          <span id="relModalVer" class="rel-ver"></span>
+          <span id="relModalType" class="tag"></span>
+          <span id="relModalDate" class="rel-date"></span>
+        </div>
+        <button type="button" id="relModalClose" class="btn btn-glass btn-sm">✕ Đóng</button>
+      </div>
+      <div class="rel-modal-body">
+        <h3 id="relModalTitle" class="rel-modal-title"></h3>
+        <p id="relModalSummary" class="rel-modal-summary"></p>
+        <div id="relModalContent" class="rel-modal-sections"></div>
+        <div id="relModalNote" class="rel-modal-note" hidden></div>
+      </div>
     </div>
   </div>
 
@@ -529,14 +860,14 @@
 
   <!-- Scroll to top button -->
   <button type="button" id="scrollTopBtn" class="scroll-top" aria-label="Lên đầu trang">
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
       <path d="M5 10l7-7m0 0l7 7m-7-7v18"></path>
     </svg>
   </button>
 
   <div id="panelToast" class="panel-toast" role="status" aria-live="polite"></div>
-  <script data-cfasync="false" src="/app.js?v=2.27.0"></script>
-  <script data-cfasync="false" src="/dashboard-ui.js?v=2.27.0"></script>
-  <script data-cfasync="false" defer src="/title-effect.js?v=2.27.0"></script>
+  <script data-cfasync="false" src="/app.js?v=3.2.0"></script>
+  <script data-cfasync="false" src="/dashboard-ui.js?v=3.2.0"></script>
+  <script data-cfasync="false" defer src="/title-effect.js?v=3.2.0"></script>
 </body>
 </html>

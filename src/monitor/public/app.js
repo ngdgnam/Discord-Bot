@@ -47,20 +47,22 @@
     'Quản trị': '🛡️'
   };
 
+  let token = '';
+  let ownerId = '';
+
   function getActiveAuthToken() {
     try {
       const s = sessionStorage.getItem(SESSION_KEY);
       if (s) return s;
     } catch { /* bỏ qua */ }
     try {
-      return localStorage.getItem(TOKEN_KEY) || token || '';
-    } catch {
-      return token || '';
-    }
+      const saved = localStorage.getItem(TOKEN_KEY);
+      if (saved) return saved;
+    } catch { /* bỏ qua */ }
+    return token || '';
   }
 
-  let token = getActiveAuthToken();
-  let ownerId = '';
+  token = getActiveAuthToken();
   try { ownerId = localStorage.getItem(OWNER_KEY) || ''; } catch { /* bỏ qua */ }
   window.__GZW_AUTH = {
     getToken: getActiveAuthToken,
@@ -99,9 +101,22 @@
   const fmtTime = (ts) => new Date(ts).toLocaleString('vi-VN', { hour12: false });
   const fmtDate = (ts) => new Date(ts).toLocaleDateString('vi-VN');
   const setText = (id, value) => {
-    const el = $(id);
-    if (el) el.textContent = value;
+    const elNode = $(id);
+    if (elNode) elNode.textContent = value;
   };
+  function el(tag, props = {}, ...children) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) {
+      if (k === 'style') node.setAttribute('style', v);
+      else if (k in node) node[k] = v;
+      else node.setAttribute(k, v);
+    }
+    for (const child of children) {
+      if (child == null) continue;
+      node.append(typeof child === 'string' ? document.createTextNode(child) : child);
+    }
+    return node;
+  }
 
   // --- Preloader fadeout ---
   function hideLoader() {
@@ -266,9 +281,37 @@
     setText('traceNote', `${values.length} mẫu gần nhất • Trung bình ${avg}ms • Thấp nhất ${min}ms • Cao nhất ${max}ms`);
   }
 
+  function showQuickToast(msg) {
+    const toast = $('panelToast');
+    if (!toast) return;
+    toast.textContent = msg;
+    toast.classList.add('show');
+    clearTimeout(showQuickToast._t);
+    showQuickToast._t = setTimeout(() => toast.classList.remove('show'), 2000);
+  }
+
+  function copyCmdText(text, btnEl) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    }
+    showQuickToast(`Đã sao chép: ${text}`);
+    if (btnEl) {
+      const prev = btnEl.textContent;
+      btnEl.textContent = '✓ Đã chép';
+      btnEl.classList.add('copied');
+      setTimeout(() => {
+        btnEl.textContent = prev;
+        btnEl.classList.remove('copied');
+      }, 1400);
+    }
+  }
+
   function buildCommandCard(cmd) {
     const card = document.createElement('div');
     card.className = 'cmd-item';
+
+    const main = document.createElement('div');
+    main.className = 'cmd-main';
 
     const head = document.createElement('div');
     head.className = 'cmd-head';
@@ -287,25 +330,39 @@
     const desc = document.createElement('p');
     desc.className = 'cmd-desc';
     desc.textContent = cmd.description || 'Lệnh tương tác trên GZW Bot.';
-    card.append(head, desc);
+    main.append(head, desc);
 
     if (Array.isArray(cmd.subcommands) && cmd.subcommands.length) {
       const subsWrap = document.createElement('div');
       subsWrap.className = 'cmd-subs';
-      for (const s of cmd.subcommands.slice(0, 8)) {
-        const chip = document.createElement('span');
+      for (const s of cmd.subcommands.slice(0, 10)) {
+        const chip = document.createElement('button');
+        chip.type = 'button';
         chip.className = 'sub-chip';
         chip.textContent = s;
+        chip.title = `Bấm để sao chép /${cmd.name} ${s}`;
+        chip.addEventListener('click', () => copyCmdText(`/${cmd.name} ${s}`));
         subsWrap.appendChild(chip);
       }
-      if (cmd.subcommands.length > 8) {
+      if (cmd.subcommands.length > 10) {
         const more = document.createElement('span');
-        more.className = 'sub-chip';
-        more.textContent = `+${cmd.subcommands.length - 8}`;
+        more.className = 'sub-chip sub-chip-more';
+        more.textContent = `+${cmd.subcommands.length - 10}`;
         subsWrap.appendChild(more);
       }
-      card.appendChild(subsWrap);
+      main.appendChild(subsWrap);
     }
+
+    const actions = document.createElement('div');
+    actions.className = 'cmd-actions';
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'cmd-copy-btn';
+    copyBtn.textContent = '📋 Sao chép';
+    copyBtn.addEventListener('click', () => copyCmdText(`/${cmd.name}`, copyBtn));
+    actions.appendChild(copyBtn);
+
+    card.append(main, actions);
     return card;
   }
 
@@ -428,6 +485,58 @@
     }
   }
 
+  function openChangelogModal(rel, typeLabel) {
+    const modal = $('changelogModal');
+    if (!modal) return;
+    setText('relModalVer', rel.version || rel.id || 'Update');
+    setText('relModalType', typeLabel || 'Cập nhật');
+    setText('relModalDate', `${rel.author || 'HQMT • GZW Team'} • ${rel.date || ''}`);
+    setText('relModalTitle', rel.title || 'Cập nhật hệ thống GZW');
+    setText('relModalSummary', rel.summary || '');
+
+    const content = $('relModalContent');
+    if (content) {
+      content.replaceChildren();
+      const addBucket = (heading, items) => {
+        if (!Array.isArray(items) || !items.length) return;
+        const box = document.createElement('div');
+        box.className = 'rel-bucket';
+        const h4 = document.createElement('h4');
+        h4.textContent = heading;
+        const ul = document.createElement('ul');
+        for (const text of items) {
+          const li = document.createElement('li');
+          li.textContent = text;
+          ul.appendChild(li);
+        }
+        box.append(h4, ul);
+        content.appendChild(box);
+      };
+      addBucket('🆕 Có gì mới', rel.added);
+      addBucket('⚙️ Cải thiện & Tối ưu', rel.improved);
+      addBucket('🛠️ Đã sửa lỗi', rel.fixed);
+    }
+
+    const noteEl = $('relModalNote');
+    if (noteEl) {
+      if (rel.note) {
+        noteEl.textContent = `💡 ${rel.note}`;
+        noteEl.hidden = false;
+      } else {
+        noteEl.hidden = true;
+      }
+    }
+
+    modal.hidden = false;
+    if (!modal._bound) {
+      modal._bound = true;
+      const close = () => { modal.hidden = true; };
+      $('relModalClose')?.addEventListener('click', close);
+      modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !modal.hidden) close(); });
+    }
+  }
+
   function renderChangelog(releases) {
     const container = $('changelogList');
     if (!container) return;
@@ -449,7 +558,7 @@
 
     for (const rel of releases) {
       const card = document.createElement('article');
-      card.className = 'card rel-card';
+      card.className = 'card spotlight-card rel-card rel-card-compact';
       card.dataset.type = rel.type || 'feature';
 
       const top = document.createElement('div');
@@ -461,15 +570,16 @@
       ver.className = 'rel-ver';
       ver.textContent = rel.version || rel.id || 'Update';
 
+      const typeLabel = typeLabels[rel.type] || 'Cập nhật';
       const typeTag = document.createElement('span');
       typeTag.className = 'tag';
-      typeTag.textContent = typeLabels[rel.type] || 'Cập nhật';
+      typeTag.textContent = typeLabel;
 
       badges.append(ver, typeTag);
 
       const dateEl = document.createElement('span');
       dateEl.className = 'rel-date';
-      dateEl.textContent = `${rel.author || 'HQMT • GZW Team'} • ${rel.date || ''}`;
+      dateEl.textContent = rel.date || '';
 
       top.append(badges, dateEl);
 
@@ -486,29 +596,28 @@
         card.appendChild(sum);
       }
 
-      const cols = document.createElement('div');
-      cols.className = 'rel-cols';
-      const addBucket = (heading, items) => {
-        if (!Array.isArray(items) || !items.length) return;
-        const box = document.createElement('div');
-        box.className = 'rel-bucket';
-        const h4 = document.createElement('h4');
-        h4.textContent = heading;
-        const ul = document.createElement('ul');
-        for (const text of items) {
-          const li = document.createElement('li');
-          li.textContent = text;
-          ul.appendChild(li);
-        }
-        box.append(h4, ul);
-        cols.appendChild(box);
-      };
+      const foot = document.createElement('div');
+      foot.className = 'rel-foot';
 
-      addBucket('🆕 Có gì mới', rel.added);
-      addBucket('⚙️ Cải thiện & Tối ưu', rel.improved);
-      addBucket('🛠️ Đã sửa lỗi', rel.fixed);
-      if (cols.childElementCount) card.appendChild(cols);
+      const stats = document.createElement('div');
+      stats.className = 'rel-mini-stats';
+      const nAdd = Array.isArray(rel.added) ? rel.added.length : 0;
+      const nImp = Array.isArray(rel.improved) ? rel.improved.length : 0;
+      const nFix = Array.isArray(rel.fixed) ? rel.fixed.length : 0;
+      const statParts = [];
+      if (nAdd) statParts.push(`+${nAdd} mới`);
+      if (nImp) statParts.push(`${nImp} tối ưu`);
+      if (nFix) statParts.push(`${nFix} sửa lỗi`);
+      stats.textContent = statParts.join(' · ') || (rel.author || 'HQMT • GZW Team');
 
+      const moreBtn = document.createElement('button');
+      moreBtn.type = 'button';
+      moreBtn.className = 'rel-more-btn';
+      moreBtn.textContent = 'Xem thêm ↗';
+      moreBtn.addEventListener('click', () => openChangelogModal(rel, typeLabel));
+
+      foot.append(stats, moreBtn);
+      card.appendChild(foot);
       container.appendChild(card);
     }
   }
@@ -548,17 +657,20 @@
       setText('connectVersion', data.version);
     }
 
-    // Avatar sync
+    // Avatar sync (tự đồng bộ logo bot cho sidebar, hero, navbar & footer khi bot đổi avatar)
     if (data.bot && data.bot.avatar) {
-      const av1 = $('botAvatar');
-      const fb1 = $('botAvatarFallback');
-      if (av1) { av1.src = data.bot.avatar; av1.hidden = false; }
-      if (fb1) fb1.hidden = true;
-
-      const av2 = $('heroAvatar');
-      const fb2 = $('heroAvatarFallback');
-      if (av2) { av2.src = data.bot.avatar; av2.hidden = false; }
-      if (fb2) fb2.hidden = true;
+      const pairs = [
+        ['botAvatar', 'botAvatarFallback'],
+        ['heroAvatar', 'heroAvatarFallback'],
+        ['navBotAvatar', 'navBotFallback'],
+        ['footerBotAvatar', 'footerBotFallback']
+      ];
+      for (const [imgId, fbId] of pairs) {
+        const av = $(imgId);
+        const fb = $(fbId);
+        if (av) { av.src = data.bot.avatar; av.hidden = false; }
+        if (fb) fb.hidden = true;
+      }
     }
 
     // Links
@@ -794,6 +906,7 @@
       }
       if (res.status === 429) {
         if ($('loginWrap')?.hidden !== false && $('content')) $('content').hidden = false;
+        if (!clockBase) setText('statusText', 'Đang chờ giới hạn tải lại...');
         setText('updated', 'Bạn gửi quá nhiều yêu cầu, trang sẽ tự thử lại sau giây lát.');
         return;
       }
@@ -842,7 +955,9 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
 
   initUiInteractions();
-  setInterval(() => { if (!document.hidden) load(); }, REFRESH_MS);
+  setInterval(() => {
+    if (!document.hidden && $('loginWrap')?.hidden !== false) load();
+  }, REFRESH_MS);
   setInterval(() => { if (!document.hidden) renderClock(); }, 1000);
   load();
 })();

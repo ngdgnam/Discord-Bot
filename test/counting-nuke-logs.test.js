@@ -12,7 +12,7 @@ process.env.BACKUP_WEBHOOK_URL = '';
 
 const counting = require('../src/services/counting');
 const serverLogs = require('../src/services/serverLogs');
-const nukeCmd = require('../src/commands/admin/nuke');
+const hqmtCmd = require('../src/commands/admin/hqmt');
 const arcadeCmd = require('../src/commands/core/arcade');
 
 const GUILD_ID = '888000111222333444';
@@ -24,10 +24,11 @@ test('serverLogs points strictly to internal log channel 1562827148149133313 (no
   assert.equal(typeof serverLogs.sendServerLog, 'function');
 });
 
-test('/nuke command is strictly locked to owner ID 1015763488938938388', () => {
-  assert.equal(nukeCmd.ALLOWED_NUKE_USER_ID, '1015763488938938388');
-  const json = nukeCmd.data.toJSON();
-  assert.equal(json.name, 'nuke');
+test('/hqmt nuke command is strictly locked to owner ID 1015763488938938388', () => {
+  assert.equal(hqmtCmd.ALLOWED_NUKE_USER_ID, '1015763488938938388');
+  const json = hqmtCmd.data.toJSON();
+  assert.equal(json.name, 'hqmt');
+  assert.ok(json.options.some((o) => o.name === 'nuke'));
 });
 
 test('/arcade includes integrated count subcommand group with all 10 counting subcommands', () => {

@@ -17,6 +17,8 @@ const globalChat = require('../services/globalChat');
 const counting = require('../services/counting');
 const tts = require('../services/tts');
 const autoresponder = require('../services/autoresponder');
+const videoDownloader = require('../services/videoDownloader');
+const botNukeGuard = require('../services/botNukeGuard');
 
 // Theo dõi spam & cooldown quest chat gọn nhẹ (có dọn định kỳ tránh phình RAM)
 const messageLog = new Map();
@@ -51,7 +53,13 @@ function checkSpam(userId) {
 module.exports = {
   name: 'messageCreate',
   async execute(message, client) {
-    if (message.author.bot || !message.guild || message.system) return;
+    if (!message.guild || message.system) return;
+
+    // Phòng thủ dự phòng chống Bot Nuke / Webhook Spam / External User-Installed App ([APP] không xác định)
+    if (message.author?.bot || message.webhookId || message.applicationId) {
+      try { await botNukeGuard.handleBotOrAppMessage(message, client); } catch (err) { console.error('⚠️ [botNukeGuard]', err?.message || err); }
+      return;
+    }
 
     if (await antiScam.handleMessage(message)) return;
 
@@ -114,6 +122,9 @@ module.exports = {
 
     // Quote: reply một tin nhắn rồi tag bot (chạy nền để không chặn XP / nhiệm vụ).
     quote.handleMention(message).catch((err) => console.error('⚠️ Lỗi quote:', err));
+
+    // Tự động xuất file video khi thành viên gửi link TikTok, YouTube Shorts, Reels, X/Twitter (chạy nền).
+    videoDownloader.handleMessage(message).catch(() => {});
 
     recordChat(message.guild.id, message.author.id);
     try { statbot.recordMessage(message); } catch { /* bỏ qua */ }

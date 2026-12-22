@@ -3,6 +3,8 @@
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, PermissionFlagsBits, MessageFlags } = require('discord.js');
 const db = require('../database/db');
 const gw = require('../services/giveaways');
+const pickRole = require('../services/pickRole');
+const rulesPanel = require('../services/rulesPanel');
 const { GZW_COLORS, gzwEmbed } = require('../services/theme');
 
 /** Nút tham gia giveaway (gw_join_<id>, gw_leave_<id>, gw_list_<id>), Tinder & Reaction Role (rr_<roleId>). */
@@ -69,18 +71,7 @@ module.exports = {
 
       if (!res.changes) {
         return interaction.reply({
-          embeds: [gzwEmbed(client, {
-            color: GZW_COLORS.info,
-            section: 'Giveaway • Trạng Thái Ghi Danh',
-            title: `✅ Bạn Đã Ghi Danh Giveaway #${g.id}`,
-            description: [
-              `🎁 **Phần thưởng:** **${g.prize}**`,
-              `⏳ **Mở thưởng:** <t:${endsSec}:R>`,
-              `📊 **Tỉ lệ trúng hiện tại:** \`${gw.calcWinRateText(g.winners, total)}\` (\`${total}\` thành viên)`,
-              '',
-              '> *Nếu muốn huỷ vé tham gia, hãy bấm nút **Rút khỏi Giveaway** bên dưới.*'
-            ].join('\n')
-          })],
+          content: `╰┈➤ **Bạn đã vào giveaway này rồi!** Hãy chờ đến <t:${endsSec}:R> nhé (hiện có **${total}** người tham gia).`,
           components: [leaveRow],
           flags: MessageFlags.Ephemeral
         });
@@ -89,19 +80,7 @@ module.exports = {
       gw.triggerGiveawayBackup();
 
       await interaction.reply({
-        embeds: [gzwEmbed(client, {
-          color: GZW_COLORS.success,
-          section: 'Giveaway • Ghi Danh Thành Công',
-          title: `🎉 Đã Nhận Vé Dự Thưởng — #${g.id}!`,
-          description: [
-            `🎁 **Phần thưởng:** **${g.prize}**`,
-            `👑 **Nhà tài trợ:** <@${g.hostId}>`,
-            `⏳ **Mở thưởng:** <t:${endsSec}:R>`,
-            `📊 **Tỉ lệ trúng hiện tại:** \`${gw.calcWinRateText(g.winners, total)}\` (\`${total}\` người tham gia)`,
-            '',
-            '📩 *Vé xác nhận chi tiết đã được gửi vào **DM (Tin nhắn riêng)** của bạn!*'
-          ].join('\n')
-        })],
+        content: '╰┈➤ **Bạn đã vào giveaway!** Cầu mong lộc trời ban! ✨',
         components: [leaveRow],
         flags: MessageFlags.Ephemeral
       });
@@ -167,26 +146,40 @@ module.exports = {
         });
       }
 
+      if (interaction.user.id !== g.hostId) {
+        return interaction.reply({
+          content: '🔒 **Ẩn quyền xem:** Chỉ người tổ chức giveaway này mới xem được danh sách người tham gia.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
       const rows = db.prepare('SELECT userId FROM giveaway_entries WHERE giveawayId = ?').all(gid);
       const preview = rows.slice(0, 30).map((r, i) => `\`${String(i + 1).padStart(2, '0')}.\` <@${r.userId}>`);
       const extra = rows.length > 30 ? `\n*… và **${rows.length - 30}** thành viên khác.*` : '';
-      const joined = rows.some((r) => r.userId === interaction.user.id);
 
       return interaction.reply({
         embeds: [gzwEmbed(client, {
-          color: GZW_COLORS.primary,
+          color: GZW_COLORS.info,
           section: `${interaction.guild.name} • Danh Sách Ghi Danh`,
-          title: `👥 Danh Sách Tham Gia Giveaway #${g.id} (${rows.length})`,
+          title: `👥 Người tham gia Giveaway #${g.id} (${rows.length})`,
           description: [
-            `🎁 **Phần thưởng:** **${g.prize}** · 🏆 **Số giải:** \`${g.winners}\``,
-            `🎟️ **Trạng thái của bạn:** ${joined ? '✅ **Đã ghi danh**' : '▫️ *Chưa tham gia*'} · 📊 **Tỉ lệ trúng:** \`${gw.calcWinRateText(g.winners, rows.length)}\``,
+            `🎁 **Phần thưởng:** **${g.prize}** · 🏆 **Số giải:** **${g.winners}**`,
+            `📊 **Tỉ lệ trúng:** \`${gw.calcWinRateText(g.winners, rows.length)}\``,
             '',
-            rows.length ? `${preview.join('\n')}${extra}` : '*Chưa có thành viên nào ghi danh — hãy là người đầu tiên!*'
+            rows.length ? `${preview.join('\n')}${extra}` : '*Chưa có thành viên nào ghi danh.*'
           ].join('\n')
         })],
         allowedMentions: { parse: [] },
         flags: MessageFlags.Ephemeral
       });
+    }
+
+    if (id.startsWith('pr_t_') || id.startsWith('pr_c_')) {
+      return pickRole.handlePickRoleButton(interaction, client);
+    }
+
+    if (id === 'gzw_rules_accept' || id.startsWith('gzw_rules_accept_')) {
+      return rulesPanel.handleRulesAcceptButton(interaction, client);
     }
 
     if (id.startsWith('rr_')) {

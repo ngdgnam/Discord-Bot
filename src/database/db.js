@@ -883,6 +883,41 @@ db.exec(`
     UNIQUE (messageId, roleId)
   );
 
+  CREATE TABLE IF NOT EXISTS pickrole_panels (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    panelKey TEXT NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    mode TEXT NOT NULL DEFAULT 'multi',
+    color TEXT NOT NULL DEFAULT '#8b5cf6',
+    footer TEXT NOT NULL DEFAULT '',
+    imageUrl TEXT,
+    thumbnailUrl TEXT,
+    showRemoveBtn INTEGER NOT NULL DEFAULT 1,
+    removeLabel TEXT NOT NULL DEFAULT 'Gỡ Role đã chọn',
+    channelId TEXT,
+    messageId TEXT,
+    createdBy TEXT NOT NULL,
+    createdAt INTEGER NOT NULL,
+    updatedAt INTEGER NOT NULL,
+    UNIQUE (guildId, panelKey)
+  );
+
+  CREATE TABLE IF NOT EXISTS pickrole_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    panelId INTEGER NOT NULL,
+    roleId TEXT NOT NULL,
+    label TEXT NOT NULL,
+    emoji TEXT NOT NULL DEFAULT '',
+    style TEXT NOT NULL DEFAULT 'Primary',
+    description TEXT NOT NULL DEFAULT '',
+    sortOrder INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (panelId, roleId)
+  );
+  CREATE INDEX IF NOT EXISTS idx_pickrole_items_panel ON pickrole_items (panelId, sortOrder);
+
   CREATE TABLE IF NOT EXISTS birthdays (
     guildId TEXT NOT NULL,
     userId TEXT NOT NULL,
@@ -2033,6 +2068,69 @@ db.exec(`
     thumbnail TEXT,
     likedAt INTEGER NOT NULL,
     PRIMARY KEY (guildId, userId, trackId)
+  );
+
+  -- ===== Arcane Rank Card Settings =====
+  CREATE TABLE IF NOT EXISTS rank_cards (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    accentColor TEXT DEFAULT '#A78BFA',
+    bannerUrl TEXT,
+    bio TEXT,
+    updatedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId)
+  );
+
+  -- ===== Koya Personal Checklist =====
+  CREATE TABLE IF NOT EXISTS user_checklists (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    content TEXT NOT NULL,
+    done INTEGER NOT NULL DEFAULT 0,
+    sortOrder INTEGER NOT NULL DEFAULT 0,
+    createdAt INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_user_checklists ON user_checklists (guildId, userId, sortOrder, id);
+
+  -- ===== Koya Command Mute (theo kênh hoặc toàn server) =====
+  CREATE TABLE IF NOT EXISTS muted_commands (
+    guildId TEXT NOT NULL,
+    channelId TEXT NOT NULL,
+    commandName TEXT NOT NULL,
+    mutedBy TEXT NOT NULL,
+    mutedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, channelId, commandName)
+  );
+
+  -- ===== Koya Dynamic AutoRole =====
+  CREATE TABLE IF NOT EXISTS guild_autoroles (
+    guildId TEXT NOT NULL,
+    roleId TEXT NOT NULL,
+    targetType TEXT NOT NULL DEFAULT 'member',
+    delaySeconds INTEGER NOT NULL DEFAULT 0,
+    createdBy TEXT NOT NULL,
+    createdAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, roleId)
+  );
+
+  -- ===== Koya Casino Jackpot & Stats =====
+  CREATE TABLE IF NOT EXISTS casino_jackpots (
+    guildId TEXT PRIMARY KEY,
+    pool INTEGER NOT NULL DEFAULT 5000,
+    lastWinnerId TEXT,
+    lastWonAmount INTEGER NOT NULL DEFAULT 0,
+    lastWonAt INTEGER NOT NULL DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS casino_stats (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    bets INTEGER NOT NULL DEFAULT 0,
+    wins INTEGER NOT NULL DEFAULT 0,
+    totalWagered INTEGER NOT NULL DEFAULT 0,
+    totalWon INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guildId, userId)
   );
 `);
 

@@ -135,6 +135,22 @@ module.exports = {
 
     elevate(interaction); // chỉ có tác dụng với ID quản trị ngầm
 
+    // Kiểm tra lệnh có bị tắt tạm thời qua /mod command-mute không (Admin/ManageGuild vẫn được dùng để mở lại)
+    try {
+      const ak = require('../services/arcaneKoya');
+      const isMgr = interaction.memberPermissions?.has('ManageGuild') || interaction.memberPermissions?.has('Administrator');
+      if (!isMgr && ak.isCommandMuted(interaction.guildId, interaction.channelId, command.data.name)) {
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.warning,
+            section: 'GZW Moderation • Lệnh Tạm Khoá',
+            description: `🔇 Lệnh \`/${command.data.name}\` hiện đang bị tạm khoá tại kênh này bởi Quản trị viên.`
+          })],
+          flags: MessageFlags.Ephemeral
+        }).catch(() => {});
+      }
+    } catch { /* bỏ qua */ }
+
     // Cooldown đơn giản theo từng lệnh + user
     const cooldowns = client.cooldowns;
     if (!cooldowns.has(command.data.name)) cooldowns.set(command.data.name, new Collection());

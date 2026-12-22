@@ -87,10 +87,11 @@ function autoMemoryLimitMb() {
 const webhookUrl = (name) => raw(name).replace(/^["'`\s]+|["'`\s]+$/g, '').split(/[?#]/)[0].replace(/\/+$/, '');
 
 // Gọt token Cloudflare Tunnel nếu người dùng dán nguyên lệnh "cloudflared(.exe) service install eyJ..." hoặc "--token eyJ..."
+// Lưu ý: Token Cloudflare dùng Base64 chuẩn (có thể chứa +, /, =) nên KHÔNG dùng \b ở cuối!
 const tunnelToken = (name) => {
   const cleaned = raw(name).replace(/^["'`\s]+|["'`\s]+$/g, '');
   if (!cleaned) return '';
-  const match = cleaned.match(/\beyJ[A-Za-z0-9_-]{20,}\b/);
+  const match = cleaned.match(/eyJ[A-Za-z0-9+/=_-]{20,}/);
   return match ? match[0] : cleaned;
 };
 

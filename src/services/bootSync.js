@@ -24,7 +24,8 @@ async function syncAllActiveSystems(client) {
     autoresponderMirrored: false,
     noituCustomWords: 0,
     customRolesChecked: 0,
-    donationRolesGranted: 0
+    donationRolesGranted: 0,
+    auditLogsBackfilled: 0
   };
 
   await Promise.allSettled([
@@ -139,6 +140,14 @@ async function syncAllActiveSystems(client) {
       } catch (err) {
         console.error('⚠️  [bootSync] donation:', err?.message || err);
       }
+    })(),
+    (async () => {
+      try {
+        const res = await require('./serverLogs').syncMissedAuditLogs(client);
+        summary.auditLogsBackfilled = res?.entriesBackfilled || 0;
+      } catch (err) {
+        console.error('⚠️  [bootSync] serverLogs:', err?.message || err);
+      }
     })()
   ]);
 
@@ -146,7 +155,8 @@ async function syncAllActiveSystems(client) {
     `🔄 [bootSync] Đồng bộ toàn hệ thống hoàn tất: ` +
     `counting=${summary.countingSynced}, giveaways(chốt=${summary.giveawaysSettled}/làm mới=${summary.giveawaysRefreshed}), ` +
     `tempVoice=${summary.tempVoiceCleaned}, serverStats=${summary.serverStatsUpdated}, jail=${summary.jailChecked}, ` +
-    `customRoles=${summary.customRolesChecked}, donationRoles=${summary.donationRolesGranted}, noituCustomWords=${summary.noituCustomWords}.`
+    `customRoles=${summary.customRolesChecked}, donationRoles=${summary.donationRolesGranted}, noituCustomWords=${summary.noituCustomWords}, ` +
+    `auditLogsBackfilled=${summary.auditLogsBackfilled}.`
   );
   return summary;
 }

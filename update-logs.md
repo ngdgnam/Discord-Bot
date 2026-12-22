@@ -6,6 +6,45 @@
 
 ---
 
+## v2.31.0 — 22/12/2026 • Tối Ưu Kiến Trúc Slash Commands (`99 → 74` Lệnh), Hợp Nhất `/hqmt` & Chuẩn Hoá Thương Hiệu GZW
+
+### Tối ưu & Hợp nhất *(không cắt bỏ bất kỳ tính năng nào)*
+- **Giảm tổng số lệnh gốc từ `99/100` xuống `74/100`** (mở trống **26 slot**):
+  - **`/hqmt`** *(chỉ ID `1015763488938938388`)*: gộp toàn bộ lệnh đặc quyền chủ sở hữu (`nuke`, `welcome-view`, `welcome-test`, `booster-test`, `birthday`).
+  - **`/noitu`**: gộp 7 lệnh `noitu-*` cũ (`add`, `remove`, `new`, `mode`, `hint`, `stats`, `leaderboard`) vào 1 lệnh duy nhất.
+  - **`/fun`**: gộp 5 lệnh giải trí nhanh (`8ball`, `choose`, `dice`, `flip`, `howl`) vào 1 lệnh duy nhất.
+  - **Loại bỏ 6 lệnh kiểm duyệt trùng lặp** (`ban`, `kick`, `timeout`, `unban`, `warn`, `warnings` — tất cả dùng chuẩn tại `/mod`).
+  - **Gộp gọn các cặp lệnh quản trị/tiện ích**: `/rank top` (thay `/leaderboard`), `/coin history` & `/coin admin`, `/achievements grant`, `/booster` (`status`, `policy`, `pending`, `grant`, `sync`), `/suggest review`, `/ping chi-tiet:True` (thay `/uptime`), `/server info` (thay `/serverinfo`).
+- **Đồng bộ thương hiệu & bản quyền 100% GZW (`HQMT • GZW Team`)**: dọn sạch các nhãn tham khảo bot ngoài trên toàn bộ lệnh & hệ thống.
+
+---
+
+## v2.30.0 — 22/12/2026 • Tích Hợp Hệ Thống Arcane & Koya *(Không Tạo Thêm Slash Command Mới)*
+
+### Có gì mới
+- **Hệ thống Rank Card & Quản trị XP (`/rank`)**: `view` (thẻ Rank có thanh tiến độ, màu riêng, bio, banner), `card` (tự tuỳ chỉnh màu/bio/banner), `xp-add`, `xp-remove`, `xp-set`, `level-set`, `reset` (1 thành viên hoặc toàn server).
+- **Mở rộng Kiểm duyệt (`/mod`)**: `lock`, `unlock`, `slowmode`, `reason` (sửa lý do Case), `modstats` (thống kê xử lý của Mod), `bans` (kiểm tra & danh sách Ban), `command-mute` / `command-unmute` / `command-list` (tạm khoá lệnh slash theo kênh hoặc toàn server).
+- **Checklist cá nhân (`/plan checklist`)**: `view`, `add`, `toggle`, `remove`, `sort`, `reset`.
+- **AutoRole động (`/setup autorole`)**: `add`, `remove`, `list` (chọn đối tượng thành viên/bot/tất cả + độ trễ giây).
+- **Casino Jackpot luỹ tiến (`/arcade casino`)**: `bet`, `jackpot`, `stats` (15% mỗi lượt cược cộng dồn vào hũ nổ `7️⃣7️⃣7️⃣`).
+- **Animals, Meme & Color Studio (`/avatar`)**: `animal` (14 loài động vật dễ thương), `meme` (7 mẫu Meme xuất PNG tức thì), `color` (tra cứu HEX/RGB/HSL/màu tương phản kèm ảnh bảng màu PNG).
+
+---
+
+## v2.28.0 — 16/12/2026 • Gian Hàng GZW Role Shop Mới & Lệnh Trưng Bày `/shop showcase`
+
+### Có gì mới
+- **Làm mới hoàn toàn Shop Server GZW** *(bỏ VPS, Bot Hosting, Web Hosting — tất cả mua qua ticket tại `<#1563624855067435098>`)*:
+  - **12 Role Cung Hoàng Đạo — Đồng giá `20.000đ`**: hiển thị đầy đủ 12 cung kèm đúng Role ID.
+  - **Custom Role**: Loại 1 (**`25.000đ`** — Tên + Màu) & Loại 2 (**`30.000đ`** — Tên + Màu + Ảnh/Icon riêng), hỗ trợ đổi tên/màu 2 lần miễn phí.
+  - **3 Cặp Role Đôi Thần Thoại — Đồng giá `35.000đ`**: **Eros & Psyche**, **Apollo & Daphne**, **Selene & Endymion** kèm đầy đủ câu chuyện thần thoại & cặp Role ID.
+- **Gộp gọn vào `/shop`** *(không tạo thêm slash command mới)*:
+  - `/shop showcase [kieu] [kenh]`: Quản trị viên đăng bảng trưng bày gian hàng siêu đẹp (trọn bộ 3 bảng hoặc bảng tương tác có nút chuyển tab + nút nhảy thẳng sang kênh ticket).
+  - `/shop server`: thành viên xem nhanh gian hàng Role Server.
+  - `/shop coin`: mở GZW Coin Shop (shop tiền ảo).
+
+---
+
 ## v2.26.0 — 14/12/2026 • Hệ Thống Nhạc Chuẩn Rythm & GZW Web Dashboard App-Shell Thế Hệ Mới
 
 ### Có gì mới

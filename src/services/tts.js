@@ -17,8 +17,11 @@ const { GZW_COLORS, gzwEmbed } = require('./theme');
 
 let ffmpegPath = process.env.FFMPEG_PATH || 'ffmpeg';
 try {
+  const fs = require('fs');
   const ff = require('ffmpeg-static');
-  if (ff && !process.env.FFMPEG_PATH) ffmpegPath = ff;
+  if (ff && fs.existsSync(ff) && (!process.env.FFMPEG_PATH || !fs.existsSync(process.env.FFMPEG_PATH))) {
+    ffmpegPath = ff;
+  }
 } catch { /* dùng ffmpeg hệ thống */ }
 
 const SUPPORTED_VOICES = [

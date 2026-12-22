@@ -489,74 +489,106 @@ module.exports = {
     if (action === 'create_profile_btn') {
       const existing = social.getDatingProfile(interaction.guildId, interaction.user.id);
       if (existing) {
-        const card = social.profileCardPayload(existing, interaction.user, {
-          mode: 'self',
-          bannerText: `⚠️ **Bạn đã có hồ sơ Tinder (#${existing.profileNo || 1}) rồi!** Mỗi tài khoản chỉ tạo **1 hồ sơ**.\n• Dùng \`/tinder edit\` để chỉnh sửa hoặc \`/tinder add-photo\` để thêm 1–3 ảnh.`
-        });
-        return interaction.reply({ ...card, flags: MessageFlags.Ephemeral | card.flags });
+        return interaction.showModal(social.buildDatingFormModal('dating:editmodal', existing));
       }
-      const modal = new ModalBuilder()
-        .setCustomId('dating:profilemodal')
-        .setTitle('Tạo Hồ Sơ Tinder 18+');
-      modal.addComponents(
-        new ActionRowBuilder().addComponents(
-          new TextInputBuilder().setCustomId('age').setLabel('Tuổi của bạn (bắt buộc từ 18+)').setStyle(TextInputStyle.Short).setPlaceholder('18').setMinLength(2).setMaxLength(2).setRequired(true)
-        ),
-        new ActionRowBuilder().addComponents(
-          new TextInputBuilder().setCustomId('nickname').setLabel('Biệt danh hiển thị (duy nhất, tuỳ chọn)').setStyle(TextInputStyle.Short).setPlaceholder('Để trống nếu dùng tên Discord').setMaxLength(40).setRequired(false)
-        ),
-        new ActionRowBuilder().addComponents(
-          new TextInputBuilder().setCustomId('location').setLabel('Khu vực / Tỉnh thành (tuỳ chọn)').setStyle(TextInputStyle.Short).setPlaceholder('Hà Nội, TP.HCM, Đà Nẵng...').setMaxLength(40).setRequired(false)
-        ),
-        new ActionRowBuilder().addComponents(
-          new TextInputBuilder().setCustomId('interests').setLabel('Sở thích / Game (cách nhau bởi dấu phẩy)').setStyle(TextInputStyle.Short).setPlaceholder('TFT, Cà phê, Nghe nhạc...').setMaxLength(120).setRequired(false)
-        ),
-        new ActionRowBuilder().addComponents(
-          new TextInputBuilder().setCustomId('bio').setLabel('Giới thiệu bản thân (tối thiểu 10 ký tự)').setStyle(TextInputStyle.Paragraph).setPlaceholder('Chia sẻ đôi nét về bạn và gu tìm kiếm...').setMinLength(10).setMaxLength(300).setRequired(true)
-        )
-      );
-      return interaction.showModal(modal);
+      return interaction.showModal(social.buildDatingFormModal('dating:profilemodal', null));
     }
 
-    if (action === 'profilemodal' && interaction.isModalSubmit()) {
-      const age = Number.parseInt(interaction.fields.getTextInputValue('age').trim(), 10);
-      if (!Number.isInteger(age) || age < 18 || age > 99) {
-        return interaction.reply({ content: '❌ Tuổi phải là số hợp lệ từ **18** đến **99**.', flags: MessageFlags.Ephemeral });
-      }
-      const nickname = interaction.fields.getTextInputValue('nickname').trim() || null;
-      const location = interaction.fields.getTextInputValue('location').trim();
-      const interests = interaction.fields.getTextInputValue('interests').trim();
-      const bio = interaction.fields.getTextInputValue('bio').trim();
-      if (bio.length < 10) {
-        return interaction.reply({ content: '❌ Phần giới thiệu cần ít nhất **10 ký tự**.', flags: MessageFlags.Ephemeral });
+    if ((action === 'profilemodal' || action === 'editmodal') && interaction.isModalSubmit()) {
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+      const existing = social.getDatingProfile(interaction.guildId, interaction.user.id);
+      const nickname = interaction.fields.getTextInputValue('nickname').trim();
+      const rawInfo = interaction.fields.getTextInputValue('info').trim();
+      const parsed = social.parseDatingInfoBlock(rawInfo, existing);
+
+      if (!nickname) {
+        return interaction.editReply({ content: '❌ Vui lòng nhập **Biệt danh** hợp lệ!' });
       }
 
-      const created = social.createDatingProfile(interaction.guildId, interaction.user.id, {
-        age,
-        bio,
-        lookingFor: 'both',
-        gender: 'other',
-        preference: 'all',
-        interests,
-        location,
-        nickname
-      });
-      if (created.error === 'ALREADY_EXISTS') {
-        const card = social.profileCardPayload(created.profile, interaction.user, {
-          mode: 'self',
-          bannerText: `⚠️ **Bạn đã có hồ sơ Tinder (#${created.profile.profileNo || 1}) rồi!** Dùng \`/tinder edit\` để cập nhật.`
+      let profile;
+      if (action === 'profilemodal' && !existing) {
+        const created = social.createDatingProfile(interaction.guildId, interaction.user.id, {
+          age: parsed.age,
+          bio: parsed.bio,
+          lookingFor: parsed.lookingFor,
+          gender: 'other',
+          preference: 'all',
+          interests: parsed.interests,
+          location: parsed.location,
+          nickname
         });
-        return interaction.reply({ ...card, flags: MessageFlags.Ephemeral | card.flags });
-      }
-      if (created.error === 'DUPLICATE_NICKNAME') {
-        return interaction.reply({ content: '❌ Biệt danh này đã có người sử dụng trong server. Bấm **📝 Tạo Profile** lại và chọn biệt danh khác nhé!', flags: MessageFlags.Ephemeral });
+        if (created.error === 'DUPLICATE_NICKNAME') {
+          return interaction.editReply({ content: '❌ Biệt danh này đã có người sử dụng trong server. Hãy chọn biệt danh khác nhé!' });
+        }
+        profile = created.profile;
+      } else {
+        const updated = social.updateDatingProfile(interaction.guildId, interaction.user.id, {
+          age: parsed.age,
+          bio: parsed.bio,
+          lookingFor: parsed.lookingFor,
+          interests: parsed.interests,
+          location: parsed.location,
+          nickname
+        });
+        if (updated.error === 'DUPLICATE_NICKNAME') {
+          return interaction.editReply({ content: '❌ Biệt danh này đã có thành viên khác sử dụng. Hãy bấm **✏️ Chỉnh sửa** và chọn tên khác!' });
+        }
+        profile = updated.profile || existing;
       }
 
-      const card = social.profileCardPayload(created.profile, interaction.user, {
-        mode: 'self',
-        bannerText: `✅ **Đã tạo hồ sơ Tinder #${created.profile.profileNo || 1}!** Bấm **📢 Công khai hồ sơ** bên dưới để đăng lên kênh, dùng \`/tinder add-photo\` thêm 1–3 ảnh và \`/tinder edit\` để chọn giới tính/ưu tiên.`
-      });
-      return interaction.reply({ ...card, flags: MessageFlags.Ephemeral | card.flags });
+      if (!profile) {
+        return interaction.editReply({ content: '❌ Không thể lưu hồ sơ Hẹn Duyên lúc này.' });
+      }
+
+      // Xử lý gỡ ảnh hoặc tải lên 1–3 ảnh mới từ FileUploadBuilder
+      const photoNotes = [];
+      if (parsed.clearPhotos) {
+        const cleared = social.clearDatingPhotos(interaction.guildId, interaction.user.id);
+        if (cleared > 0) photoNotes.push(`🗑️ Đã gỡ **${cleared}** ảnh cũ.`);
+      }
+
+      const uploadedAttachments = [];
+      if (typeof interaction.fields.getUploadedFiles === 'function') {
+        for (const slot of ['photo1', 'photo2', 'photo3']) {
+          const files = interaction.fields.getUploadedFiles(slot, false);
+          if (files?.size) {
+            const first = files.first();
+            if (first) uploadedAttachments.push(first);
+          }
+        }
+      }
+
+      if (uploadedAttachments.length) {
+        if (!parsed.clearPhotos) {
+          social.clearDatingPhotos(interaction.guildId, interaction.user.id);
+        }
+        let savedCount = 0;
+        for (const att of uploadedAttachments.slice(0, social.MAX_DATING_PHOTOS)) {
+          const ingested = await social.ingestAttachmentPhoto(att).catch(() => ({ error: 'FETCH_FAILED' }));
+          if (!ingested?.error) {
+            const added = social.addDatingPhoto(interaction.guildId, interaction.user.id, ingested);
+            if (!added?.error) savedCount += 1;
+          }
+        }
+        if (savedCount > 0) photoNotes.push(`📸 Đã tải lên **${savedCount}/${social.MAX_DATING_PHOTOS}** ảnh vào Hồ sơ Hẹn Duyên!`);
+        else photoNotes.push('⚠️ Có tệp không phải ảnh hợp lệ hoặc vượt quá 8 MB.');
+      }
+
+      if (profile.isPublished) {
+        await social.publishDatingProfile(interaction.guild, interaction.user, { fallbackChannel: interaction.channel }).catch(() => {});
+      }
+
+      const isNew = action === 'profilemodal' && !existing;
+      const bannerText = [
+        isNew
+          ? `✅ **Đã tạo Hồ sơ Hẹn Duyên #${profile.profileNo || 1}!** Bấm **📢 Công khai hồ sơ** bên dưới để đăng lên kênh.`
+          : `✅ **Đã cập nhật Hồ sơ Hẹn Duyên #${profile.profileNo || 1}!**${profile.isPublished ? ' (Bài công khai đã tự đồng bộ.)' : ''}`,
+        ...photoNotes
+      ].join('\n');
+
+      const card = social.profileCardPayload(profile, interaction.user, { mode: 'self', bannerText });
+      return interaction.editReply(card);
     }
 
     if (action === 'browse_btn') {
@@ -704,42 +736,6 @@ module.exports = {
       });
     }
 
-    if (action === 'editmodal' && interaction.isModalSubmit()) {
-      const age = Number.parseInt(interaction.fields.getTextInputValue('age').trim(), 10);
-      if (!Number.isInteger(age) || age < 18 || age > 99) {
-        return interaction.reply({ content: '❌ Tuổi phải là số hợp lệ từ **18** đến **99**.', flags: MessageFlags.Ephemeral });
-      }
-      const nicknameRaw = interaction.fields.getTextInputValue('nickname').trim();
-      const location = interaction.fields.getTextInputValue('location').trim();
-      const interests = interaction.fields.getTextInputValue('interests').trim();
-      const bio = interaction.fields.getTextInputValue('bio').trim();
-      if (bio.length < 10) {
-        return interaction.reply({ content: '❌ Phần giới thiệu cần ít nhất **10 ký tự**.', flags: MessageFlags.Ephemeral });
-      }
-
-      const updated = social.updateDatingProfile(interaction.guildId, interaction.user.id, {
-        age,
-        bio,
-        interests,
-        location,
-        nickname: nicknameRaw || ''
-      });
-      if (updated.error === 'NOT_FOUND') {
-        return interaction.reply({ content: '❌ Bạn chưa có hồ sơ Tinder.', flags: MessageFlags.Ephemeral });
-      }
-      if (updated.error === 'DUPLICATE_NICKNAME') {
-        return interaction.reply({ content: '❌ Biệt danh này đã có thành viên khác sử dụng. Hãy bấm **✏️ Chỉnh sửa** và chọn tên khác!', flags: MessageFlags.Ephemeral });
-      }
-      if (updated.profile.isPublished) {
-        await social.publishDatingProfile(interaction.guild, interaction.user, { fallbackChannel: interaction.channel }).catch(() => {});
-      }
-      const card = social.profileCardPayload(updated.profile, interaction.user, {
-        mode: 'self',
-        bannerText: `✅ **Đã lưu chỉnh sửa hồ sơ #${updated.profile.profileNo || 1}!**${updated.profile.isPublished ? ' (Bài công khai đã tự đồng bộ.)' : ''}`
-      });
-      return interaction.reply({ ...card, flags: MessageFlags.Ephemeral | card.flags });
-    }
-
     if (action === 'selfphoto') {
       const subAction = parts[2];
       let profile = db.prepare('SELECT * FROM dating_profiles WHERE guildId = ? AND userId = ?')
@@ -752,27 +748,7 @@ module.exports = {
         });
       }
       if (subAction === 'edit') {
-        const modal = new ModalBuilder()
-          .setCustomId('dating:editmodal')
-          .setTitle(`Chỉnh Sửa Hồ Sơ #${profile.profileNo || 1}`);
-        modal.addComponents(
-          new ActionRowBuilder().addComponents(
-            new TextInputBuilder().setCustomId('age').setLabel('Tuổi của bạn (18+)').setStyle(TextInputStyle.Short).setValue(String(profile.age || 18)).setMinLength(2).setMaxLength(2).setRequired(true)
-          ),
-          new ActionRowBuilder().addComponents(
-            new TextInputBuilder().setCustomId('nickname').setLabel('Biệt danh hiển thị (duy nhất)').setStyle(TextInputStyle.Short).setValue(profile.nickname || '').setMaxLength(40).setRequired(false)
-          ),
-          new ActionRowBuilder().addComponents(
-            new TextInputBuilder().setCustomId('location').setLabel('Khu vực / Tỉnh thành').setStyle(TextInputStyle.Short).setValue(profile.location || '').setMaxLength(40).setRequired(false)
-          ),
-          new ActionRowBuilder().addComponents(
-            new TextInputBuilder().setCustomId('interests').setLabel('Sở thích / Game (cách nhau bởi dấu phẩy)').setStyle(TextInputStyle.Short).setValue(profile.interests || '').setMaxLength(120).setRequired(false)
-          ),
-          new ActionRowBuilder().addComponents(
-            new TextInputBuilder().setCustomId('bio').setLabel('Giới thiệu bản thân (tối thiểu 10 ký tự)').setStyle(TextInputStyle.Paragraph).setValue(profile.bio || '').setMinLength(10).setMaxLength(300).setRequired(true)
-          )
-        );
-        return interaction.showModal(modal);
+        return interaction.showModal(social.buildDatingFormModal('dating:editmodal', profile));
       }
       if (subAction === 'toggle') {
         const nextEnabled = profile.enabled ? 0 : 1;

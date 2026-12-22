@@ -739,26 +739,30 @@ test('welcomeBanner render ra ảnh PNG hợp lệ màu tím-hồng-đen chứa 
   assert.equal(png.subarray(0, 4).toString('hex'), '89504e47');
 });
 
-test('welcome-hqmt (view & test) chỉ cho phép chủ sở hữu 1015763488938938388 chạy', async () => {
-  const hqmtCmd = require('../src/commands/community/welcome-hqmt');
+test('/hqmt (welcome-view & welcome-test) chỉ cho phép chủ sở hữu 1015763488938938388 chạy', async () => {
+  const hqmtCmd = require('../src/commands/admin/hqmt');
 
   const replies = [];
   const otherView = {
-    user: { id: '111111111111111111' },
-    options: { getSubcommand: () => 'view' },
+    user: { id: '111111111111111111', tag: 'Other#0001' },
+    channelId: '1',
+    guild: null,
+    options: { getSubcommand: () => 'welcome-view' },
     reply: async (p) => { replies.push(p); }
   };
   const otherTest = {
-    user: { id: '111111111111111111' },
-    options: { getSubcommand: () => 'test' },
+    user: { id: '111111111111111111', tag: 'Other#0001' },
+    channelId: '1',
+    guild: null,
+    options: { getSubcommand: () => 'welcome-test' },
     reply: async (p) => { replies.push(p); }
   };
 
-  await hqmtCmd.execute(otherView);
-  await hqmtCmd.execute(otherTest);
+  await hqmtCmd.execute(otherView, null);
+  await hqmtCmd.execute(otherTest, null);
   assert.equal(replies.length, 2);
-  assert.ok(replies[0].embeds?.[0]?.data?.title?.includes('Không Có Quyền'));
-  assert.ok(replies[1].embeds?.[0]?.data?.title?.includes('Không Có Quyền'));
+  assert.ok(replies[0].embeds?.[0]?.data?.title?.includes('KHÔNG CÓ QUYỀN'));
+  assert.ok(replies[1].embeds?.[0]?.data?.title?.includes('KHÔNG CÓ QUYỀN'));
 });
 
 test('help gửi công khai ra kênh, chia danh mục bằng menu và có link lệnh bấm chạy được </cmd:id>', async () => {
@@ -1284,11 +1288,11 @@ test('hệ thống /quest thống nhất: ngày/tuần/tháng/năm/cột mốc, 
   assert.equal(questUi.isMemberQuestCommand(require('../src/commands/community/love'), null), true);
   assert.equal(questUi.isMemberQuestCommand(require('../src/commands/utility/ping'), null), true);
   assert.equal(questUi.isMemberQuestCommand(require('../src/commands/management/report'), null), true);
-  assert.equal(questUi.isMemberQuestCommand(require('../src/commands/admin/ban'), null), false);
+  assert.equal(questUi.isMemberQuestCommand(require('../src/commands/admin/hqmt'), null), false);
   assert.equal(questUi.isMemberQuestCommand(require('../src/commands/admin/antinuke'), null), false);
   assert.equal(questUi.isMemberQuestCommand(require('../src/commands/management/mod'), null), false);
   assert.equal(questUi.isMemberQuestCommand(require('../src/commands/tournament/core-admin'), null), false);
-  assert.equal(questUi.isMemberQuestCommand(require('../src/commands/community/welcome-hqmt'), null), false);
+  assert.equal(questUi.isMemberQuestCommand(require('../src/commands/admin/clear'), null), false);
   assert.equal(questUi.isMemberQuestCommand(require('../src/commands/community/tinder'), { options: { getSubcommand: () => 'setup' } }), false);
   assert.equal(questUi.isMemberQuestCommand(require('../src/commands/community/tinder'), { options: { getSubcommand: () => 'discover' } }), true);
   assert.equal(questUi.isMemberQuestCommand(require('../src/commands/community/store'), { options: { getSubcommand: () => 'create' } }), false);

@@ -131,6 +131,25 @@ async function main() {
     console.error('⚠️  Unhandled promise rejection:', err);
   });
 
+  if (process.stdin && typeof process.stdin.on === 'function') {
+    process.stdin.setEncoding('utf8');
+    let stdinBuf = '';
+    process.stdin.on('data', (chunk) => {
+      stdinBuf += chunk;
+      const lines = stdinBuf.split(/\r?\n/);
+      stdinBuf = lines.pop() || '';
+      for (const raw of lines) {
+        const cmd = raw.trim().toLowerCase();
+        if (cmd === 'music-check' || cmd === 'music doctor') {
+          require('./services/music').runMusicSelfCheck()
+            .then((report) => console.log(report))
+            .catch((e) => console.error('❌ [music-check]', e?.message || e));
+        }
+      }
+    });
+    if (typeof process.stdin.unref === 'function') process.stdin.unref();
+  }
+
   try {
     await require('./monitor').start(client, env.DISCORD_TOKEN);
   } catch (err) {

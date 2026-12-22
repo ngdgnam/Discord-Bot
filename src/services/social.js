@@ -4,7 +4,8 @@ const {
   EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, AttachmentBuilder,
   ContainerBuilder, SectionBuilder, TextDisplayBuilder, ThumbnailBuilder,
   MediaGalleryBuilder, MediaGalleryItemBuilder, SeparatorBuilder, SeparatorSpacingSize,
-  StringSelectMenuBuilder, MessageFlags
+  StringSelectMenuBuilder, ModalBuilder, LabelBuilder, FileUploadBuilder, TextInputBuilder, TextInputStyle,
+  MessageFlags
 } = require('discord.js');
 const db = require('../database/db');
 const core = require('../config/core');
@@ -1136,6 +1137,139 @@ function eraseProfile(guildId, userId) {
   })();
 }
 
+function clearDatingPhotos(guildId, userId) {
+  return db.prepare('DELETE FROM dating_photos WHERE guildId = ? AND userId = ?').run(guildId, userId).changes;
+}
+
+function formatDatingInfoTemplate(profile = null) {
+  const intentName = profile?.lookingFor === 'dating'
+    ? 'Hẹn hò'
+    : profile?.lookingFor === 'both'
+      ? 'Cả hai'
+      : 'Kết bạn';
+  const interests = profile?.interests || '';
+  let intro = '';
+  let opener = '';
+  if (profile?.bio) {
+    const parts = String(profile.bio).split(/\n💬\s*\*\*Câu mở đầu:\*\*\s*/i);
+    intro = (parts[0] || '').trim();
+    opener = (parts[1] || '').trim();
+  }
+  return [
+    `Mục đích: ${intentName}`,
+    `Sở thích: ${interests}`,
+    `Giới thiệu: ${intro}`,
+    `Câu mở đầu: ${opener}`
+  ].join('\n');
+}
+
+function parseDatingInfoBlock(rawText, existingProfile = null) {
+  const lines = String(rawText || '').split(/\r?\n/);
+  const fields = {
+    mucDich: '',
+    soThich: '',
+    gioiThieu: '',
+    cauMoDau: '',
+    khuVuc: '',
+    tuoi: '',
+    anh: ''
+  };
+  let currentKey = null;
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const match = /^(mục\s*đích|muc\s*dich|sở\s*thích|so\s*thich|giới\s*thiệu|gioi\s*thieu|câu\s*mở\s*đầu|cau\s*mo\s*dau|khu\s*vực|khu\s*vuc|tuổi|tuoi|ảnh|anh)\s*:\s*(.*)$/i.exec(line);
+    if (match) {
+      const k = match[1].toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/\s+/g, '');
+      const v = match[2].trim();
+      if (k === 'mucdich') currentKey = 'mucDich';
+      else if (k === 'sothich') currentKey = 'soThich';
+      else if (k === 'gioithieu') currentKey = 'gioiThieu';
+      else if (k === 'caumodau') currentKey = 'cauMoDau';
+      else if (k === 'khuvuc') currentKey = 'khuVuc';
+      else if (k === 'tuoi') currentKey = 'tuoi';
+      else if (k === 'anh') currentKey = 'anh';
+      if (currentKey) fields[currentKey] = v;
+    } else if (currentKey) {
+      fields[currentKey] = fields[currentKey] ? `${fields[currentKey]}\n${line}` : line;
+    } else {
+      fields.gioiThieu = fields.gioiThieu ? `${fields.gioiThieu}\n${line}` : line;
+    }
+  }
+
+  const intentNorm = fields.mucDich.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  let lookingFor = existingProfile?.lookingFor || 'friendship';
+  if (/hen\s*ho|nguoi\s*yeu|dating|love|yeu/.test(intentNorm)) lookingFor = 'dating';
+  else if (/ca\s*hai|both|tat\s*ca/.test(intentNorm)) lookingFor = 'both';
+  else if (/ket\s*ban|tinh\s*ban|friend|ban/.test(intentNorm)) lookingFor = 'friendship';
+
+  const parsedAge = Number.parseInt(fields.tuoi, 10);
+  const age = Number.isInteger(parsedAge) && parsedAge >= 18 && parsedAge <= 99
+    ? parsedAge
+    : (existingProfile?.age >= 18 ? existingProfile.age : 18);
+
+  const introClean = fields.gioiThieu.trim();
+  const openerClean = fields.cauMoDau.trim();
+  let bio = introClean;
+  if (openerClean) {
+    bio = bio ? `${bio}\n💬 **Câu mở đầu:** ${openerClean}` : `💬 **Câu mở đầu:** ${openerClean}`;
+  }
+  if (!bio) bio = existingProfile?.bio || `Mục đích: ${fields.mucDich || 'Kết bạn'}`;
+  bio = bio.slice(0, 300);
+
+  const interests = fields.soThich.trim().slice(0, 120);
+  const location = (fields.khuVuc.trim() || existingProfile?.location || '').slice(0, 40);
+  const clearPhotos = /^(bo|bỏ|xoa|xoá|none|clear|remove)$/i.test(fields.anh.trim());
+
+  return { age, lookingFor, interests, bio, location, clearPhotos };
+}
+
+function buildDatingFormModal(customId, existingProfile = null) {
+  const modal = new ModalBuilder()
+    .setCustomId(customId)
+    .setTitle('Hồ sơ Hẹn Duyên');
+
+  const nickInput = new TextInputBuilder()
+    .setCustomId('nickname')
+    .setStyle(TextInputStyle.Short)
+    .setPlaceholder('Nhập biệt danh hiển thị của bạn...')
+    .setMaxLength(40)
+    .setRequired(true);
+  if (existingProfile?.nickname) nickInput.setValue(existingProfile.nickname);
+
+  const infoInput = new TextInputBuilder()
+    .setCustomId('info')
+    .setStyle(TextInputStyle.Paragraph)
+    .setValue(formatDatingInfoTemplate(existingProfile))
+    .setMaxLength(922)
+    .setRequired(true);
+
+  modal.addLabelComponents(
+    new LabelBuilder()
+      .setLabel('Biệt danh')
+      .setTextInputComponent(nickInput),
+    new LabelBuilder()
+      .setLabel('Thông tin hồ sơ')
+      .setDescription('Giữ các nhãn. Sở thích cách nhau bằng dấu phẩy. Ghi thêm Ảnh: bo để gỡ ảnh.')
+      .setTextInputComponent(infoInput),
+    new LabelBuilder()
+      .setLabel('Ảnh 1')
+      .setDescription('Hiện đầu tiên. Tải ảnh hồ sơ chính của bạn (≤ 8 MB).')
+      .setFileUploadComponent(new FileUploadBuilder().setCustomId('photo1').setRequired(false).setMaxValues(1)),
+    new LabelBuilder()
+      .setLabel('Ảnh 2')
+      .setDescription('Ảnh phụ thứ 2 (tuỳ chọn, ≤ 8 MB).')
+      .setFileUploadComponent(new FileUploadBuilder().setCustomId('photo2').setRequired(false).setMaxValues(1)),
+    new LabelBuilder()
+      .setLabel('Ảnh 3')
+      .setDescription('Ảnh phụ thứ 3 (tuỳ chọn, ≤ 8 MB).')
+      .setFileUploadComponent(new FileUploadBuilder().setCustomId('photo3').setRequired(false).setMaxValues(1))
+  );
+
+  return modal;
+}
+
 module.exports = {
   INTENTS,
   GENDERS,
@@ -1165,7 +1299,11 @@ module.exports = {
   addDatingPhoto,
   deleteDatingPhotoById,
   deleteDatingPhotoByIndex,
+  clearDatingPhotos,
   ingestAttachmentPhoto,
+  formatDatingInfoTemplate,
+  parseDatingInfoBlock,
+  buildDatingFormModal,
   getDatingProfile,
   isNicknameTaken,
   createDatingProfile,

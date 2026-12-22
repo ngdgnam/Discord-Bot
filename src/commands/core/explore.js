@@ -6,6 +6,8 @@ const {
 const gzw = require('../../config/core');
 const { CODEX_MILESTONES } = require('../../config/explore');
 const exp = require('../../services/explore');
+const tiko = require('../../services/tikoSystems');
+const { GZW_COLORS, gzwEmbed } = require('../../services/theme');
 
 const fmt = (n) => Number(n || 0).toLocaleString('vi-VN');
 
@@ -82,7 +84,25 @@ module.exports = {
       .setDescription('Xem & tham gia đánh World Boss cộng đồng cùng cả server'))
     .addSubcommand((sub) => sub
       .setName('top')
-      .setDescription('Bảng xếp hạng Nhà Thám Hiểm toàn server')),
+      .setDescription('Bảng xếp hạng Nhà Thám Hiểm toàn server'))
+    .addSubcommand((sub) => sub
+      .setName('farm')
+      .setDescription('Xem nông trại & các ô đất trồng trọt của bạn'))
+    .addSubcommand((sub) => sub
+      .setName('plant')
+      .setDescription('Gieo hạt giống vào ô đất trống trong nông trại')
+      .addStringOption((o) => o.setName('cay').setDescription('Loại hạt giống muốn trồng').setRequired(true)
+        .addChoices(...Object.values(tiko.CROPS).map((c) => ({
+          name: `${c.emoji} ${c.name} (${c.cost} Coin → ${c.reward} Coin · ${c.growMin}p)`,
+          value: c.id
+        }))))
+      .addIntegerOption((o) => o.setName('so-o').setDescription('Số ô muốn gieo cùng lúc (mặc định 1)').setMinValue(1).setMaxValue(6)))
+    .addSubcommand((sub) => sub
+      .setName('harvest')
+      .setDescription('Thu hoạch tất cả cây trồng đã chín trong nông trại'))
+    .addSubcommand((sub) => sub
+      .setName('farm-unlock')
+      .setDescription('Mở khoá thêm ô đất mới cho nông trại (tối đa 6 ô)')),
 
   buildBagPayload,
 
@@ -184,6 +204,92 @@ module.exports = {
             : '_Chưa có ai đi thám hiểm. Hãy dùng `/explore go` để mở đầu!_'
         );
       return interaction.reply({ embeds: [embed], allowedMentions: { parse: [] } });
+    }
+
+    if (sub === 'farm') {
+      const { profile, plots } = tiko.getFarmState(guildId, userId);
+      const now = Date.now();
+      const lines = plots.map((p) => {
+        if (!p.crop) return `🟫 **Ô #${p.plotIndex}:** *Đất trống — dùng \`/explore plant\` để gieo hạt*`;
+        const ready = p.readyAt <= now;
+        return ready
+          ? `✅ **Ô #${p.plotIndex}:** ${p.crop.emoji} **${p.crop.name}** — **ĐÃ CHÍN!** (+${fmt(p.crop.reward)} ${gzw.currency.emoji})`
+          : `🌱 **Ô #${p.plotIndex}:** ${p.crop.emoji} **${p.crop.name}** — chín <t:${Math.floor(p.readyAt / 1000)}:R>`;
+      });
+      const nextUnlockCost = tiko.PLOT_UNLOCK_COSTS[profile.unlockedPlots + 1];
+      const embed = gzwEmbed(interaction.client, {
+        color: GZW_COLORS.success,
+        section: 'GZW Farm • Nông Trại Zeus',
+        title: `🌾 Nông Trại Của ${interaction.user.username} (${profile.unlockedPlots}/${tiko.MAX_PLOTS} ô)`,
+        description: lines.join('\n'),
+        fields: [
+          { name: '🧺 Tổng lượt thu hoạch', value: `\`${fmt(profile.totalHarvests)}\``, inline: true },
+          { name: '💰 Tổng thu nhập', value: `\`${fmt(profile.totalEarned)}\` ${gzw.currency.emoji}`, inline: true },
+          {
+            name: '🔓 Mở ô tiếp theo',
+            value: nextUnlockCost ? `\`${fmt(nextUnlockCost)}\` ${gzw.currency.emoji} (\`/explore farm-unlock\`)` : '`Đã mở tối đa`',
+            inline: true
+          }
+        ],
+        footer: 'Thu hoạch cây chín có cơ hội rơi thêm 🥠 Bánh Quy May Mắn & 🎁 Rương Kho Báu!'
+      });
+      return interaction.reply({ embeds: [embed] });
+    }
+
+    if (sub === 'plant') {
+      const cropId = interaction.options.getString('cay', true);
+      const count = interaction.options.getInteger('so-o') || 1;
+      const res = tiko.plantCrop(guildId, userId, cropId, count);
+      if (!res.ok) return interaction.reply({ content: `❌ ${res.error}`, flags: MessageFlags.Ephemeral });
+      const embed = gzwEmbed(interaction.client, {
+        color: GZW_COLORS.success,
+        section: 'GZW Farm • Gieo Hạt Thành Công',
+        title: `${res.crop.emoji} Đã Gieo ${res.plantedCount} Ô ${res.crop.name}!`,
+        description: [
+          `• **Chi phí:** \`${fmt(res.totalCost)}\` ${gzw.currency.emoji}`,
+          `• **Thời gian chín:** <t:${Math.floor(res.readyAt / 1000)}:R> (<t:${Math.floor(res.readyAt / 1000)}:t>)`,
+          `• **Dự kiến thu hoạch:** \`+${fmt(res.crop.reward * res.plantedCount)}\` ${gzw.currency.emoji}`
+        ].join('\n')
+      });
+      return interaction.reply({ embeds: [embed] });
+    }
+
+    if (sub === 'harvest') {
+      const res = tiko.harvestFarm(guildId, userId);
+      if (!res.ok) {
+        const msg = res.nextReadyAt
+          ? `⏳ Chưa có cây nào chín! Đợt chín gần nhất: <t:${Math.floor(res.nextReadyAt / 1000)}:R>.`
+          : '🌾 Nông trại đang trống. Dùng `/explore plant` để gieo hạt trước nhé!';
+        return interaction.reply({ content: msg, flags: MessageFlags.Ephemeral });
+      }
+      const extras = [];
+      if (res.bonusCookies) extras.push(`🥠 **+${res.bonusCookies} Bánh Quy May Mắn**`);
+      if (res.bonusBoxes) extras.push(`🎁 **+${res.bonusBoxes} Rương Kho Báu**`);
+      const embed = gzwEmbed(interaction.client, {
+        color: GZW_COLORS.gold,
+        section: 'GZW Farm • Thu Hoạch Bội Thu',
+        title: `🧺 Đã Thu Hoạch ${res.harvested.length} Ô Nông Trại!`,
+        description: [
+          `• **Cây đã thu:** ${res.harvested.map((c) => c.emoji).join(' ')}`,
+          `• **Thưởng Zeus Coin:** **+${fmt(res.totalCoins)}** ${gzw.currency.emoji}`,
+          ...(extras.length ? [`• **Quà rơi thêm:** ${extras.join(' · ')}`] : [])
+        ].join('\n'),
+        footer: 'Dùng /inventory fortune hoặc /inventory lootbox để mở quà rơi!'
+      });
+      return interaction.reply({ embeds: [embed] });
+    }
+
+    if (sub === 'farm-unlock') {
+      const res = tiko.unlockNextPlot(guildId, userId);
+      if (!res.ok) return interaction.reply({ content: `❌ ${res.error}`, flags: MessageFlags.Ephemeral });
+      return interaction.reply({
+        embeds: [gzwEmbed(interaction.client, {
+          color: GZW_COLORS.primary,
+          section: 'GZW Farm • Mở Rộng Nông Trại',
+          title: `🔓 Đã Mở Khoá Ô Đất #${res.unlockedPlots}!`,
+          description: `Bạn đã chi **${fmt(res.cost)}** ${gzw.currency.emoji} để mở rộng nông trại lên **${res.unlockedPlots}/${tiko.MAX_PLOTS}** ô đất.`
+        })]
+      });
     }
   }
 };

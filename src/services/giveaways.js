@@ -32,65 +32,98 @@ function calcWinRateText(winnersCount, participantsCount) {
   return `${pct >= 10 ? pct.toFixed(1).replace(/\.0$/, '') : pct.toFixed(2)}%`;
 }
 
+function formatRemainingText(ms) {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const d = Math.floor(totalSec / 86400);
+  const h = Math.floor((totalSec % 86400) / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  if (d > 0) return `${d}d ${h}h`;
+  if (h > 0) return `${h}h ${m}p`;
+  if (m > 0) return `${m}p ${s}s`;
+  return `${s}s`;
+}
+
+function buildGiveawayProgressBar(createdAt, endsAt, size = 12) {
+  const end = Number(endsAt || Date.now());
+  const now = Date.now();
+  const rawStart = Number(createdAt || 0);
+  const start = rawStart > 0 && rawStart < end ? rawStart : end - 86_400_000;
+  const total = Math.max(1, end - start);
+  const elapsed = Math.max(0, Math.min(total, now - start));
+  const ratio = elapsed / total;
+  const pct = Math.max(0, Math.min(100, Math.round(ratio * 100)));
+  const filled = pct >= 100 ? size : Math.max(now < end ? 1 : 0, Math.round(ratio * size));
+  const bar = '■'.repeat(Math.min(size, filled)) + '□'.repeat(Math.max(0, size - filled));
+  return { bar, pct };
+}
+
 function buildMessage(g, ended = false, { client = null, guild = null } = {}) {
   const n = entryCount(g.id);
   const winners = g.winnerIds ? JSON.parse(g.winnerIds) : [];
-  const endsSec = Math.floor(Number(g.endsAt || Date.now()) / 1000);
+  const endsAtMs = Number(g.endsAt || Date.now());
+  const endsSec = Math.floor(endsAtMs / 1000);
   const hostMeta = resolveHostMeta(client, guild, g.hostId);
   const guildLabel = guild?.name || 'Kosmos';
+  const remainingMs = Math.max(0, endsAtMs - Date.now());
+  const { bar, pct } = ended
+    ? { bar: '■'.repeat(12), pct: 100 }
+    : buildGiveawayProgressBar(g.createdAt, endsAtMs, 12);
 
-  const lines = ended
+  const description = ended
     ? [
-        '> 🏆 *Sự kiện đã khép lại — xin chúc mừng những thành viên may mắn nhất!*',
+        `**⏱️ Trạng thái:** \`Đã kết thúc\` (<t:${endsSec}:f>)`,
+        `\`${bar}\` **${pct}%**`,
         '',
-        `⏱️ **Trạng thái:** \`Đã kết thúc\` (<t:${endsSec}:f>)`,
-        `👑 **Nhà tài trợ:** <@${g.hostId}>`,
-        `🎉 **Người chiến thắng:** ${winners.length ? winners.map((w) => `<@${w}>`).join(', ') : '*Không có người tham gia hợp lệ*'}`,
-        `🎟️ **Tổng ghi danh:** \`${n}\` thành viên`,
-        '',
-        gzwDivider('GZW GIVEAWAY HUB')
-      ]
+        `**👥 Người tham gia:** **${n}**`,
+        `**🎉 Người chiến thắng:** ${winners.length ? winners.map((w) => `<@${w}>`).join(', ') : '*Không có người tham gia hợp lệ*'}`
+      ].join('\n')
     : [
-        '> ✨ *Ấn nút **Tham Gia Ngay** bên dưới để nhận vé dự thưởng — xác nhận sẽ được gửi thẳng về DM của bạn!*',
+        `**⏳ Còn lại:** ${formatRemainingText(remainingMs)} (<t:${endsSec}:R>)`,
+        `\`${bar}\` **${pct}%**`,
         '',
-        `⏳ **Mở thưởng:** <t:${endsSec}:R> (<t:${endsSec}:f>)`,
-        `👑 **Nhà tài trợ:** <@${g.hostId}>`,
-        `🏆 **Cơ cấu giải:** \`${g.winners}\` người chiến thắng`,
-        `🎟️ **Đã ghi danh:** \`${n}\` thành viên *(Tỉ lệ trúng: \`${calcWinRateText(g.winners, n)}\`)*`,
+        `**👥 Người tham gia:** **${n}**`,
         '',
-        gzwDivider('GZW GIVEAWAY HUB')
-      ];
+        '❯ **Nhấn nút bên dưới để tham gia!** ❮'
+      ].join('\n');
 
   const embed = gzwEmbed(client, {
-    color: ended ? (winners.length ? GZW_COLORS.success : GZW_COLORS.night) : GZW_COLORS.primary,
-    section: `${guildLabel} • Sự Kiện Giveaway`,
+    color: ended ? (winners.length ? GZW_COLORS.success : GZW_COLORS.night) : GZW_COLORS.info,
+    section: guildLabel,
     title: `🎁 ${g.prize}`,
     thumbnail: hostMeta.avatar || guild?.iconURL?.({ size: 256 }) || true,
-    description: lines.join('\n'),
+    description,
+    fields: [
+      { name: '🪽 Tổ chức bởi', value: `<@${g.hostId}>`, inline: true },
+      { name: '🏆 Số người thắng', value: `**${g.winners}**`, inline: true }
+    ],
     footer: ended
-      ? `Mã sự kiện #${g.id} • Đã kết thúc • ${n} người tham gia`
-      : `Mã sự kiện #${g.id} • ${g.winners} giải thưởng • ${n} người tham gia`
+      ? `🏅 ${g.winners} người thắng • Đã kết thúc • ID #${g.id}`
+      : `🏅 ${g.winners} người thắng • ID #${g.id}`
   });
+  if (hostMeta.avatar && embed.data?.footer) {
+    embed.setFooter({ text: embed.data.footer.text, iconURL: hostMeta.avatar });
+  }
 
-  // Giữ nguyên customId gw_join_<id> để tương thích 100% với mọi Giveaway đang chạy sẵn trên Discord
+  // Giữ nguyên customId gw_join_<id> và gw_list_<id> để tương thích 100% với mọi Giveaway đang chạy sẵn trên Discord
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId(`gw_join_${g.id}`)
-      .setLabel(ended ? `Đã Kết Thúc (${n})` : `Tham Gia Ngay (${n})`)
+      .setLabel(ended ? 'Đã kết thúc' : 'Tham gia ngay')
       .setEmoji('🎉')
-      .setStyle(ended ? ButtonStyle.Secondary : ButtonStyle.Primary)
+      .setStyle(ended ? ButtonStyle.Secondary : ButtonStyle.Success)
       .setDisabled(ended),
     new ButtonBuilder()
       .setCustomId(`gw_list_${g.id}`)
-      .setLabel(`Danh Sách (${n})`)
+      .setLabel('Người tham gia')
       .setEmoji('👥')
       .setStyle(ButtonStyle.Secondary)
   );
 
   return {
     content: ended
-      ? '✦ 🪽 **__Giveaway đã kết thúc__** 🪽 ✦'
-      : '✦ 🎉 **__Giveaway đang diễn ra__** 🎉 ✦',
+      ? '🪽 🪽 **GIVEAWAY ĐÃ KẾT THÚC** 🪽 🪽'
+      : '🪽 🪽 **GIVEAWAY ĐÃ BẮT ĐẦU** 🪽 🪽',
     embeds: [embed],
     components: [row]
   };
@@ -150,9 +183,14 @@ function recoverGiveawayFromMessage(message, giveawayId, guildId) {
 
   const rawTitle = String(emb.title || '').replace(/^🎁\s*/, '').trim();
   const desc = String(emb.description || '');
-  const tsMatch = /<t:(\d{9,12}):[A-Za-z]>/.exec(desc);
-  const hostMatch = /<@!?(\d{17,22})>/.exec(desc);
-  const winMatch = /`(\d+)`\s*(?:người|giải)/i.exec(desc);
+  const fieldsText = Array.isArray(emb.fields)
+    ? emb.fields.map((f) => `${f?.name || ''}: ${f?.value || ''}`).join('\n')
+    : '';
+  const combined = `${desc}\n${fieldsText}`;
+  const tsMatch = /<t:(\d{9,12}):[A-Za-z]>/.exec(combined);
+  const hostMatch = /<@!?(\d{17,22})>/.exec(combined);
+  const winMatch = /`(\d+)`\s*(?:người|giải)/i.exec(combined)
+    || /Số người thắng:\s*\**`?(\d+)`?\**/i.exec(fieldsText);
 
   if (!rawTitle || !tsMatch || !hostMatch) return null;
   const endsAt = Number(tsMatch[1]) * 1000;
@@ -188,6 +226,137 @@ async function refreshMessage(client, g, ended) {
   return { ch, msg };
 }
 
+function buildWinnerAnnouncementPayload(client, guild, g, winners, { messageUrl = null, totalEntries = 0, isReroll = false } = {}) {
+  const guildName = guild?.name || 'GZW Kosmos';
+  const hostMeta = resolveHostMeta(client, guild, g.hostId);
+  const firstWinnerMeta = winners.length ? resolveHostMeta(client, guild, winners[0]) : null;
+  const mentions = winners.map((w) => `<@${w}>`).join(', ');
+  const mentionUsers = [...new Set([...winners, g.hostId])];
+  const winCount = totalEntries || entryCount(g.id);
+
+  if (!winners.length) {
+    return {
+      content: `😢 Giveaway **__${g.prize}__** (tổ chức bởi <@${g.hostId}>) đã kết thúc mà chưa có thành viên tham gia.`,
+      allowedMentions: { users: [g.hostId], repliedUser: false }
+    };
+  }
+
+  const embed = gzwEmbed(client, {
+    color: GZW_COLORS.gold,
+    section: `${guildName} • Kết Quả Giveaway`,
+    title: isReroll
+      ? `🔁 Vinh Danh Người Thắng Mới — #${g.id}`
+      : `🏆 Vinh Danh Người Chiến Thắng — #${g.id}`,
+    thumbnail: firstWinnerMeta?.avatar || hostMeta.avatar || guild?.iconURL?.({ size: 256 }) || true,
+    description: [
+      isReroll
+        ? '> 🎊 *Lượt quay lại đã tìm ra chủ nhân mới may mắn nhất của phần thưởng này!*'
+        : '> ✨ *Sự kiện đã khép lại thành công — xin chúc mừng những thành viên may mắn nhất!*',
+      '',
+      gzwDivider('THÔNG TIN TRAO GIẢI')
+    ].join('\n'),
+    fields: [
+      { name: '🎁 Phần thưởng', value: `**${g.prize}**`, inline: false },
+      { name: '👑 Người trúng giải', value: mentions, inline: true },
+      { name: '🪽 Tổ chức bởi', value: `<@${g.hostId}>`, inline: true },
+      { name: '🎟️ Tổng ghi danh', value: `**${winCount}** thành viên`, inline: true },
+      {
+        name: '📩 Hướng dẫn nhận giải',
+        value: `> Bot đã gửi **DM chúc mừng** cho người chiến thắng. Vui lòng liên hệ <@${g.hostId}> hoặc mở **Ticket hỗ trợ** để nhận giải nhé!`,
+        inline: false
+      }
+    ],
+    footer: `🏅 ${winners.length} người thắng • ID #${g.id}`
+  });
+  if (hostMeta.avatar && embed.data?.footer) {
+    embed.setFooter({ text: embed.data.footer.text, iconURL: hostMeta.avatar });
+  }
+
+  const components = [];
+  if (messageUrl) {
+    components.push(
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setLabel('Xem bài đăng Giveaway')
+          .setEmoji('🔗')
+          .setStyle(ButtonStyle.Link)
+          .setURL(messageUrl)
+      )
+    );
+  }
+
+  return {
+    content: isReroll
+      ? `🎊 🪽 **KẾT QUẢ QUAY LẠI GIVEAWAY** 🪽 🎊\nChúc mừng ${mentions} đã trúng **__${g.prize}__** do <@${g.hostId}> tổ chức!`
+      : `🎉 🪽 **CHÚC MỪNG NGƯỜI CHIẾN THẮNG** 🪽 🎉\nChúc mừng ${mentions} đã trúng **__${g.prize}__** do <@${g.hostId}> tổ chức!`,
+    embeds: [embed],
+    components,
+    allowedMentions: { users: mentionUsers, repliedUser: false }
+  };
+}
+
+function buildWinnerDmPayload(client, guild, g, { messageUrl = null, totalEntries = 0, isReroll = false } = {}) {
+  const guildName = guild?.name || 'GZW Kosmos';
+  const winCount = totalEntries || entryCount(g.id);
+  const hostMeta = resolveHostMeta(client, guild, g.hostId);
+
+  const embed = gzwEmbed(client, {
+    color: GZW_COLORS.gold,
+    section: `${guildName} • Thông Báo Trúng Giải`,
+    title: isReroll
+      ? '🎊 Chúc Mừng! Bạn Đã Trúng Giải (Reroll)!'
+      : '🏆 Chúc Mừng! Bạn Đã Trúng Giveaway!',
+    thumbnail: guild?.iconURL?.({ size: 256 }) || hostMeta.avatar || true,
+    description: [
+      `> 🎉 Tin vui từ **${guildName}**! Tên của bạn đã được chọn ngẫu nhiên làm người chiến thắng trong sự kiện Giveaway dưới đây.`,
+      '',
+      gzwDivider('CHI TIẾT GIẢI THƯỞNG')
+    ].join('\n'),
+    fields: [
+      { name: '🎁 Phần thưởng', value: `**${g.prize}**`, inline: false },
+      { name: '🪽 Tổ chức bởi', value: `<@${g.hostId}>`, inline: true },
+      { name: '📊 Tỉ lệ chiến thắng', value: `\`${calcWinRateText(g.winners, winCount)}\` (**${winCount}** người)`, inline: true },
+      {
+        name: '📌 Bước tiếp theo',
+        value: `> Vui lòng liên hệ trực tiếp <@${g.hostId}> hoặc vào server **${guildName}** mở **Ticket hỗ trợ** để xác nhận và nhận giải thưởng nhé!`,
+        inline: false
+      }
+    ],
+    footer: `Giveaway ID #${g.id} • Xin chúc mừng bạn!`
+  });
+  if (hostMeta.avatar && embed.data?.footer) {
+    embed.setFooter({ text: embed.data.footer.text, iconURL: hostMeta.avatar });
+  }
+
+  const components = [];
+  if (messageUrl) {
+    components.push(
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setLabel('Đi tới bài đăng Giveaway')
+          .setEmoji('🔗')
+          .setStyle(ButtonStyle.Link)
+          .setURL(messageUrl)
+      )
+    );
+  }
+
+  return { embeds: [embed], components };
+}
+
+async function notifyWinnersByDm(client, guild, g, winners, { messageUrl = null, totalEntries = 0, isReroll = false } = {}) {
+  if (!client?.users?.fetch || !Array.isArray(winners) || !winners.length) return 0;
+  const payload = buildWinnerDmPayload(client, guild, g, { messageUrl, totalEntries, isReroll });
+  let sent = 0;
+  for (const wId of [...new Set(winners)]) {
+    const user = await client.users.fetch(wId).catch(() => null);
+    if (!user?.send) continue;
+    const ok = await user.send(payload).then(() => true).catch(() => false);
+    if (ok) sent += 1;
+  }
+  return sent;
+}
+
 /** Kết thúc giveaway (idempotent: chỉ chạy được khi còn RUNNING). */
 async function endGiveaway(client, id) {
   const claimed = db.prepare("UPDATE giveaways SET status = 'ENDED' WHERE id = ? AND status = 'RUNNING'").run(id).changes;
@@ -200,41 +369,31 @@ async function endGiveaway(client, id) {
   triggerGiveawayBackup();
 
   const { ch, msg } = await refreshMessage(client, g, true);
+  const guild = client?.guilds?.cache?.get(g.guildId) || null;
+  const messageUrl = msg?.url || (g.messageId ? `https://discord.com/channels/${g.guildId}/${g.channelId}/${g.messageId}` : null);
+
   if (ch) {
-    const guild = client?.guilds?.cache?.get(g.guildId) || null;
-    const mentionUsers = [...new Set([...winners, g.hostId])];
-    const winText = winners.length
-      ? `» 🎉 Chúc mừng ${winners.map((w) => `<@${w}>`).join(', ')} đã chiến thắng Giveaway **__${g.prize}__** do <@${g.hostId}> tổ chức! «`
-      : `😢 Giveaway **__${g.prize}__** (tổ chức bởi <@${g.hostId}>) đã kết thúc mà chưa có thành viên tham gia.`;
-
-    const winEmbed = winners.length
-      ? gzwEmbed(client, {
-          color: GZW_COLORS.gold,
-          section: `${guild?.name || 'Kosmos'} • Kết Quả Giveaway`,
-          title: `🏆 Vinh Danh Người Chiến Thắng — #${g.id}`,
-          description: [
-            `🎁 **Phần thưởng:** **${g.prize}**`,
-            `🎉 **Người trúng giải:** ${winners.map((w) => `<@${w}>`).join(', ')}`,
-            `👑 **Nhà tài trợ:** <@${g.hostId}>`,
-            '',
-            '> 💡 *Người chiến thắng vui lòng liên hệ trực tiếp nhà tài trợ hoặc mở Ticket hỗ trợ để nhận giải nhé!*'
-          ].join('\n')
-        })
-      : null;
-
-    const sendPayload = {
-      content: winText,
-      ...(winEmbed ? { embeds: [winEmbed] } : {}),
-      allowedMentions: { users: mentionUsers, repliedUser: false }
-    };
+    const sendPayload = buildWinnerAnnouncementPayload(client, guild, g, winners, {
+      messageUrl,
+      totalEntries: entrants.length,
+      isReroll: false
+    });
 
     if (msg && typeof msg.reply === 'function') {
       await msg.reply(sendPayload).catch(async () => {
-        await ch.send({ ...sendPayload, allowedMentions: { users: mentionUsers } }).catch(() => {});
+        await ch.send({ ...sendPayload, allowedMentions: { users: sendPayload.allowedMentions?.users || [] } }).catch(() => {});
       });
     } else {
-      await ch.send({ ...sendPayload, allowedMentions: { users: mentionUsers } }).catch(() => {});
+      await ch.send({ ...sendPayload, allowedMentions: { users: sendPayload.allowedMentions?.users || [] } }).catch(() => {});
     }
+  }
+
+  if (winners.length) {
+    await notifyWinnersByDm(client, guild, g, winners, {
+      messageUrl,
+      totalEntries: entrants.length,
+      isReroll: false
+    }).catch(() => {});
   }
   return { g, winners };
 }
@@ -277,6 +436,11 @@ function startScheduler(client) {
 module.exports = {
   buildMessage,
   buildJoinDmPayload,
+  buildWinnerAnnouncementPayload,
+  buildWinnerDmPayload,
+  notifyWinnersByDm,
+  buildGiveawayProgressBar,
+  formatRemainingText,
   calcWinRateText,
   recoverGiveawayFromMessage,
   triggerGiveawayBackup,

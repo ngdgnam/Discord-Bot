@@ -15,6 +15,9 @@ module.exports = {
     .setDescription('Ghép đôi 18+: tạo hồ sơ, lọc giới tính, Super Like, xem Match & chat riêng')
     .setDMPermission(false)
     .addSubcommand((sub) => sub
+      .setName('form')
+      .setDescription('Mở biểu mẫu Hồ sơ Hẹn Duyên có sẵn 3 ô tải ảnh trực tiếp (Ảnh 1, Ảnh 2, Ảnh 3)'))
+    .addSubcommand((sub) => sub
       .setName('profile')
       .setDescription('Tạo hồ sơ Tinder 18+ (mỗi tài khoản Discord chỉ được tạo 1 hồ sơ)')
       .addIntegerOption((o) => o.setName('tuoi').setDescription('Xác nhận tuổi của bạn (18+)').setRequired(true).setMinValue(18).setMaxValue(99))
@@ -111,6 +114,12 @@ module.exports = {
         ? { content: payload, flags: MessageFlags.Ephemeral }
         : { ...payload, flags: MessageFlags.Ephemeral }
     );
+
+    if (sub === 'form') {
+      const existing = social.getDatingProfile(guildId, userId);
+      const customId = existing ? 'dating:editmodal' : 'dating:profilemodal';
+      return interaction.showModal(social.buildDatingFormModal(customId, existing));
+    }
 
     if (sub === 'profile') {
       const att = interaction.options.getAttachment('anh');

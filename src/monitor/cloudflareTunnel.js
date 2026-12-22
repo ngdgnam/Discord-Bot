@@ -26,21 +26,50 @@ const status = {
 function sanitizeToken(rawValue) {
   const cleaned = String(rawValue || '').trim().replace(/^["'`\s]+|["'`\s]+$/g, '');
   if (!cleaned) return '';
-  const jwtLike = cleaned.match(/\beyJ[A-Za-z0-9_-]{20,}\b/);
-  return jwtLike ? jwtLike[0] : cleaned;
+  // Token Cloudflare là Base64 chuẩn (chứa +, /, =), KHÔNG dùng \b ở cuối
+  const b64 = cleaned.match(/eyJ[A-Za-z0-9+/=_-]{20,}/);
+  return b64 ? b64[0] : cleaned;
+}
+
+function isValidTunnelTokenFormat(token) {
+  if (!token || token.length < 30) return false;
+  try {
+    const json = JSON.parse(Buffer.from(token, 'base64').toString('utf8'));
+    return Boolean(json && typeof json === 'object' && json.t && json.s);
+  } catch {
+    return false;
+  }
 }
 
 function resolveToken() {
-  if (env.CLOUDFLARE_TUNNEL_TOKEN) return sanitizeToken(env.CLOUDFLARE_TUNNEL_TOKEN);
+  let token = '';
+  if (env.CLOUDFLARE_TUNNEL_TOKEN) token = sanitizeToken(env.CLOUDFLARE_TUNNEL_TOKEN);
+
   // Hỗ trợ đặt token trong file data/cloudflared.token (giữ nguyên qua mỗi lần git pull)
-  const tokenFile = path.join(process.cwd(), 'data', 'cloudflared.token');
+  if (!token) {
+    const tokenFile = path.join(process.cwd(), 'data', 'cloudflared.token');
+    try {
+      if (fs.existsSync(tokenFile)) {
+        const fromFile = sanitizeToken(fs.readFileSync(tokenFile, 'utf8'));
+        if (fromFile) token = fromFile;
+      }
+    } catch { /* bỏ qua */ }
+  }
+
+  // Fallback từ SQLite bot_meta (chỉ lưu/dùng nếu đúng định dạng Base64 JSON Cloudflare hợp lệ)
   try {
-    if (fs.existsSync(tokenFile)) {
-      const fromFile = sanitizeToken(fs.readFileSync(tokenFile, 'utf8'));
-      if (fromFile) return fromFile;
+    const { meta } = require('../database/meta');
+    if (token && isValidTunnelTokenFormat(token)) {
+      if (meta.get('cloudflare_tunnel_token') !== token) {
+        meta.set('cloudflare_tunnel_token', token);
+      }
+    } else if (!token) {
+      const fromMeta = sanitizeToken(meta.get('cloudflare_tunnel_token'));
+      if (fromMeta && isValidTunnelTokenFormat(fromMeta)) token = fromMeta;
     }
-  } catch { /* bỏ qua */ }
-  return '';
+  } catch { /* bỏ qua khi chạy test độc lập */ }
+
+  return token;
 }
 
 function isValidBinary(filePath) {
@@ -145,6 +174,13 @@ async function resolveBinary() {
   const sys = findInPath(process.platform === 'win32' ? 'cloudflared.exe' : 'cloudflared');
   if (sys) return sys;
 
+  if (process.platform === 'win32') {
+    const url = 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe';
+    const target = path.join(cwd, 'data', 'cloudflared.exe');
+    console.log('🌐 [tunnel] Chưa có cloudflared.exe — đang tự tải bản windows-amd64 về data/cloudflared.exe...');
+    return downloadFile(url, target);
+  }
+
   if (process.platform !== 'linux') return null;
 
   const arch = process.arch === 'arm64' ? 'arm64' : 'amd64';
@@ -163,9 +199,11 @@ async function resolveBinary() {
 function spawnTunnel(binPath, token) {
   if (stopping || child) return;
 
-  const protocol = ['http2', 'quic', 'auto'].includes(String(env.CLOUDFLARE_TUNNEL_PROTOCOL || '').toLowerCase())
+  const baseProto = ['http2', 'quic', 'auto'].includes(String(env.CLOUDFLARE_TUNNEL_PROTOCOL || '').toLowerCase())
     ? String(env.CLOUDFLARE_TUNNEL_PROTOCOL).toLowerCase()
     : 'http2';
+  // Tự xoay sang 'auto' sau 2 lần lỗi liên tiếp để tránh Error 1033 trên mạng/VPS khắt khe
+  const protocol = status.restarts >= 2 && status.restarts % 2 === 0 ? 'auto' : baseProto;
 
   status.protocol = protocol;
   status.binary = binPath;
@@ -186,9 +224,14 @@ function spawnTunnel(binPath, token) {
     windowsHide: true
   });
   child = proc;
+  let lastOutputLine = '';
 
   const onLine = (buf) => {
     const text = buf.toString();
+    const firstNonEmpty = text.split(/\r?\n/).map((l) => l.trim()).find(Boolean);
+    if (firstNonEmpty) {
+      lastOutputLine = firstNonEmpty.replace(token, '[TOKEN]').slice(0, 220);
+    }
     if (/Registered tunnel connection/i.test(text)) {
       const wasConnected = status.state === 'connected';
       status.state = 'connected';
@@ -198,7 +241,7 @@ function spawnTunnel(binPath, token) {
       if (!wasConnected) {
         console.log(`🌐 [tunnel] Cloudflare Tunnel đã kết nối (${env.PUBLIC_URL} -> http://127.0.0.1:${env.PORT}, protocol: ${protocol}).`);
       }
-    } else if (/ERR|error|failed|unable to/i.test(text) && !/context canceled/i.test(text)) {
+    } else if (/ERR|error|failed|unable to|invalid|not valid|fatal/i.test(text) && !/context canceled/i.test(text)) {
       const clean = text.replace(token, '[TOKEN]').trim().split('\n')[0];
       if (clean) {
         status.lastError = clean.slice(0, 220);
@@ -216,7 +259,8 @@ function spawnTunnel(binPath, token) {
     status.state = 'reconnecting';
     status.restarts += 1;
     const waitSec = Math.round(retryDelayMs / 1000);
-    process.stderr.write(`[tunnel] cloudflared thoát (mã ${code}), tự bật lại sau ${waitSec}s...\n`);
+    const reason = lastOutputLine ? ` — ${lastOutputLine}` : '';
+    process.stderr.write(`[tunnel] cloudflared thoát (mã ${code})${reason}, tự bật lại sau ${waitSec}s...\n`);
     clearTimeout(restartTimer);
     restartTimer = setTimeout(() => spawnTunnel(binPath, token), retryDelayMs);
     restartTimer.unref?.();

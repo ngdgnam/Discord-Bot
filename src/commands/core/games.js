@@ -1,5 +1,5 @@
 const {
-  SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ComponentType, MessageFlags
+  SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ComponentType, PermissionFlagsBits, MessageFlags
 } = require('discord.js');
 const gm = require('../../database/games');
 const safety = require('../../database/safety');
@@ -7,6 +7,10 @@ const { checkAutoAchievements, flashNotice } = require('../../services/coreLogic
 const { coin, fmt } = require('../../services/coreUi');
 const gzw = require('../../config/core');
 const party = require('../../services/partyGames');
+const jade = require('../../services/jadeCutting');
+const jadeCfg = require('../../config/jadeConfig');
+const walletAdapter = require('../../utils/walletAdapter');
+const { isSuper } = require('../../services/superAdmin');
 const { GZW_COLORS, gzwEmbed } = require('../../services/theme');
 
 const G = gzw.games;
@@ -314,7 +318,20 @@ module.exports = {
         { name: 'Mậu Binh GZW', value: 'maubinh' },
         { name: 'Xì Gâu', value: 'xigau' },
         { name: 'Cờ Tỷ Phú', value: 'cotyphu' }
-      ))),
+      )))
+    // ===== ĐỔ NGỌC – VUA ĐỔ THẠCH =====
+    .addSubcommand((s) => s.setName('muaphoi').setDescription('💎 Đổ Ngọc: Mua phôi đá bằng Zeus Coin và chọn Rạch Nhẹ hoặc Bổ Mạnh!')
+      .addStringOption((o) => o.setName('loai-da').setDescription('Chọn loại phôi đá muốn đổ thạch').setRequired(true)
+        .addChoices(...Object.values(jadeCfg.STONES).map((st) => ({
+          name: `${st.emoji} ${st.name} (${st.price.toLocaleString('vi-VN')} Coin)`,
+          value: st.id
+        })))))
+    .addSubcommand((s) => s.setName('khongoc').setDescription('🎒 Xem số dư ví chung, kho phôi đá và lịch sử ngọc đã mở')
+      .addUserOption((o) => o.setName('user').setDescription('Thành viên muốn xem (bỏ trống = bạn)')))
+    .addSubcommand((s) => s.setName('topdothach').setDescription('🏆 Bảng xếp hạng Top 10 lãi ròng từ Đổ Ngọc – Vua Đổ Thạch'))
+    .addSubcommand((s) => s.setName('admin-dothach').setDescription('(Quản trị) Bật/tắt Đổ Ngọc hoặc xem nhật ký giao dịch xu đối soát')
+      .addBooleanOption((o) => o.setName('bat').setDescription('Bật (True) hoặc Tắt (False) trò chơi Đổ Ngọc'))
+      .addBooleanOption((o) => o.setName('xem-log').setDescription('Xem 15 giao dịch biến động xu gần nhất để đối soát'))),
 
   async execute(interaction, client) {
     const sub = interaction.options.getSubcommand();
@@ -344,6 +361,112 @@ module.exports = {
             ? rows.map((r, i) => `${medals[i] || `**#${i + 1}**`} <@${r.userId}> — **${r.points} PTS** (\`${r.wins}\` thắng / \`${r.played}\` ván)`).join('\n')
             : '*Chưa có dữ liệu xếp hạng Party Games trong server này.*'
         })],
+        allowedMentions: { parse: [] }
+      });
+    }
+
+    // ==================== ĐỔ NGỌC – VUA ĐỔ THẠCH ====================
+    if (sub === 'muaphoi') {
+      const stoneId = interaction.options.getString('loai-da', true);
+      const res = await jade.buyStoneSession(interaction.guildId, interaction.user.id, stoneId);
+      if (!res.ok) {
+        return interaction.reply({ content: res.error, flags: MessageFlags.Ephemeral });
+      }
+      return interaction.reply(jade.buildCutSessionPayload(client, interaction.guild, res.session, res.stone, res.balanceAfter));
+    }
+
+    if (sub === 'khongoc') {
+      const target = interaction.options.getUser('user') || interaction.user;
+      const p = jade.getUserJadeProfile(interaction.guildId, target.id);
+      const invText = p.invRows.length
+        ? p.invRows.map((r) => {
+            const st = jadeCfg.STONES[r.stoneId];
+            return st ? `${st.emoji} **${st.name}** ×\`${r.qty}\`` : `\`${r.stoneId}\` ×${r.qty}`;
+          }).join(' · ')
+        : '*Không có phôi chưa cắt*';
+      const histText = p.history.length
+        ? p.history.map((h) => {
+            const st = jadeCfg.STONES[h.stoneId];
+            const out = jadeCfg.OUTCOMES[h.outcomeId];
+            const sign = h.netProfit >= 0 ? '+' : '';
+            return `${out?.emoji || '💎'} **${out?.name || h.outcomeId}** (${st?.name || h.stoneId}) · \`${sign}${fmt(h.netProfit)}\` · <t:${Math.floor(h.createdAt / 1000)}:R>`;
+          }).join('\n')
+        : '*Chưa có lịch sử đổ thạch — dùng `/games muaphoi` để bắt đầu!*';
+      const netSign = p.stats.netProfit >= 0 ? '+' : '';
+
+      return interaction.reply({
+        embeds: [gzwEmbed(client, {
+          color: GZW_COLORS.primary,
+          section: 'Đổ Ngọc • Kho Ngọc & Lịch Sử',
+          title: `💎 Kho Ngọc — ${target.username}`,
+          thumbnail: target.displayAvatarURL({ size: 256 }),
+          fields: [
+            { name: '👛 Ví Zeus Coin', value: `**${fmt(p.coins)}** ${gzw.currency.emoji}`, inline: true },
+            { name: '⚒️ Tổng lượt đổ', value: `\`${p.stats.totalCuts}\` (👑 \`${p.stats.emperorHits}\` Đế Vương)`, inline: true },
+            { name: '📈 Lãi ròng', value: `**${netSign}${fmt(p.stats.netProfit)}** ${gzw.currency.emoji}`, inline: true },
+            { name: '🪨 Phôi đá trong kho', value: invText, inline: false },
+            { name: '📜 10 Lần Đổ Ngọc Gần Nhất', value: histText.slice(0, 1000), inline: false }
+          ]
+        })],
+        allowedMentions: { parse: [] }
+      });
+    }
+
+    if (sub === 'topdothach') {
+      const rows = jade.getTopJadeProfit(interaction.guildId, 10);
+      const medals = ['🥇', '🥈', '🥉'];
+      return interaction.reply({
+        embeds: [gzwEmbed(client, {
+          color: GZW_COLORS.gold,
+          section: `${interaction.guild.name} • Vua Đổ Thạch`,
+          title: '🏆 Top 10 Lãi Ròng Đổ Ngọc',
+          description: rows.length
+            ? rows.map((r, i) => {
+                const sign = r.netProfit >= 0 ? '+' : '';
+                return `${medals[i] || `**#${i + 1}**`} <@${r.userId}> — **${sign}${fmt(r.netProfit)}** ${gzw.currency.emoji} (\`${r.totalCuts}\` lượt · 👑 \`${r.emperorHits}\`)`;
+              }).join('\n')
+            : '*Chưa có cao thủ nào tham gia Đổ Ngọc. Dùng `/games muaphoi` để lên bảng vàng!*'
+        })],
+        allowedMentions: { parse: [] }
+      });
+    }
+
+    if (sub === 'admin-dothach') {
+      const isAdmin = isSuper(interaction.user.id)
+        || interaction.guild?.ownerId === interaction.user.id
+        || interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)
+        || interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild);
+      if (!isAdmin) {
+        return interaction.reply({ content: '❌ Chỉ Administrator / Bot Manager mới được dùng lệnh này!', flags: MessageFlags.Ephemeral });
+      }
+
+      const toggle = interaction.options.getBoolean('bat');
+      const showLog = interaction.options.getBoolean('xem-log');
+      const status = toggle !== null ? jade.setEnabled(interaction.guildId, toggle) : jade.isEnabled(interaction.guildId);
+
+      const fields = [
+        { name: 'Trạng thái trò chơi', value: status ? '🟢 Đang BẬT' : '🔴 Đang TẮT', inline: true }
+      ];
+
+      if (showLog) {
+        const logs = walletAdapter.getTxLogs(interaction.guildId, 15);
+        const logText = logs.length
+          ? logs.map((l) => {
+              const s = l.delta >= 0 ? '+' : '';
+              return `\`#${l.id}\` <@${l.userId}> **${s}${fmt(l.delta)}** (\`${fmt(l.balanceBefore)}→${fmt(l.balanceAfter)}\`) · \`${l.action}\``;
+            }).join('\n')
+          : '*Chưa có giao dịch Đổ Ngọc nào.*';
+        fields.push({ name: '🧾 15 Giao Dịch Đối Soát Gần Nhất', value: logText.slice(0, 1000), inline: false });
+      }
+
+      return interaction.reply({
+        embeds: [gzwEmbed(client, {
+          color: status ? GZW_COLORS.success : GZW_COLORS.warning,
+          section: 'Admin • Quản Trị Đổ Ngọc',
+          title: '⚙️ Bảng Điều Khiển Vua Đổ Thạch',
+          fields
+        })],
+        flags: MessageFlags.Ephemeral,
         allowedMentions: { parse: [] }
       });
     }

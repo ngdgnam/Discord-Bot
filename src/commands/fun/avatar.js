@@ -9,7 +9,11 @@ const {
   MessageFlags
 } = require('discord.js');
 const nm = require('../../services/nekoMaySystems');
+const ak = require('../../services/arcaneKoya');
 const { GZW_COLORS, gzwDivider, gzwEmbed } = require('../../services/theme');
+
+const ANIMAL_CHOICES = Object.entries(ak.ANIMALS).map(([value, meta]) => ({ name: meta.label, value }));
+const MEME_CHOICES = Object.entries(ak.MEME_TEMPLATES).map(([value, meta]) => ({ name: meta.label, value }));
 
 module.exports = {
   group: 'Giải trí',
@@ -26,7 +30,15 @@ module.exports = {
       .addUserOption((o) => o.setName('user').setDescription('Thành viên muốn soi avatar (mặc định là bạn)')))
     .addSubcommand((s) => s.setName('rmbg').setDescription('Xoá nền ảnh tự động (Remove Background) xuất file PNG trong suốt miễn phí!')
       .addAttachmentOption((o) => o.setName('anh').setDescription('Ảnh muốn xoá nền (bỏ trống = tách nền Avatar của bạn/user)'))
-      .addUserOption((o) => o.setName('user').setDescription('Hoặc chọn thành viên để tách nền Avatar của họ'))),
+      .addUserOption((o) => o.setName('user').setDescription('Hoặc chọn thành viên để tách nền Avatar của họ')))
+    .addSubcommand((s) => s.setName('animal').setDescription('Xem ảnh ngẫu nhiên các loài động vật dễ thương (Mèo, Chó, Capybara, Gấu trúc...)')
+      .addStringOption((o) => o.setName('loai').setDescription('Chọn loài động vật').setRequired(true).addChoices(...ANIMAL_CHOICES)))
+    .addSubcommand((s) => s.setName('meme').setDescription('Tạo ảnh Meme vui nhộn (Bob Ross, Deep Fry, Deep Regret, Press F, Delete...)')
+      .addStringOption((o) => o.setName('mau').setDescription('Chọn mẫu Meme').setRequired(true).addChoices(...MEME_CHOICES))
+      .addStringOption((o) => o.setName('chu-tren').setDescription('Dòng chữ phía trên (tuỳ chọn)').setMaxLength(68))
+      .addStringOption((o) => o.setName('chu-duoi').setDescription('Dòng chữ phía dưới (tuỳ chọn)').setMaxLength(68)))
+    .addSubcommand((s) => s.setName('color').setDescription('Tra cứu thông tin màu HEX (RGB, HSL, màu bổ túc & bảng màu PNG)')
+      .addStringOption((o) => o.setName('ma-mau').setDescription('Mã màu HEX (vd: #A78BFA hoặc FF6B9D)').setRequired(true).setMaxLength(16))),
 
   async execute(interaction, client) {
     const sub = interaction.options?.getSubcommand?.(false) || 'view';
@@ -34,6 +46,67 @@ module.exports = {
     const member = interaction.guild
       ? (interaction.guild.members.cache.get(target.id) || await interaction.guild.members.fetch(target.id).catch(() => null))
       : null;
+
+    if (sub === 'animal') {
+      const key = interaction.options.getString('loai', true);
+      await interaction.deferReply();
+      const res = await ak.fetchAnimalImage(key);
+      if (!res.ok) return interaction.editReply({ content: `⚠️ Không tải được ảnh ${res.label} lúc này (${res.error}). Thử lại sau nhé!` });
+      const embed = gzwEmbed(client, {
+        color: GZW_COLORS.primary,
+        section: 'GZW Animals • Ảnh Động Vật Dễ Thương',
+        title: `🐾 ${res.label}`,
+        description: res.fact ? `> 💡 *${res.fact}*` : undefined,
+        image: res.url
+      });
+      return interaction.editReply({ embeds: [embed] });
+    }
+
+    if (sub === 'meme') {
+      const tpl = interaction.options.getString('mau', true);
+      const top = interaction.options.getString('chu-tren') || '';
+      const bot = interaction.options.getString('chu-duoi') || '';
+      await interaction.deferReply();
+      try {
+        const png = ak.renderMemePng(tpl, top, bot, interaction.user.username);
+        const file = new AttachmentBuilder(png, { name: `gzw-meme-${tpl}.png` });
+        const embed = gzwEmbed(client, {
+          color: GZW_COLORS.primary,
+          section: 'GZW Meme Studio',
+          title: ak.MEME_TEMPLATES[tpl]?.label || '🎭 GZW Meme',
+          image: `attachment://gzw-meme-${tpl}.png`
+        });
+        return interaction.editReply({ embeds: [embed], files: [file] });
+      } catch (err) {
+        return interaction.editReply({ content: `❌ Không tạo được Meme: ${err.message}` });
+      }
+    }
+
+    if (sub === 'color') {
+      const raw = interaction.options.getString('ma-mau', true);
+      const info = ak.analyzeHexColor(raw);
+      if (!info) return interaction.reply({ content: '❌ Mã màu HEX không hợp lệ (ví dụ đúng: `#A78BFA`).', flags: MessageFlags.Ephemeral });
+      const files = [];
+      let image;
+      if (info.swatchPng) {
+        files.push(new AttachmentBuilder(info.swatchPng, { name: 'color-swatch.png' }));
+        image = 'attachment://color-swatch.png';
+      }
+      const embed = gzwEmbed(client, {
+        color: info.intVal,
+        section: 'GZW Color Studio • Tra Cứu Màu Sắc',
+        title: `🎨 Bảng Màu ${info.hex}`,
+        image,
+        fields: [
+          { name: 'HEX', value: `\`${info.hex}\``, inline: true },
+          { name: 'RGB', value: `\`${info.rgb}\``, inline: true },
+          { name: 'HSL', value: `\`${info.hsl}\``, inline: true },
+          { name: 'Màu tương phản', value: `\`${info.complementary}\``, inline: true },
+          { name: 'Decimal', value: `\`${info.intVal}\``, inline: true }
+        ]
+      });
+      return interaction.reply({ embeds: [embed], files });
+    }
 
     if (sub === 'view') {
       const globalAv = target.displayAvatarURL({ size: 1024 });

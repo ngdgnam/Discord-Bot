@@ -12,7 +12,7 @@ process.env.BACKUP_WEBHOOK_URL = '';
 
 const memberGreet = require('../src/services/memberGreet');
 const boosterFlow = require('../src/services/boosterFlow');
-const boosterAdminCmd = require('../src/commands/core/booster-admin');
+const hqmtCmd = require('../src/commands/admin/hqmt');
 const setupCmd = require('../src/commands/community/setup');
 const modCmd = require('../src/commands/management/mod');
 const arcadeCmd = require('../src/commands/core/arcade');
@@ -47,13 +47,13 @@ test('Welcome & Bye gate channel IDs are configured separately from 153949770783
   assert.equal(byePayload.embeds.length, 1);
 });
 
-test('Booster thanks uses role 1564237131109498981, ticket 1563624855067435098, and owner-only /booster-admin test', () => {
+test('Booster thanks uses role 1564237131109498981, ticket 1563624855067435098, and owner-only /hqmt booster-test', () => {
   assert.equal(boosterFlow.BOOSTER_ROLE_ID, '1564237131109498981');
   assert.equal(boosterFlow.BOOSTER_TICKET_CHANNEL_ID, '1563624855067435098');
-  assert.equal(boosterAdminCmd.ALLOWED_BOOSTER_TEST_USER_ID, '1015763488938938388');
+  assert.equal(hqmtCmd.ALLOWED_BOOSTER_TEST_USER_ID, '1015763488938938388');
 
-  const json = boosterAdminCmd.data.toJSON();
-  assert.ok(json.options.some((o) => o.name === 'test'));
+  const json = hqmtCmd.data.toJSON();
+  assert.ok(json.options.some((o) => o.name === 'booster-test'));
 });
 
 test('Jail, Entertainment, and Utility subcommands are integrated cleanly into existing commands', () => {

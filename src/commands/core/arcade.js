@@ -16,6 +16,7 @@ const gzw = require('../../config/core');
 const counting = require('../../services/counting');
 const loot = require('../../services/lootium');
 const nm = require('../../services/nekoMaySystems');
+const ak = require('../../services/arcaneKoya');
 const { GZW_COLORS, gzwEmbed } = require('../../services/theme');
 const { isSuper } = require('../../services/superAdmin');
 
@@ -156,13 +157,97 @@ module.exports = {
         .addBooleanOption((o) => o.setName('disable-channel').setDescription('Tắt hoàn toàn kênh đếm số? (mặc định: chỉ reset chuỗi về 0)')))
       .addSubcommand((sub) => sub
         .setName('help')
-        .setDescription('Xem luật chơi, Điểm hồi sinh & toàn bộ lệnh Đếm Số GZW'))),
+        .setDescription('Xem luật chơi, Điểm hồi sinh & toàn bộ lệnh Đếm Số GZW')))
+
+    // ===== GZW CASINO JACKPOT (/arcade casino ...) =====
+    .addSubcommandGroup((group) => group
+      .setName('casino')
+      .setDescription('Sòng Bạc Jackpot Luỹ Tiến GZW (quay 7️⃣7️⃣7️⃣ nổ hũ toàn server!)')
+      .addSubcommand((sub) => sub.setName('bet').setDescription('Quay máy Casino Jackpot cược GZW Coin (20 – 20.000)')
+        .addIntegerOption((o) => o.setName('cuoc').setDescription('Số GZW Coin muốn đặt cược').setRequired(true).setMinValue(20).setMaxValue(20000)))
+      .addSubcommand((sub) => sub.setName('jackpot').setDescription('Xem quỹ hũ Jackpot hiện tại và người nổ hũ gần nhất'))
+      .addSubcommand((sub) => sub.setName('stats').setDescription('Xem thống kê lịch sử cược Casino của bạn hoặc thành viên')
+        .addUserOption((o) => o.setName('user').setDescription('Thành viên cần xem (bỏ trống = chính bạn)')))),
 
   async execute(interaction, client) {
     const guildId = interaction.guildId;
     const userId = interaction.user.id;
     const group = interaction.options.getSubcommandGroup(false);
     const sub = interaction.options.getSubcommand();
+
+    // ==================== /arcade casino ... ====================
+    if (group === 'casino') {
+      if (sub === 'jackpot') {
+        const jp = ak.getJackpot(guildId);
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.primary,
+            section: 'GZW Casino • Quỹ Nổ Hũ Jackpot',
+            title: '🎰 QUỸ JACKPOT LUỸ TIẾN GZW',
+            description: [
+              `💰 **Quỹ hũ hiện tại:** **\`${jp.pool.toLocaleString('vi-VN')}\`** ${gzw.currency.emoji}`,
+              jp.lastWinnerId
+                ? `👑 **Người nổ hũ gần nhất:** <@${jp.lastWinnerId}> — **+${jp.lastWonAmount.toLocaleString('vi-VN')}** ${gzw.currency.emoji} (<t:${Math.floor(jp.lastWonAt / 1000)}:R>)`
+                : '✨ *Chưa có ai nổ hũ! Quay trúng `7️⃣ 7️⃣ 7️⃣` để ôm trọn quỹ thưởng!*',
+              '',
+              '👉 Dùng `/arcade casino bet cuoc:<số-coin>` để thử vận may!'
+            ].join('\n')
+          })]
+        });
+      }
+
+      if (sub === 'stats') {
+        const target = interaction.options.getUser('user') || interaction.user;
+        const st = ak.getCasinoStats(guildId, target.id);
+        const winRate = st.bets > 0 ? Math.round((st.wins / st.bets) * 100) : 0;
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.info,
+            section: 'GZW Casino • Thống Kê Cá Nhân',
+            title: `🎰 Hồ Sơ Casino — ${target.username}`,
+            thumbnail: target.displayAvatarURL({ size: 256 }),
+            fields: [
+              { name: '🎲 Tổng lượt quay', value: `\`${st.bets}\``, inline: true },
+              { name: '🏆 Số lượt thắng', value: `\`${st.wins}\` (\`${winRate}%\`)`, inline: true },
+              { name: '💸 Tổng cược', value: `\`${st.totalWagered.toLocaleString('vi-VN')}\` ${gzw.currency.emoji}`, inline: true },
+              { name: '💰 Tổng thắng', value: `\`${st.totalWon.toLocaleString('vi-VN')}\` ${gzw.currency.emoji}`, inline: true }
+            ]
+          })],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      const bet = interaction.options.getInteger('cuoc', true);
+      const res = ak.playCasinoBet(guildId, userId, bet);
+      if (!res.ok) {
+        return interaction.reply({
+          content: `❌ Bạn chỉ còn **\`${res.balance.toLocaleString('vi-VN')}\`** ${gzw.currency.emoji}, không đủ để cược **\`${res.bet.toLocaleString('vi-VN')}\`**!`,
+          flags: MessageFlags.Ephemeral
+        });
+      }
+      const line = `**[ ${res.reels.join('  |  ')} ]**`;
+      const outcomeText = res.outcome === 'jackpot'
+        ? `💥 **NỔ HŨ JACKPOT 7️⃣7️⃣7️⃣!!** Bạn ôm trọn **+${res.payout.toLocaleString('vi-VN')}** ${gzw.currency.emoji} *(gồm hũ \`${res.jackpotWon.toLocaleString('vi-VN')}\`)*!`
+        : res.outcome === 'triple'
+          ? `🎉 **TRÚNG BỘ BA!** Bạn nhận **+${res.payout.toLocaleString('vi-VN')}** ${gzw.currency.emoji}!`
+          : res.outcome === 'pair'
+            ? `✨ **TRÚNG ĐÔI!** Bạn nhận **+${res.payout.toLocaleString('vi-VN')}** ${gzw.currency.emoji}!`
+            : `💨 Trượt rồi! Mất **-${res.bet.toLocaleString('vi-VN')}** ${gzw.currency.emoji} *(15% đã góp vào quỹ Jackpot)*.`;
+
+      return interaction.reply({
+        embeds: [gzwEmbed(client, {
+          color: res.payout > 0 ? GZW_COLORS.success : GZW_COLORS.danger,
+          section: 'GZW Casino • Kết Quả Quay',
+          title: res.outcome === 'jackpot' ? '👑 JACKPOT NỔ HŨ!!' : '🎰 Máy Quay GZW Casino',
+          description: [
+            `# ${line}`,
+            '',
+            outcomeText,
+            `> 💳 **Số dư:** **\`${res.balance.toLocaleString('vi-VN')}\`** ${gzw.currency.emoji} · 🏆 **Quỹ Jackpot:** **\`${res.pool.toLocaleString('vi-VN')}\`** ${gzw.currency.emoji}`
+          ].join('\n')
+        })]
+      });
+    }
 
     // ==================== /arcade count ... ====================
     if (group === 'count') {
@@ -421,7 +506,7 @@ module.exports = {
       }
     }
 
-    // ==================== /arcade coinflip | dungeon | cactpot (Lootium) ====================
+    // ==================== /arcade coinflip | dungeon | cactpot (GZW Arcade) ====================
     if (sub === 'coinflip') {
       const pick = interaction.options.getString('mat', true);
       const bet = interaction.options.getInteger('cuoc', true);

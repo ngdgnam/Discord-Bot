@@ -111,15 +111,16 @@ test('server tags: lưu bền vững ngoài src/ & khôi phục từ JSON mirror
   assert.equal(ar.getTag(gid, 'noiquy').content, 'Chào {user} đến với {server}!');
 });
 
-test('slash commands: /server, /coin, /setup, /noitu-add, /noitu-mode, /userinfo hợp lệ <= 25 options', () => {
+test('slash commands: /server, /coin, /setup, /noitu, /hqmt, /fun, /userinfo hợp lệ <= 25 options', () => {
   const serverCmd = require('../src/commands/management/server');
   const coinCmd = require('../src/commands/core/coin');
   const setupCmd = require('../src/commands/community/setup');
-  const noituAdd = require('../src/commands/games/noitu-add');
-  const noituMode = require('../src/commands/games/noitu-mode');
+  const noituCmd = require('../src/commands/games/noitu');
+  const hqmtCmd = require('../src/commands/admin/hqmt');
+  const funCmd = require('../src/commands/fun/fun');
   const userinfo = require('../src/commands/utility/userinfo');
 
-  for (const cmd of [serverCmd, coinCmd, setupCmd, noituAdd, noituMode, userinfo]) {
+  for (const cmd of [serverCmd, coinCmd, setupCmd, noituCmd, hqmtCmd, funCmd, userinfo]) {
     const json = cmd.data.toJSON();
     assert.ok((json.options || []).length <= 25, `${json.name} vượt quá 25 options`);
   }

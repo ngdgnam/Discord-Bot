@@ -324,7 +324,7 @@ function processMove(channelId, userId, input) {
     return { type: 'ignored' };
   }
 
-  if (!channel.word) return { type: 'error', message: 'Chưa có ván nối từ nào đang chạy. Bấm nút **Ván Mới** hoặc dùng `/noitu-new` để bắt đầu!' };
+  if (!channel.word) return { type: 'error', message: 'Chưa có ván nối từ nào đang chạy. Bấm nút **Ván Mới** hoặc dùng `/noitu new` để bắt đầu!' };
 
   const phrase = normalizeVietnamese(rawText);
   const parts = phrase.split(' ');
@@ -340,7 +340,7 @@ function processMove(channelId, userId, input) {
 
   if (!phrases.has(phrase)) {
     resetStreak(channel.guildId, userId);
-    return { type: 'error', message: `Không tìm thấy **${phrase}** trong từ điển (${phrases.size.toLocaleString('vi-VN')} từ). Admin có thể bổ sung bằng \`/noitu-mode\`.` };
+    return { type: 'error', message: `Không tìm thấy **${phrase}** trong từ điển (${phrases.size.toLocaleString('vi-VN')} từ). Admin có thể bổ sung bằng \`/noitu mode\`.` };
   }
 
   const history = JSON.parse(channel.history || '[]');

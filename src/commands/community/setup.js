@@ -6,6 +6,9 @@ const { postSetupPanel } = require('../../services/werewolf');
 const social = require('../../services/social');
 const jail = require('../../services/jail');
 const ar = require('../../services/autoresponder');
+const videoDl = require('../../services/videoDownloader');
+const rulesPanel = require('../../services/rulesPanel');
+const ak = require('../../services/arcaneKoya');
 const { GZW_COLORS, gzwEmbed } = require('../../services/theme');
 
 const MATCH_CHOICES = [
@@ -66,8 +69,21 @@ module.exports = {
       .setDescription('Thiết lập hệ thống Nhà Tù GZW Jail (kênh nhà tù & vai trò Tù Nhân)')
       .addChannelOption((option) => option.setName('kenh').setDescription('Kênh Nhà Tù (bỏ trống sẽ tự tạo)').addChannelTypes(ChannelType.GuildText))
       .addRoleOption((option) => option.setName('role').setDescription('Vai trò Tù Nhân (bỏ trống sẽ tự tạo)')))
+    .addSubcommand((subcommand) => subcommand
+      .setName('video-dl')
+      .setDescription('Bật/tắt tự động xuất file video khi gửi link TikTok, YouTube, Reels, X')
+      .addBooleanOption((o) => o.setName('bat').setDescription('Bật (True) hoặc Tắt (False) tự động tải video toàn server'))
+      .addChannelOption((o) => o.setName('chan-kenh').setDescription('Bật/tắt chặn tự tải video tại một kênh cụ thể').addChannelTypes(...TEXT_CHANNELS)))
+    .addSubcommand((subcommand) => subcommand
+      .setName('rules')
+      .setDescription('Đăng khung Nội Quy GZW Community thiết kế mới (đẹp trên cả PC & Mobile + nút xác nhận)')
+      .addChannelOption((o) => o.setName('kenh').setDescription('Kênh đăng Nội Quy (bỏ trống = kênh hiện tại)').addChannelTypes(...TEXT_CHANNELS))
+      .addRoleOption((o) => o.setName('role-xac-nhan').setDescription('Role tự cấp khi thành viên bấm "✅ Đã đọc & Đồng ý Nội Quy" (tuỳ chọn)'))
+      .addStringOption((o) => o.setName('tieu-de').setDescription('Tiêu đề tuỳ chỉnh (mặc định: 📜・NỘI QUY GZW COMMUNITY)').setMaxLength(100))
+      .addStringOption((o) => o.setName('mau').setDescription('Mã màu hex viền Embed (vd: #8b5cf6, #f59e0b)').setMaxLength(7))
+      .addStringOption((o) => o.setName('anh-banner').setDescription('Link ảnh banner đính kèm phía dưới (https://...)')))
 
-    // ===== MIMU-STYLE AUTORESPONDERS (/setup autoresponder ...) =====
+    // ===== GZW AUTORESPONDERS (/setup autoresponder ...) =====
     .addSubcommandGroup((g) => g
       .setName('autoresponder')
       .setDescription('Quản lý Autoresponder tự động trả lời (lưu bền vững ngoài src/)')
@@ -93,7 +109,7 @@ module.exports = {
       .addSubcommand((s) => s.setName('showraw').setDescription('Xem mã thô (raw) của một Autoresponder')
         .addStringOption((o) => o.setName('trigger').setDescription('Từ khoá muốn xem raw').setRequired(true).setMaxLength(120))))
 
-    // ===== MIMU-STYLE CUSTOM EMBED BUILDER (/setup embed ...) =====
+    // ===== GZW CUSTOM EMBED BUILDER (/setup embed ...) =====
     .addSubcommandGroup((g) => g
       .setName('embed')
       .setDescription('Tạo & quản lý Custom Embed dùng cho Autoresponder / Button / Gửi kênh')
@@ -117,7 +133,7 @@ module.exports = {
         .addChannelOption((o) => o.setName('kenh').setDescription('Kênh muốn gửi (bỏ trống = kênh hiện tại)').addChannelTypes(...TEXT_CHANNELS))
         .addStringOption((o) => o.setName('button').setDescription('Đính kèm Button Responder (tuỳ chọn)').setMaxLength(50))))
 
-    // ===== MIMU-STYLE BUTTON RESPONDER (/setup button ...) =====
+    // ===== GZW BUTTON RESPONDER (/setup button ...) =====
     .addSubcommandGroup((g) => g
       .setName('button')
       .setDescription('Tạo & quản lý Button Responder bấm ra tin nhắn / Embed')
@@ -153,12 +169,106 @@ module.exports = {
         .addStringOption((o) => o.setName('ten').setDescription('Tên Tag').setRequired(true).setMaxLength(40)))
       .addSubcommand((s) => s.setName('list').setDescription('Xem danh sách toàn bộ Tags của server'))
       .addSubcommand((s) => s.setName('remove').setDescription('(Quản trị) Xoá một Tag')
-        .addStringOption((o) => o.setName('ten').setDescription('Tên Tag cần xoá').setRequired(true).setMaxLength(40)))),
+        .addStringOption((o) => o.setName('ten').setDescription('Tên Tag cần xoá').setRequired(true).setMaxLength(40))))
+
+    // ===== GZW DYNAMIC AUTOROLE (/setup autorole ...) =====
+    .addSubcommandGroup((g) => g
+      .setName('autorole')
+      .setDescription('Quản lý danh sách Role tự động cấp khi có thành viên / bot mới vào server')
+      .addSubcommand((s) => s.setName('add').setDescription('Thêm một Role vào danh sách tự động cấp khi tham gia')
+        .addRoleOption((o) => o.setName('role').setDescription('Vai trò cần cấp tự động').setRequired(true))
+        .addStringOption((o) => o.setName('doi-tuong').setDescription('Áp dụng cho ai?').addChoices(
+          { name: '👤 Chỉ thành viên (mặc định)', value: 'member' },
+          { name: '🤖 Chỉ Bot', value: 'bot' },
+          { name: '🌐 Tất cả (Thành viên + Bot)', value: 'all' }
+        ))
+        .addIntegerOption((o) => o.setName('delay').setDescription('Độ trễ trước khi cấp Role (giây, 0 = ngay lập tức)').setMinValue(0).setMaxValue(3600)))
+      .addSubcommand((s) => s.setName('remove').setDescription('Gỡ một Role khỏi danh sách AutoRole')
+        .addRoleOption((o) => o.setName('role').setDescription('Vai trò cần gỡ').setRequired(true)))
+      .addSubcommand((s) => s.setName('list').setDescription('Xem toàn bộ danh sách AutoRole đang hoạt động'))),
 
   async execute(interaction) {
     const group = interaction.options.getSubcommandGroup(false);
     const subcommand = interaction.options.getSubcommand();
     const guildId = interaction.guildId;
+
+    // ==================== /setup rules ====================
+    if (!group && subcommand === 'rules') {
+      const targetChannel = interaction.options.getChannel('kenh') || interaction.channel;
+      const verifyRole = interaction.options.getRole('role-xac-nhan');
+      const title = interaction.options.getString('tieu-de') || '📜・NỘI QUY GZW COMMUNITY';
+      const color = interaction.options.getString('mau') || null;
+      const bannerUrl = interaction.options.getString('anh-banner') || null;
+
+      if (!canPost(targetChannel, interaction.guild.members.me)) {
+        return interaction.reply({
+          content: `❌ Bot thiếu quyền **Xem kênh / Gửi tin nhắn / Nhúng liên kết** tại ${targetChannel}.`,
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      if (verifyRole) {
+        const me = interaction.guild.members.me;
+        if (verifyRole.managed || verifyRole.id === interaction.guild.id || verifyRole.position >= me.roles.highest.position
+          || verifyRole.permissions.has(PermissionFlagsBits.Administrator) || verifyRole.permissions.has(PermissionFlagsBits.ManageGuild)) {
+          return interaction.reply({
+            content: `❌ Không thể dùng role **${verifyRole.name}** làm role xác nhận nội quy (role hệ thống, quản trị hoặc cao hơn bot).`,
+            flags: MessageFlags.Ephemeral
+          });
+        }
+      }
+
+      const payload = rulesPanel.buildRulesPanelPayload(interaction.client, interaction.guild, {
+        title,
+        color,
+        bannerUrl,
+        verifyRoleId: verifyRole?.id || null
+      });
+      await targetChannel.send(payload);
+      return interaction.reply({
+        content: `✅ Đã đăng khung **Nội Quy GZW Community** thiết kế mới tại ${targetChannel}!${verifyRole ? ` (Kèm tự cấp role <@&${verifyRole.id}> khi xác nhận)` : ''}`,
+        allowedMentions: { parse: [] },
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    // ==================== /setup video-dl ====================
+    if (!group && subcommand === 'video-dl') {
+      const toggle = interaction.options.getBoolean('bat');
+      const blockCh = interaction.options.getChannel('chan-kenh');
+      const cur = videoDl.getSettings(guildId);
+      let disabledChannels = [...cur.disabledChannels];
+      let note = '';
+
+      if (blockCh) {
+        if (disabledChannels.includes(blockCh.id)) {
+          disabledChannels = disabledChannels.filter((id) => id !== blockCh.id);
+          note = `✅ Đã **bật lại** tự xuất video tại <#${blockCh.id}>.`;
+        } else {
+          disabledChannels.push(blockCh.id);
+          note = `🚫 Đã **tắt** tự xuất video tại <#${blockCh.id}>.`;
+        }
+      }
+
+      const saved = (toggle !== null || blockCh)
+        ? videoDl.saveSettings(guildId, { enabled: toggle !== null ? toggle : cur.enabled, disabledChannels })
+        : cur;
+
+      return interaction.reply({
+        embeds: [gzwEmbed(interaction.client, {
+          color: saved.enabled ? GZW_COLORS.success : GZW_COLORS.warning,
+          section: 'GZW Video Auto-Export',
+          title: '🎬 Cấu Hình Tự Động Xuất Video Từ Link',
+          description: note || 'Khi thành viên gửi link **TikTok, YouTube Shorts/Video, Instagram Reels, Facebook Reels, X/Twitter, Douyin**, bot sẽ tự động xuất file `.mp4` ngay dưới tin nhắn.',
+          fields: [
+            { name: 'Trạng thái toàn server', value: saved.enabled ? '🟢 Đang BẬT' : '🔴 Đang TẮT', inline: true },
+            { name: 'Kênh đang loại trừ', value: saved.disabledChannels.length ? saved.disabledChannels.map((id) => `<#${id}>`).join(', ') : '`Không có`', inline: true }
+          ],
+          footer: 'Mẹo: Bọc link trong <link> nếu muốn gửi link mà không xuất video.'
+        })],
+        flags: MessageFlags.Ephemeral
+      });
+    }
 
     // ==================== /setup tag (send / view / list cho mọi thành viên) ====================
     if (group === 'tag') {
@@ -256,6 +366,48 @@ module.exports = {
 
     if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
       return interaction.reply({ content: '❌ Bạn cần quyền **Quản lý máy chủ** để dùng lệnh setup.', flags: MessageFlags.Ephemeral });
+    }
+
+    // ==================== /setup autorole ====================
+    if (group === 'autorole') {
+      if (subcommand === 'add') {
+        const role = interaction.options.getRole('role', true);
+        if (role.managed || role.id === guildId) {
+          return interaction.reply({ content: '❌ Không thể đặt Role hệ thống/bot làm AutoRole.', flags: MessageFlags.Ephemeral });
+        }
+        const targetType = interaction.options.getString('doi-tuong') || 'member';
+        const delaySeconds = interaction.options.getInteger('delay') ?? 0;
+        ak.addAutoRole(guildId, role.id, { targetType, delaySeconds, createdBy: interaction.user.id });
+        return interaction.reply({
+          embeds: [gzwEmbed(interaction.client, {
+            color: GZW_COLORS.success,
+            section: 'GZW AutoRole • Đã Thêm',
+            description: `✅ Đã thêm <@&${role.id}> vào danh sách AutoRole!\n> 🎯 Đối tượng: \`${targetType}\` · ⏱️ Độ trễ: \`${delaySeconds}s\``
+          })],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+      if (subcommand === 'remove') {
+        const role = interaction.options.getRole('role', true);
+        const ok = ak.removeAutoRole(guildId, role.id);
+        return interaction.reply({
+          content: ok ? `🗑️ Đã gỡ <@&${role.id}> khỏi danh sách AutoRole.` : `ℹ️ <@&${role.id}> không nằm trong danh sách AutoRole tuỳ chỉnh.`,
+          flags: MessageFlags.Ephemeral
+        });
+      }
+      const rows = ak.listAutoRoles(guildId);
+      const joinGuard = require('../../services/joinGuard');
+      const fixedLines = joinGuard.AUTO_JOIN_ROLE_IDS.map((id) => `• <@&${id}> *(Mặc định GZW)*`);
+      const customLines = rows.map((r) => `• <@&${r.roleId}> — đối tượng \`${r.targetType}\`${r.delaySeconds ? ` · trễ \`${r.delaySeconds}s\`` : ''}`);
+      return interaction.reply({
+        embeds: [gzwEmbed(interaction.client, {
+          color: GZW_COLORS.primary,
+          section: 'GZW AutoRole • Danh Sách',
+          title: `🏷️ AutoRole Đang Hoạt Động (${fixedLines.length + customLines.length})`,
+          description: [...fixedLines, ...customLines].join('\n')
+        })],
+        flags: MessageFlags.Ephemeral
+      });
     }
 
     // ==================== /setup autoresponder ====================

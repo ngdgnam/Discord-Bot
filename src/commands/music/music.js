@@ -680,16 +680,19 @@ module.exports = {
             { name: '🔐 DAVE E2EE (@snazzah/davey)', value: ok(d.daveyInstalled), inline: true },
             { name: '🔑 Mã hoá Sodium', value: ok(d.sodiumInstalled), inline: true },
             { name: '🎛️ Opus Encoder', value: ok(d.opusInstalled), inline: true },
-            { name: '🎬 FFmpeg', value: ok(d.ffmpegAvailable), inline: true },
-            { name: '📥 yt-dlp Binary', value: ok(d.ytDlpAvailable), inline: true },
-            { name: '🍪 YouTube Cookies', value: d.cookiesConfigured ? '✅ Đang dùng' : 'ℹ️ Không (đa client tự động)', inline: true },
+            { name: '🎬 FFmpeg', value: `${ok(d.ffmpegAvailable)}\n\`${d.ffmpegPath || 'ffmpeg'}\``, inline: true },
+            { name: '📥 yt-dlp Binary', value: `${ok(d.ytDlpAvailable)}\n\`${d.ytDlpPath || 'data/bin/yt-dlp'}\``, inline: true },
+            { name: '🍪 YouTube Cookies', value: d.cookiesConfigured ? '✅ Đang dùng' : 'ℹ️ Không (đa client + SC)', inline: true },
             { name: '🎙️ Voice Connection', value: `\`${d.connectionStatus}\``, inline: true },
             { name: '▶️ Audio Player', value: `\`${d.playerStatus}\``, inline: true },
             { name: '📦 Dữ liệu PCM đã nhận', value: `\`${(d.lastStreamBytes / 1024).toFixed(1)} KB\``, inline: true }
           ],
           description: !d.daveyInstalled
             ? '⚠️ **Cảnh báo:** Thiếu gói `@snazzah/davey` (bắt buộc cho Discord Voice DAVE E2EE 2026) — hãy chạy `npm install` trên VPS rồi khởi động lại bot!'
-            : (d.currentTrack ? `🎶 **Đang phát:** ${d.currentTrack} *(Filter: \`${d.filter}\`)*` : '*Không có bài nào đang phát.*')
+            : [
+                d.currentTrack ? `🎶 **Đang phát:** ${d.currentTrack} *(Filter: \`${d.filter}\`)*` : '*Không có bài nào đang phát.*',
+                d.lastError ? `⚠️ **Lỗi gần nhất:** \`${String(d.lastError).slice(0, 220)}\`` : ''
+              ].filter(Boolean).join('\n')
         })],
         flags: MessageFlags.Ephemeral
       });

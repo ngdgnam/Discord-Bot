@@ -87,13 +87,17 @@ test('giveaway GZW UI renders active & ended cards and supports id + message-id'
   };
   const fakeClient = { user: { username: 'GZW Bot', displayAvatarURL: () => null }, users: { cache: new Map() } };
   const activePayload = giveaways.buildMessage(g, false, { client: fakeClient, guild: { name: 'GZW Kosmos' } });
-  assert.ok(activePayload.content.includes('Giveaway đang diễn ra'));
+  assert.ok(activePayload.content.includes('GIVEAWAY ĐÃ BẮT ĐẦU'));
   assert.equal(activePayload.embeds.length, 1);
+  assert.ok(activePayload.embeds[0].data.description.includes('Còn lại:'));
+  assert.ok(activePayload.embeds[0].data.description.includes('■'));
+  assert.equal(activePayload.components[0].components[0].data.label, 'Tham gia ngay');
+  assert.equal(activePayload.components[0].components[1].data.label, 'Người tham gia');
 
   const endedPayload = giveaways.buildMessage(g, true, { client: fakeClient, guild: { name: 'GZW Kosmos' } });
-  assert.ok(endedPayload.content.includes('Giveaway đã kết thúc'));
+  assert.ok(endedPayload.content.includes('GIVEAWAY ĐÃ KẾT THÚC'));
   assert.ok(endedPayload.embeds[0].data.description.includes('<@222>'));
-  assert.equal(activePayload.components[0].components.length, 2, 'có nút Tham Gia Ngay + nút Danh Sách');
+  assert.equal(activePayload.components[0].components.length, 2, 'có nút Tham gia ngay + nút Người tham gia');
 
   // Kiểm tra tự phục hồi Giveaway đang chạy (ví dụ Giveaway #3: 300k OwO) từ tin nhắn cũ trên Discord
   const futureSec = Math.floor((Date.now() + 86400_000) / 1000);
@@ -108,13 +112,53 @@ test('giveaway GZW UI renders active & ended cards and supports id + message-id'
       footer: { text: '1 người thắng | 2 người tham gia • ID #3' }
     }],
     components: [{ components: [{ customId: 'gw_join_9993', disabled: false }] }]
-  });
+  }, 9993, 'g-1');
   assert.ok(recovered);
   assert.equal(recovered.id, 9993);
   assert.equal(recovered.prize, '300k OwO');
   assert.equal(recovered.hostId, '1015763488938938388');
   assert.equal(recovered.winners, 1);
   assert.equal(recovered.status, 'RUNNING');
+
+  // Kiểm tra tự phục hồi từ giao diện mới (host + số người thắng nằm trong embed.fields)
+  const gSnowflake = { ...g, id: 9994, hostId: '1015763488938938388', endsAt: Date.now() + 86400_000 };
+  const newPayload = giveaways.buildMessage(gSnowflake, false, { client: fakeClient, guild: { name: 'GZW Kosmos' } });
+  const recoveredNew = giveaways.recoverGiveawayFromMessage({
+    id: 'msg_gw_4',
+    guildId: 'g-1',
+    channelId: 'ch-gw',
+    content: newPayload.content,
+    embeds: [newPayload.embeds[0].data],
+    components: newPayload.components
+  }, 9994, 'g-1');
+  assert.ok(recoveredNew);
+  assert.equal(recoveredNew.id, 9994);
+  assert.equal(recoveredNew.prize, gSnowflake.prize);
+  assert.equal(recoveredNew.hostId, gSnowflake.hostId);
+  assert.equal(recoveredNew.winners, gSnowflake.winners);
+
+  // Kiểm tra thiết kế tin thông báo trúng thưởng & DM cho winner
+  const winPayload = giveaways.buildWinnerAnnouncementPayload(
+    fakeClient,
+    { name: 'GZW Kosmos' },
+    gSnowflake,
+    ['222222222222222222'],
+    { messageUrl: 'https://discord.com/channels/1/2/3', totalEntries: 10, isReroll: false }
+  );
+  assert.ok(winPayload.content.includes('CHÚC MỪNG NGƯỜI CHIẾN THẮNG'));
+  assert.equal(winPayload.embeds.length, 1);
+  assert.equal(winPayload.embeds[0].data.fields.length, 5);
+  assert.equal(winPayload.components.length, 1);
+
+  const dmPayload = giveaways.buildWinnerDmPayload(
+    fakeClient,
+    { name: 'GZW Kosmos' },
+    gSnowflake,
+    { messageUrl: 'https://discord.com/channels/1/2/3', totalEntries: 10, isReroll: false }
+  );
+  assert.equal(dmPayload.embeds.length, 1);
+  assert.ok(dmPayload.embeds[0].data.title.includes('Trúng Giveaway'));
+  assert.equal(dmPayload.components.length, 1);
 });
 
 test('bootSync exports syncAllActiveSystems', () => {

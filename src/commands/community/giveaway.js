@@ -125,12 +125,20 @@ module.exports = {
       db.prepare('UPDATE giveaways SET winnerIds = ? WHERE id = ?').run(JSON.stringify(winners), g.id);
       g.winnerIds = JSON.stringify(winners);
       gw.triggerGiveawayBackup();
-      await gw.refreshMessage(client, g, true).catch(() => {});
+      const { msg } = await gw.refreshMessage(client, g, true).catch(() => ({ msg: null }));
+      const messageUrl = msg?.url || (g.messageId ? `https://discord.com/channels/${gid}/${g.channelId}/${g.messageId}` : null);
+      const totalEntries = gw.entryCount(g.id);
+      await gw.notifyWinnersByDm(client, interaction.guild, g, winners, {
+        messageUrl,
+        totalEntries,
+        isReroll: true
+      }).catch(() => {});
       safety.audit(gid, interaction.user.id, 'giveaway.reroll', String(g.id), winners.join(','));
-      return interaction.reply({
-        content: `🔁 » Chúc mừng người thắng mới ${winners.map((w) => `<@${w}>`).join(', ')} đã thắng giveaway **__${g.prize}__** tổ chức bởi <@${g.hostId}> «`,
-        allowedMentions: { users: [...new Set([...winners, g.hostId])] }
-      });
+      return interaction.reply(gw.buildWinnerAnnouncementPayload(client, interaction.guild, g, winners, {
+        messageUrl,
+        totalEntries,
+        isReroll: true
+      }));
     }
   }
 };

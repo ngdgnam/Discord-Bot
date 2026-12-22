@@ -11,7 +11,7 @@ module.exports = {
     const cid = interaction.customId || '';
     if (!cid.startsWith('noitu:')) return;
 
-    // Chọn nhanh chế độ chơi từ bảng /noitu-add
+    // Chọn nhanh chế độ chơi từ bảng /noitu add
     if (cid.startsWith('noitu:mode:')) {
       if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
         return interaction.reply({ content: '❌ Chỉ Quản trị viên (Manage Server) mới được đổi chế độ kênh Nối Từ.', flags: MessageFlags.Ephemeral });
@@ -30,7 +30,7 @@ module.exports = {
 
     if (cid === 'noitu:new') {
       if (!game.getChannel(interaction.channelId)) {
-        return interaction.reply({ content: 'ℹ️ Kênh này chưa bật Nối Từ. Quản trị viên dùng `/noitu-add` trước nhé.', flags: MessageFlags.Ephemeral });
+        return interaction.reply({ content: 'ℹ️ Kênh này chưa bật Nối Từ. Quản trị viên dùng `/noitu add` trước nhé.', flags: MessageFlags.Ephemeral });
       }
       const started = game.startGame(interaction.channelId);
       if (!started) {

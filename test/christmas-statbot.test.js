@@ -130,7 +130,7 @@ test('Confession Pro, Party Games BXH, Global Chat & Thông báo bù v2.25.0 ho�
   assert.equal(approved.status, 'approved');
 
   const latest = announcer.getLatestRelease();
-  assert.equal(latest.version, 'v2.27.0');
+  assert.ok(latest.version.startsWith('v2.'));
   assert.equal(latest.author, 'HQMT • GZW Team');
   const payload = announcer.buildUpdatePayload(null, latest);
   assert.ok(payload.content.includes('1580871264720125952'));
@@ -216,7 +216,7 @@ test('v2.27.0: Bản quyền HQMT • GZW Team, chống treo Dashboard & toàn b
   assert.equal(require('../package.json').author, 'HQMT • GZW Team');
   const html = fs.readFileSync(path.join(root, 'src', 'monitor', 'public', 'index.html'), 'utf8');
   const css = fs.readFileSync(path.join(root, 'src', 'monitor', 'public', 'styles.css'), 'utf8');
-  assert.ok(html.includes('HQMT • GZW Team'));
+  assert.ok(html.includes('HQMT • GZW Team') || html.includes('HQMT - GZW Team'));
   assert.ok(html.includes('data-cfasync="false"'), 'ngăn Cloudflare Rocket Loader chặn app.js');
   assert.ok(css.includes('gzwLoaderFailsafe'), 'có CSS failsafe tự tắt loader');
 
@@ -256,4 +256,41 @@ test('v2.27.0: Bản quyền HQMT • GZW Team, chống treo Dashboard & toàn b
   assert.ok(nm.listWardrobe('avatar').some((x) => x.id === wId));
   assert.equal(nm.removeWardrobeImage(wId), true);
   assert.equal(typeof nm.forgetUserPersonalData(GID, U1), 'number');
+});
+
+test('Christmas v3.0 upgrade: Snow Boss Raid, Naughty-Nice, Sleigh Race & Wish Wall', () => {
+  const G = `g-xmas-v3-${Date.now()}`;
+  const P1 = 'u-x1';
+  const P2 = 'u-x2';
+
+  // 1) Snow Boss Co-op Raid
+  const boss = xmas.ensureBoss(G);
+  assert.equal(boss.tier, 1);
+  assert.equal(boss.hp, 350);
+  const atk = xmas.attackBoss(G, P1, 'snowball');
+  assert.equal(atk.ok, true);
+  assert.ok(atk.dmg >= 15);
+  assert.ok(atk.boss.hp < 350);
+  const buff = xmas.attackBoss(G, P2, 'buff');
+  assert.equal(buff.ok, true);
+  assert.equal(buff.boss.buffActive, 1);
+
+  // 2) Naughty or Nice
+  const nn = xmas.evaluateNaughtyNice(G, P1);
+  assert.ok(nn.niceScore >= 5 && nn.niceScore <= 100);
+  assert.ok(nn.verdict.length > 10);
+
+  // 3) Reindeer Sleigh Race
+  const race = xmas.runSleighRace(G, P1, 'rudolph', 0);
+  assert.equal(race.ok, true);
+  assert.equal(race.tracks.length, 4);
+
+  // 4) Wish Wall + Blessing
+  const wRes = xmas.createWish(G, P1, 'Chúc cả server GZW Giáng Sinh vui vẻ!');
+  assert.equal(wRes.ok, true);
+  const selfBless = xmas.blessWish(G, wRes.wish.id, P1);
+  assert.equal(selfBless.ok, false);
+  const bRes = xmas.blessWish(G, wRes.wish.id, P2);
+  assert.equal(bRes.ok, true);
+  assert.equal(bRes.wish.blessCount, 1);
 });

@@ -68,6 +68,13 @@ module.exports = {
       .addIntegerOption((o) => o.setName('so-bao').setDescription('Số lượng phong bao lì xì (2 – 25 bao, mặc định: 5)').setMinValue(2).setMaxValue(25))
       .addStringOption((o) => o.setName('loi-chuc').setDescription('Lời chúc may mắn trên phong bao lì xì').setMaxLength(120)))
     .addSubcommand((s) => s.setName('wish').setDescription('Ước nguyện dưới bầu trời đêm nhận lộc GZW Coin mỗi ngày'))
+    .addSubcommand((s) => s.setName('history').setDescription('Xem 10 giao dịch GZW Coin gần nhất của bạn'))
+    .addSubcommand((s) => s.setName('admin').setDescription('(Quản trị) Cộng hoặc trừ GZW Coin cho thành viên (có ghi sổ)')
+      .addStringOption((o) => o.setName('hanh-dong').setDescription('Cộng hay trừ').setRequired(true)
+        .addChoices({ name: '➕ Cộng coin', value: 'give' }, { name: '➖ Trừ coin', value: 'take' }))
+      .addUserOption((o) => o.setName('user').setDescription('Thành viên').setRequired(true))
+      .addIntegerOption((o) => o.setName('so-luong').setDescription('Số coin').setRequired(true).setMinValue(1).setMaxValue(1000000))
+      .addStringOption((o) => o.setName('ly-do').setDescription('Lý do (bắt buộc, được ghi vào sổ)').setRequired(true).setMaxLength(100)))
 
     // /coin code <create|edit|delete|list>
     .addSubcommandGroup((g) => g
@@ -595,7 +602,7 @@ module.exports = {
       });
     }
 
-    // ==================== /coin drop & /coin wish (Mimu-style) ====================
+    // ==================== /coin drop & /coin wish (GZW Economy) ====================
     if (sub === 'drop') {
       const amount = interaction.options.getInteger('so-luong', true);
       const wallet = eco.getWallet(gid, uid);
@@ -803,6 +810,51 @@ module.exports = {
             `> 💳 **Số dư hiện tại:** **\`${balance.toLocaleString('vi-VN')}\`** ${gzw.currency.emoji}`
           ].join('\n')
         })]
+      });
+    }
+
+    if (sub === 'history') {
+      const rows = eco.getLedger(gid, uid, 10);
+      if (!rows.length) return interaction.reply({ content: 'Bạn chưa có giao dịch coin nào.', flags: MessageFlags.Ephemeral });
+      const lines = rows.map((r) => {
+        const sign = r.amount > 0 ? '＋' : '－';
+        const ts = Math.floor(r.createdAt / 1000);
+        return `${sign} **${Math.abs(r.amount).toLocaleString('vi-VN')}** · \`${r.source}\`${r.reason && r.source !== 'admin' ? ` (${r.reason})` : ''} · <t:${ts}:R>`;
+      });
+      return interaction.reply({
+        embeds: [gzwEmbed(client, {
+          color: GZW_COLORS.primary,
+          section: 'GZW Economy • Lịch Sử Coin',
+          title: '🧾 10 Giao Dịch Gần Nhất',
+          description: lines.join('\n'),
+          footer: `Số dư hiện tại: ${eco.getWallet(gid, uid).balance.toLocaleString('vi-VN')} coin`
+        })],
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    if (sub === 'admin') {
+      if (!isEcoAdmin(interaction)) {
+        return interaction.reply({ content: '❌ Chỉ Quản trị viên kinh tế mới được cộng/trừ Coin.', flags: MessageFlags.Ephemeral });
+      }
+      const action = interaction.options.getString('hanh-dong', true);
+      const user = interaction.options.getUser('user', true);
+      const amount = interaction.options.getInteger('so-luong', true);
+      const rawReason = interaction.options.getString('ly-do', true);
+      if (user.bot) return interaction.reply({ content: '❌ Không áp dụng cho bot.', flags: MessageFlags.Ephemeral });
+      const reason = `${rawReason} (bởi ${uid})`;
+      const res = action === 'give'
+        ? eco.addCoins(gid, user.id, amount, 'admin', reason)
+        : eco.spendCoins(gid, user.id, amount, 'admin', reason);
+      if (!res.ok) return interaction.reply({ content: `❌ ${user.username} chỉ có \`${res.balance.toLocaleString('vi-VN')}\` ${gzw.currency.emoji}, không đủ để trừ.`, flags: MessageFlags.Ephemeral });
+      safety.audit(gid, uid, `coin.${action}`, user.id, `${amount} · ${rawReason}`);
+      return interaction.reply({
+        embeds: [gzwEmbed(client, {
+          color: action === 'give' ? GZW_COLORS.success : GZW_COLORS.warning,
+          section: 'GZW Economy • Quản Trị Coin',
+          description: `${action === 'give' ? '➕ Đã cộng' : '➖ Đã trừ'} **${amount.toLocaleString('vi-VN')}** ${gzw.currency.emoji} ${action === 'give' ? 'cho' : 'của'} <@${user.id}>\n> 💳 Số dư mới: **\`${res.balance.toLocaleString('vi-VN')}\`** ${gzw.currency.emoji}`
+        })],
+        allowedMentions: { parse: [] }
       });
     }
 

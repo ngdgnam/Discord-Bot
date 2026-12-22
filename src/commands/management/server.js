@@ -52,6 +52,7 @@ module.exports = {
     .setDMPermission(false)
 
     // Lệnh quản trị server có sẵn
+    .addSubcommand((s) => s.setName('info').setDescription('Xem thông tin tổng quan về máy chủ Discord hiện tại'))
     .addSubcommand((s) => s.setName('check').setDescription('Kiểm tra cấu hình quan trọng của bot'))
     .addSubcommand((s) => s.setName('overview').setDescription('Danh sách danh mục, kênh và vai trò'))
     .addSubcommand((s) => roleOpts(s.setName('rolemenu').setDescription('Gửi role menu (game/sở thích/thông báo) vào kênh này')
@@ -261,7 +262,7 @@ module.exports = {
         .addStringOption((o) => o.setName('host').setDescription('Tên miền hoặc IP').setRequired(true).setMaxLength(150))
         .addIntegerOption((o) => o.setName('port').setDescription('Cổng TCP (mặc định: 443)').setMinValue(1).setMaxValue(65535))))
 
-    // ===== HỆ THỐNG PHÂN TÍCH & BIỂU ĐỒ STATBOT (/server stats ...) =====
+    // ===== HỆ THỐNG PHÂN TÍCH & BIỂU ĐỒ GZW (/server stats ...) =====
     .addSubcommandGroup((g) => g
       .setName('stats')
       .setDescription('Thống kê chuyên sâu & Biểu đồ PNG (Tin nhắn, Voice, Kênh, Thành viên, Emoji, Invite, Privacy)')
@@ -294,7 +295,7 @@ module.exports = {
     const group = interaction.options.getSubcommandGroup(false);
     const sub = interaction.options.getSubcommand();
 
-    // /server stats ... (Statbot Analytics & PNG Charts)
+    // /server stats ... (GZW Analytics & PNG Charts)
     if (group === 'stats') {
       const days = interaction.options.getInteger('ngay') || 7;
 
@@ -466,6 +467,25 @@ module.exports = {
           allowedMentions: { parse: [] }
         });
       }
+    }
+
+    // /server info: mọi thành viên đều xem được
+    if (!group && sub === 'info') {
+      const embed = gzwEmbed(client, {
+        color: GZW_COLORS.primary,
+        section: 'GZW Server • Thông Tin Máy Chủ',
+        title: `🏠 ${guild.name}`,
+        thumbnail: guild.iconURL({ size: 256 }) || undefined,
+        fields: [
+          { name: '👑 Chủ server', value: `<@${guild.ownerId}>`, inline: true },
+          { name: '👥 Thành viên', value: `\`${guild.memberCount}\``, inline: true },
+          { name: '📁 Kênh', value: `\`${guild.channels.cache.size}\``, inline: true },
+          { name: '🏷️ Vai trò', value: `\`${guild.roles.cache.size}\``, inline: true },
+          { name: '📅 Tạo lúc', value: `<t:${Math.floor(guild.createdTimestamp / 1000)}:D>`, inline: true },
+          { name: '💎 Boost', value: `Cấp ${guild.premiumTier} (\`${guild.premiumSubscriptionCount || 0}\` boost)`, inline: true }
+        ]
+      });
+      return interaction.reply({ embeds: [embed] });
     }
 
     // /server sync: Đồng bộ toàn hệ thống + Cloud Backup ngay lập tức (trước/sau khi xoá all file update bot)
