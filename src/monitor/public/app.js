@@ -488,16 +488,22 @@
   function openChangelogModal(rel, typeLabel) {
     const modal = $('changelogModal');
     if (!modal) return;
-    setText('relModalVer', rel.version || rel.id || 'Update');
-    setText('relModalType', typeLabel || 'Cập nhật');
+    const isMulti = Array.isArray(rel.updates) && rel.updates.length > 1;
+    setText('relModalVer', rel.versionRange || rel.version || rel.id || 'Update');
+    setText('relModalType', isMulti ? `${rel.updates.length} đợt cập nhật` : (typeLabel || 'Cập nhật'));
     setText('relModalDate', `${rel.author || 'HQMT • GZW Team'} • ${rel.date || ''}`);
     setText('relModalTitle', rel.title || 'Cập nhật hệ thống GZW');
-    setText('relModalSummary', rel.summary || '');
+    setText(
+      'relModalSummary',
+      isMulti
+        ? `Tổng hợp ${rel.updates.length} đợt cập nhật trong ngày ${rel.date || ''}, được ghi nối tiếp vào cùng một thông báo:`
+        : (rel.summary || '')
+    );
 
     const content = $('relModalContent');
     if (content) {
       content.replaceChildren();
-      const addBucket = (heading, items) => {
+      const addBucket = (parent, heading, items) => {
         if (!Array.isArray(items) || !items.length) return;
         const box = document.createElement('div');
         box.className = 'rel-bucket';
@@ -510,16 +516,62 @@
           ul.appendChild(li);
         }
         box.append(h4, ul);
-        content.appendChild(box);
+        parent.appendChild(box);
       };
-      addBucket('🆕 Có gì mới', rel.added);
-      addBucket('⚙️ Cải thiện & Tối ưu', rel.improved);
-      addBucket('🛠️ Đã sửa lỗi', rel.fixed);
+
+      if (isMulti) {
+        for (const sub of rel.updates) {
+          const section = document.createElement('div');
+          section.className = 'rel-sub-release';
+
+          const head = document.createElement('div');
+          head.className = 'rel-sub-head';
+          const stepBadge = document.createElement('span');
+          stepBadge.className = 'tag rel-count-tag';
+          stepBadge.textContent = `Đợt ${sub.order || 1}`;
+          const verBadge = document.createElement('span');
+          verBadge.className = 'rel-ver';
+          verBadge.textContent = sub.version || sub.id || 'Update';
+          head.append(stepBadge, verBadge);
+          section.appendChild(head);
+
+          if (sub.title) {
+            const subTitle = document.createElement('h4');
+            subTitle.className = 'rel-sub-title';
+            subTitle.textContent = sub.title;
+            section.appendChild(subTitle);
+          }
+
+          if (sub.summary) {
+            const subSum = document.createElement('p');
+            subSum.className = 'rel-sub-summary';
+            subSum.textContent = sub.summary;
+            section.appendChild(subSum);
+          }
+
+          addBucket(section, '🆕 Có gì mới', sub.added);
+          addBucket(section, '⚙️ Cải thiện & Tối ưu', sub.improved);
+          addBucket(section, '🛠️ Đã sửa lỗi', sub.fixed);
+
+          if (sub.note) {
+            const subNote = document.createElement('div');
+            subNote.className = 'rel-sub-note';
+            subNote.textContent = `💡 ${sub.note}`;
+            section.appendChild(subNote);
+          }
+
+          content.appendChild(section);
+        }
+      } else {
+        addBucket(content, '🆕 Có gì mới', rel.added);
+        addBucket(content, '⚙️ Cải thiện & Tối ưu', rel.improved);
+        addBucket(content, '🛠️ Đã sửa lỗi', rel.fixed);
+      }
     }
 
     const noteEl = $('relModalNote');
     if (noteEl) {
-      if (rel.note) {
+      if (!isMulti && rel.note) {
         noteEl.textContent = `💡 ${rel.note}`;
         noteEl.hidden = false;
       } else {
@@ -557,6 +609,7 @@
     };
 
     for (const rel of releases) {
+      const isMulti = Number(rel.updateCount || 0) > 1;
       const card = document.createElement('article');
       card.className = 'card spotlight-card rel-card rel-card-compact';
       card.dataset.type = rel.type || 'feature';
@@ -568,7 +621,7 @@
 
       const ver = document.createElement('span');
       ver.className = 'rel-ver';
-      ver.textContent = rel.version || rel.id || 'Update';
+      ver.textContent = rel.versionRange || rel.version || rel.id || 'Update';
 
       const typeLabel = typeLabels[rel.type] || 'Cập nhật';
       const typeTag = document.createElement('span');
@@ -576,6 +629,12 @@
       typeTag.textContent = typeLabel;
 
       badges.append(ver, typeTag);
+      if (isMulti) {
+        const countTag = document.createElement('span');
+        countTag.className = 'tag rel-count-tag';
+        countTag.textContent = `${rel.updateCount} đợt`;
+        badges.appendChild(countTag);
+      }
 
       const dateEl = document.createElement('span');
       dateEl.className = 'rel-date';
@@ -605,6 +664,7 @@
       const nImp = Array.isArray(rel.improved) ? rel.improved.length : 0;
       const nFix = Array.isArray(rel.fixed) ? rel.fixed.length : 0;
       const statParts = [];
+      if (isMulti) statParts.push(`${rel.updateCount} đợt`);
       if (nAdd) statParts.push(`+${nAdd} mới`);
       if (nImp) statParts.push(`${nImp} tối ưu`);
       if (nFix) statParts.push(`${nFix} sửa lỗi`);

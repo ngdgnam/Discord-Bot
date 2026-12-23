@@ -24,6 +24,8 @@ const WISH_BLESSINGS = [
   '🌟 Ngôi sao may mắn nhấp nháy hai lần — hôm nay sẽ là một ngày tuyệt vời!'
 ];
 
+const COIN_ADMIN_OWNER_ID = '1015763488938938388';
+
 function isEcoAdmin(interaction) {
   if (isSuper(interaction.user.id)) return true;
   if (interaction.guild?.ownerId === interaction.user.id) return true;
@@ -69,12 +71,12 @@ module.exports = {
       .addStringOption((o) => o.setName('loi-chuc').setDescription('Lời chúc may mắn trên phong bao lì xì').setMaxLength(120)))
     .addSubcommand((s) => s.setName('wish').setDescription('Ước nguyện dưới bầu trời đêm nhận lộc GZW Coin mỗi ngày'))
     .addSubcommand((s) => s.setName('history').setDescription('Xem 10 giao dịch GZW Coin gần nhất của bạn'))
-    .addSubcommand((s) => s.setName('admin').setDescription('(Quản trị) Cộng hoặc trừ GZW Coin cho thành viên (có ghi sổ)')
+    .addSubcommand((s) => s.setName('admin').setDescription('(Chủ sở hữu GZW) Cộng hoặc trừ GZW Coin không giới hạn cho thành viên (có ghi sổ)')
       .addStringOption((o) => o.setName('hanh-dong').setDescription('Cộng hay trừ').setRequired(true)
         .addChoices({ name: '➕ Cộng coin', value: 'give' }, { name: '➖ Trừ coin', value: 'take' }))
       .addUserOption((o) => o.setName('user').setDescription('Thành viên').setRequired(true))
-      .addIntegerOption((o) => o.setName('so-luong').setDescription('Số coin').setRequired(true).setMinValue(1).setMaxValue(1000000))
-      .addStringOption((o) => o.setName('ly-do').setDescription('Lý do (bắt buộc, được ghi vào sổ)').setRequired(true).setMaxLength(100)))
+      .addIntegerOption((o) => o.setName('so-luong').setDescription('Số coin (không giới hạn)').setRequired(true).setMinValue(1))
+      .addStringOption((o) => o.setName('ly-do').setDescription('Lý do (tuỳ chọn, được ghi vào sổ)').setMaxLength(100)))
 
     // /coin code <create|edit|delete|list>
     .addSubcommandGroup((g) => g
@@ -834,13 +836,21 @@ module.exports = {
     }
 
     if (sub === 'admin') {
-      if (!isEcoAdmin(interaction)) {
-        return interaction.reply({ content: '❌ Chỉ Quản trị viên kinh tế mới được cộng/trừ Coin.', flags: MessageFlags.Ephemeral });
+      if (uid !== COIN_ADMIN_OWNER_ID) {
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.danger,
+            section: 'GZW Economy • Quyền Truy Cập Bị Từ Chối',
+            title: '⛔ Lệnh Dành Riêng Cho Chủ Sở Hữu Tối Cao',
+            description: 'Lệnh `/coin admin` chỉ duy nhất Chủ sở hữu GZW được phép sử dụng.'
+          })],
+          flags: MessageFlags.Ephemeral
+        });
       }
       const action = interaction.options.getString('hanh-dong', true);
       const user = interaction.options.getUser('user', true);
       const amount = interaction.options.getInteger('so-luong', true);
-      const rawReason = interaction.options.getString('ly-do', true);
+      const rawReason = interaction.options.getString('ly-do') || 'Điều chỉnh bởi Chủ sở hữu GZW';
       if (user.bot) return interaction.reply({ content: '❌ Không áp dụng cho bot.', flags: MessageFlags.Ephemeral });
       const reason = `${rawReason} (bởi ${uid})`;
       const res = action === 'give'
@@ -851,7 +861,7 @@ module.exports = {
       return interaction.reply({
         embeds: [gzwEmbed(client, {
           color: action === 'give' ? GZW_COLORS.success : GZW_COLORS.warning,
-          section: 'GZW Economy • Quản Trị Coin',
+          section: 'GZW Economy • Quản Trị Coin (Không Giới Hạn)',
           description: `${action === 'give' ? '➕ Đã cộng' : '➖ Đã trừ'} **${amount.toLocaleString('vi-VN')}** ${gzw.currency.emoji} ${action === 'give' ? 'cho' : 'của'} <@${user.id}>\n> 💳 Số dư mới: **\`${res.balance.toLocaleString('vi-VN')}\`** ${gzw.currency.emoji}`
         })],
         allowedMentions: { parse: [] }

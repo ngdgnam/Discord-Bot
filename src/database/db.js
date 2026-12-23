@@ -2132,6 +2132,28 @@ db.exec(`
     totalWon INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (guildId, userId)
   );
+
+  -- ===== GZW Horse Race Pro & Games Expansion Stats =====
+  CREATE TABLE IF NOT EXISTS horse_race_stats (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    races INTEGER NOT NULL DEFAULT 0,
+    wins INTEGER NOT NULL DEFAULT 0,
+    totalBet INTEGER NOT NULL DEFAULT 0,
+    totalWon INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guildId, userId)
+  );
+
+  CREATE TABLE IF NOT EXISTS game_expansion_stats (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    gameKey TEXT NOT NULL,
+    played INTEGER NOT NULL DEFAULT 0,
+    wins INTEGER NOT NULL DEFAULT 0,
+    bestStreak INTEGER NOT NULL DEFAULT 0,
+    currentStreak INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guildId, userId, gameKey)
+  );
 `);
 
 const noituChCols = db.prepare('PRAGMA table_info(noitu_channels)').all().map((c) => c.name);

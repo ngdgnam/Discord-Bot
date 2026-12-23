@@ -83,6 +83,136 @@ function loadChangelog() {
   return [];
 }
 
+const TYPE_PRIORITY = { major: 5, feature: 4, minor: 3, fix: 2, maintenance: 1 };
+
+function pickDominantType(items) {
+  let best = 'feature';
+  let bestScore = 0;
+  for (const item of items) {
+    const t = String(item?.type || 'feature').toLowerCase();
+    const score = TYPE_PRIORITY[t] || 0;
+    if (score > bestScore) {
+      bestScore = score;
+      best = t;
+    }
+  }
+  return best;
+}
+
+/**
+ * Gộp các bản cập nhật cùng ngày thành 1 thông báo duy nhất cho mỗi ngày.
+ * Nếu trong 1 ngày có nhiều đợt cập nhật, các đợt sau được ghi nối tiếp vào cùng 1 mục theo thứ tự thời gian.
+ */
+function groupReleasesByDate(releases) {
+  if (!Array.isArray(releases) || !releases.length) return [];
+
+  const buckets = new Map();
+  for (const rel of releases) {
+    if (!rel || typeof rel !== 'object') continue;
+    const rawDate = String(rel.date || '').trim();
+    const key = rawDate || String(rel.id || rel.version || `idx-${buckets.size}`);
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(rel);
+  }
+
+  const grouped = [];
+  for (const [dateKey, items] of buckets.entries()) {
+    const latest = items[0];
+    if (items.length === 1) {
+      const single = latest;
+      const ver = single.version || single.id || 'Update';
+      grouped.push({
+        ...single,
+        version: ver,
+        versionRange: ver,
+        updateCount: 1,
+        added: Array.isArray(single.added) ? single.added : [],
+        improved: Array.isArray(single.improved) ? single.improved : [],
+        fixed: Array.isArray(single.fixed) ? single.fixed : [],
+        updates: [{
+          order: 1,
+          id: single.id || ver,
+          version: ver,
+          type: single.type || 'feature',
+          date: single.date || dateKey,
+          title: single.title || 'Cập nhật hệ thống GZW',
+          summary: single.summary || '',
+          added: Array.isArray(single.added) ? single.added : [],
+          improved: Array.isArray(single.improved) ? single.improved : [],
+          fixed: Array.isArray(single.fixed) ? single.fixed : [],
+          note: single.note || '',
+          author: single.author || 'HQMT • GZW Team'
+        }]
+      });
+      continue;
+    }
+
+    // changelog.json lưu mới nhất trước -> đảo ngược để đợt đầu tiên trong ngày lên trước, đợt sau ghi nối tiếp
+    const chronological = [...items].reverse();
+    const firstVer = chronological[0].version || chronological[0].id || 'Update';
+    const lastVer = latest.version || latest.id || 'Update';
+    const versionRange = firstVer !== lastVer ? `${firstVer} → ${lastVer}` : lastVer;
+    const dateLabel = latest.date || dateKey;
+
+    const mergedAdded = [];
+    const mergedImproved = [];
+    const mergedFixed = [];
+    const notes = [];
+    const updates = [];
+
+    chronological.forEach((rel, idx) => {
+      const ver = rel.version || rel.id || `Đợt ${idx + 1}`;
+      const prefix = `[${ver}] `;
+      const addList = Array.isArray(rel.added) ? rel.added.filter(Boolean) : [];
+      const impList = Array.isArray(rel.improved) ? rel.improved.filter(Boolean) : [];
+      const fixList = Array.isArray(rel.fixed) ? rel.fixed.filter(Boolean) : [];
+
+      for (const line of addList) mergedAdded.push(`${prefix}${line}`);
+      for (const line of impList) mergedImproved.push(`${prefix}${line}`);
+      for (const line of fixList) mergedFixed.push(`${prefix}${line}`);
+
+      const noteText = String(rel.note || '').trim();
+      if (noteText && !notes.includes(noteText)) notes.push(noteText);
+
+      updates.push({
+        order: idx + 1,
+        id: rel.id || ver,
+        version: ver,
+        type: rel.type || 'feature',
+        date: rel.date || dateLabel,
+        title: rel.title || 'Cập nhật hệ thống GZW',
+        summary: rel.summary || '',
+        added: addList,
+        improved: impList,
+        fixed: fixList,
+        note: noteText,
+        author: rel.author || 'HQMT • GZW Team'
+      });
+    });
+
+    const summaryLines = updates.map((u) => `• ${u.version}: ${u.title}`);
+
+    grouped.push({
+      id: latest.id || `daily-${dateLabel}`,
+      version: lastVer,
+      versionRange,
+      updateCount: updates.length,
+      type: pickDominantType(chronological),
+      date: dateLabel,
+      title: `Cập nhật ngày ${dateLabel} (${updates.length} đợt: ${versionRange})`,
+      summary: summaryLines.join('\n'),
+      added: mergedAdded,
+      improved: mergedImproved,
+      fixed: mergedFixed,
+      note: notes.join(' • '),
+      author: latest.author || 'HQMT • GZW Team',
+      updates
+    });
+  }
+
+  return grouped;
+}
+
 function getLatestRelease() {
   const list = loadChangelog();
   return list.length ? list[0] : null;
@@ -454,6 +584,7 @@ module.exports = {
   getUpdateChannelId,
   setUpdateChannelId,
   loadChangelog,
+  groupReleasesByDate,
   getLatestRelease,
   getHistory,
   sanitizePublicLine,

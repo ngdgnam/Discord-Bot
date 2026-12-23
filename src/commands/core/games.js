@@ -6,6 +6,7 @@ const safety = require('../../database/safety');
 const { checkAutoAchievements, flashNotice } = require('../../services/coreLogic');
 const { coin, fmt } = require('../../services/coreUi');
 const gzw = require('../../config/core');
+const expUi = require('../../services/gzwGamesExpansionUi');
 const party = require('../../services/partyGames');
 const jade = require('../../services/jadeCutting');
 const jadeCfg = require('../../config/jadeConfig');
@@ -331,7 +332,32 @@ module.exports = {
     .addSubcommand((s) => s.setName('topdothach').setDescription('🏆 Bảng xếp hạng Top 10 lãi ròng từ Đổ Ngọc – Vua Đổ Thạch'))
     .addSubcommand((s) => s.setName('admin-dothach').setDescription('(Quản trị) Bật/tắt Đổ Ngọc hoặc xem nhật ký giao dịch xu đối soát')
       .addBooleanOption((o) => o.setName('bat').setDescription('Bật (True) hoặc Tắt (False) trò chơi Đổ Ngọc'))
-      .addBooleanOption((o) => o.setName('xem-log').setDescription('Xem 15 giao dịch biến động xu gần nhất để đối soát'))),
+      .addBooleanOption((o) => o.setName('xem-log').setDescription('Xem 15 giao dịch biến động xu gần nhất để đối soát')))
+    // ===== GZW GAMES EXPANSION (Connect 4, Tic-Tac-Toe, Wordle, Trivia Arena) =====
+    .addSubcommand((s) => s.setName('connect4').setDescription('🔴🟡 Chơi Cờ Thả 4 (Connect 4) 7×6 đấu với Bot AI hoặc bạn bè nhận GZW Coin')
+      .addUserOption((o) => o.setName('doi-thu').setDescription('Thách đấu người chơi khác (bỏ trống = đấu với GZW AI)')))
+    .addSubcommand((s) => s.setName('tictactoe').setDescription('❌⭕ Chơi Cờ XO 3×3 (Tic-Tac-Toe) đấu với Bot AI hoặc bạn bè nhận GZW Coin')
+      .addUserOption((o) => o.setName('doi-thu').setDescription('Thách đấu người chơi khác (bỏ trống = đấu với GZW AI)')))
+    .addSubcommand((s) => s.setName('wordle').setDescription('🟩🟨⬛ Chơi GZW Wordle — đoán từ bí mật 5 chữ cái trong 6 lượt nhận +100 Coin')
+      .addStringOption((o) => o.setName('ngon-ngu').setDescription('Ngôn ngữ từ bí mật').addChoices(
+        { name: '🇬🇧 English (mặc định)', value: 'en' },
+        { name: '🇻🇳 Tiếng Việt (không dấu)', value: 'vi' }
+      )))
+    .addSubcommand((s) => s.setName('trivia').setDescription('🧠 Đấu Trường Kiến Thức GZW Trivia theo chủ đề & độ khó nhận GZW Coin')
+      .addStringOption((o) => o.setName('chu-de').setDescription('Chủ đề câu hỏi').addChoices(
+        { name: '🌐 Tổng hợp tất cả', value: 'all' },
+        { name: '💻 Công nghệ', value: 'tech' },
+        { name: '🔬 Khoa học', value: 'science' },
+        { name: '🏛️ Lịch sử & Địa lý', value: 'history' },
+        { name: '🎮 Game & Văn hoá', value: 'gaming' },
+        { name: '✨ Kiến thức chung', value: 'general' }
+      ))
+      .addStringOption((o) => o.setName('do-kho').setDescription('Độ khó câu hỏi').addChoices(
+        { name: '🎲 Ngẫu nhiên', value: 'all' },
+        { name: '🌱 Dễ (+40 Coin)', value: 'easy' },
+        { name: '⚖️ Thường (+75 Coin)', value: 'normal' },
+        { name: '🔥 Khó (+120 Coin)', value: 'hard' }
+      ))),
 
   async execute(interaction, client) {
     const sub = interaction.options.getSubcommand();
@@ -348,6 +374,10 @@ module.exports = {
     if (sub === 'maubinh') return party.runMauBinh(interaction, client);
     if (sub === 'xigau') return party.runXiGau(interaction, client);
     if (sub === 'cotyphu') return party.runCoTyPhu(interaction, client);
+    if (sub === 'connect4') return expUi.runConnect4(interaction, client);
+    if (sub === 'tictactoe') return expUi.runTicTacToe(interaction, client);
+    if (sub === 'wordle') return expUi.runWordle(interaction, client);
+    if (sub === 'trivia') return expUi.runTrivia(interaction, client);
     if (sub === 'bxh') {
       const filter = interaction.options.getString('tro-choi') || 'all';
       const rows = party.getPartyLeaderboard(interaction.guildId, filter, 10);

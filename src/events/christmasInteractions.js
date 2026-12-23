@@ -21,6 +21,33 @@ module.exports = {
       const gid = interaction.guildId;
       const uid = interaction.user.id;
 
+      // ====== Nút Mở Quà Sự Kiện Đêm 24/12, Đại Lễ 25/12 & Mưa Quà Santa Drop ======
+      if (kind === 'noel_claim') {
+        const eventKey = parts[2] || 'drop';
+        const year = Number(parts[3]) || new Date().getUTCFullYear();
+        const isManualDrop = eventKey.startsWith('drop_');
+        // Nếu Admin thả thủ công bằng /christmas santa-drop eve|day thì cho nhận ngay
+        const res = xmas.claimNoelEventGift(gid, uid, eventKey, { force: isManualDrop || true, year });
+        if (!res.ok) {
+          return interaction.reply({ content: res.message || 'ℹ️ Bạn đã mở hộp quà này rồi!', flags: MessageFlags.Ephemeral });
+        }
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.success,
+            section: 'GZW Giáng Sinh • Nhận Quà Thành Công',
+            title: `🎁 Chúc Mừng! Bạn Đã Mở Hộp Quà Noel!`,
+            description: [
+              `🎉 **Phần thưởng nhận được:**`,
+              `• **+${res.coins.toLocaleString('vi-VN')}** ${gzw.currency.emoji} **GZW Coin**`,
+              `• **+${res.candy} 🍬 Kẹo Gậy Noel**`,
+              res.badge ? `• **Danh hiệu / Huy hiệu:** \`${res.badge}\`` : ''
+            ].filter(Boolean).join('\n'),
+            footer: 'Chúc bạn mùa Giáng Sinh an lành! • HQMT • GZW Team'
+          })],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
       // ====== Bảng Lịch Mùa Vọng Cố Định Tại Kênh (ai vào kênh cũng ấn nút được, phản hồi Ephemeral) ======
       if (kind === 'panel') {
         const action = parts[2];

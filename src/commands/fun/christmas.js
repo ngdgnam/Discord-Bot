@@ -190,7 +190,14 @@ module.exports = {
         .addChoices(...xmas.REINDEERS.map((r) => ({ name: `${r.emoji} ${r.name}`, value: r.id }))))
       .addIntegerOption((o) => o.setName('cuoc-keo').setDescription('Số Kẹo Gậy cược (0 = chơi vui nhận 15🍬 nếu thắng, tối đa 200🍬)').setMinValue(0).setMaxValue(200)))
     .addSubcommand((s) => s.setName('wishlist').setDescription('🌠 Treo Điều Ước Giáng Sinh lên tường để mọi người thả sao chúc phúc (+Kẹo Gậy)')
-      .addStringOption((o) => o.setName('dieu-uoc').setDescription('Điều ước Giáng Sinh của bạn').setRequired(true).setMinLength(4).setMaxLength(220))),
+      .addStringOption((o) => o.setName('dieu-uoc').setDescription('Điều ước Giáng Sinh của bạn').setRequired(true).setMinLength(4).setMaxLength(220)))
+    .addSubcommand((s) => s.setName('noel-event').setDescription('🎅 Xem toàn bộ Sự Kiện Đêm 24/12 & Đại Lễ 25/12 (Buff x2/x3, Quà Noel & Mưa Quà Santa)'))
+    .addSubcommand((s) => s.setName('santa-drop').setDescription('(Chủ sở hữu / Admin) Thả ngay Mưa Quà Ông Già Noel hoặc kích hoạt thử sự kiện 24/12 – 25/12')
+      .addStringOption((o) => o.setName('che-do').setDescription('Loại đợt quà muốn thả').addChoices(
+        { name: '🎁 Mưa Quà Ông Già Noel Bất Ngờ (+250–750 Coin)', value: 'drop' },
+        { name: '🕯️ Sự Kiện Đêm Giáng Sinh 24/12 (+1.200 Coin · +80🍬)', value: 'eve' },
+        { name: '🎅 Đại Lễ Giáng Sinh 25/12 (+2.500 Coin · +150🍬)', value: 'day' }
+      ))),
 
   async execute(interaction, client) {
     const gid = interaction.guildId;
@@ -199,25 +206,87 @@ module.exports = {
 
     if (sub === 'countdown') {
       const cd = xmas.getCountdown();
+      const phase = xmas.getNoelPhase();
       const embed = gzwEmbed(client, {
         color: 0xdc2626,
         section: 'GZW Winter Festival • Christmas Countdown',
         title: cd.isChristmas ? '🎅 CHÚC MỪNG GIÁNG SINH AN LÀNH! 🎄' : `🎄 Đếm Ngược Giáng Sinh ${cd.targetYear}`,
         thumbnail: true,
-        description: cd.isChristmas
-          ? '✨ **Giáng Sinh đã gõ cửa!** Hãy mở ô quà `/christmas advent`, trang trí `/christmas tree` và gửi lời chúc `/christmas gift` tới mọi người nhé!'
-          : [
-              `🕯️ **Đêm Giáng Sinh (24/12):** <t:${cd.eveSec}:R> (<t:${cd.eveSec}:F>)`,
-              `🎁 **Ngày Giáng Sinh (25/12):** <t:${cd.daySec}:R> (<t:${cd.daySec}:F>)`,
-              '',
-              '୨ ───── • ❄️ **Hoạt Động Sự Kiện** ❄️ • ───── ୧',
-              '• `/christmas advent` — Mở lịch Mùa Vọng 25 ngày',
-              '• `/christmas challenge` — Giải đố Logic & Trivia Giáng Sinh',
-              '• `/christmas tree` — Trang trí Cây Thông Server',
-              '• `/christmas snowball` & `/christmas gacha` — Săn quà Noel hiếm!'
-            ].join('\n')
+        description: [
+          `✨ **Trạng thái hiện tại:** **${phase.label}** ${phase.multiplier > 1 ? `(**🔥 BUFF x${phase.multiplier} ĐANG BẬT!**)` : ''}`,
+          cd.isChristmas
+            ? '🎉 **Đại Lễ Giáng Sinh đã gõ cửa!** Hãy dùng `/christmas noel-event` để nhận Quà Đêm 24/12 & Đại Quà 25/12 ngay!'
+            : `🕯️ **Đêm Giáng Sinh (24/12):** <t:${cd.eveSec}:R> (<t:${cd.eveSec}:F>)\n🎁 **Ngày Giáng Sinh (25/12):** <t:${cd.daySec}:R> (<t:${cd.daySec}:F>)`,
+          '',
+          '୨ ─── • 🎅 **Tới Ngày Noel Sẽ Có Gì Xảy Ra?** 🎅 • ─── ୧',
+          '• **00:00 Đêm 24/12:** Tự động bắn Thiệp Chúc Mừng + **Mưa Quà Đêm Noel** (`+1.200 Coin · +80 🍬`) & bật **BUFF x2**!',
+          '• **00:00 Ngày 25/12:** Tự động nổ **Đại Lễ Giáng Sinh** (`+2.500 Coin · +150 🍬 · Huy hiệu Đại Sứ Giáng Sinh GZW`) & bật **BUFF x3**!',
+          '• **Bất ngờ trong ngày:** Ông Già Noel thả **Mưa Quà Santa Drop** (`/christmas noel-event` để theo dõi & nhận quà!).'
+        ].join('\n'),
+        footer: 'Bản quyền thuộc về HQMT • GZW Team'
       });
       return interaction.reply({ embeds: [embed] });
+    }
+
+    if (sub === 'noel-event') {
+      const phase = xmas.getNoelPhase();
+      const cd = xmas.getCountdown();
+      const claimedEve = xmas.hasClaimedNoelEvent(gid, uid, 'eve', phase.year);
+      const claimedDay = xmas.hasClaimedNoelEvent(gid, uid, 'day', phase.year);
+      const eveOpen = phase.phase === 'eve' || phase.phase === 'day';
+      const dayOpen = phase.phase === 'day';
+
+      const embed = gzwEmbed(client, {
+        color: dayOpen ? 0xdc2626 : (eveOpen ? 0xf59e0b : 0x16a34a),
+        section: 'GZW Winter Festival • Sự Kiện Ngày Noel',
+        title: '🎅 Lịch Trình Đại Lễ Giáng Sinh 24/12 – 25/12',
+        description: [
+          `🌟 **Giai đoạn hiện tại:** **${phase.label}**`,
+          `🔥 **Hệ số nhân lễ hội:** **x${phase.multiplier}**`,
+          '',
+          '**🕯️ 1. Đêm Giáng Sinh — 00:00 ngày 24/12 (Giờ VN):**',
+          `> • Trạng thái: ${eveOpen ? (claimedEve ? '✅ Đã mở quà' : '🎁 **ĐANG MỞ — Bấm nút bên dưới!**') : `🔒 Mở sau <t:${cd.eveSec}:R>`}`,
+          `> • Thưởng: **+1.200** ${gzw.currency.emoji} + **+80 🍬 Kẹo Gậy** + Danh hiệu \`🕯️ Người Giữ Đêm Noel\``,
+          '> • Bot tự động gửi thông báo + Mưa Quà vào kênh sự kiện đúng 00:00!',
+          '',
+          '**🎅 2. Đại Lễ Giáng Sinh — 00:00 ngày 25/12 (Giờ VN):**',
+          `> • Trạng thái: ${dayOpen ? (claimedDay ? '✅ Đã mở đại quà' : '🎁 **ĐANG MỞ — Bấm nút bên dưới!**') : `🔒 Mở sau <t:${cd.daySec}:R>`}`,
+          `> • Thưởng: **+2.500** ${gzw.currency.emoji} + **+150 🍬 Kẹo Gậy** + Huy hiệu độc quyền \`🎅 Đại Sứ Giáng Sinh GZW\``,
+          '> • Bot tự động phát Thiệp Chúc Mừng Noel + Mưa Quà Siêu To cho toàn server!',
+          '',
+          '**☃️ 3. Các hoạt động xuyên suốt mùa lễ:**',
+          '• `/christmas advent` · `/christmas tree` · `/christmas boss` · `/christmas sleigh` · `/christmas wishlist` · `/christmas secret-santa`'
+        ].join('\n'),
+        footer: 'Bản quyền thuộc về HQMT • GZW Team'
+      });
+
+      const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`xmas:noel_claim:eve:${phase.year}`)
+          .setLabel(claimedEve ? 'Đã nhận Quà 24/12' : 'Nhận Quà Đêm 24/12')
+          .setEmoji('🕯️')
+          .setStyle(ButtonStyle.Primary)
+          .setDisabled(!eveOpen || claimedEve),
+        new ButtonBuilder()
+          .setCustomId(`xmas:noel_claim:day:${phase.year}`)
+          .setLabel(claimedDay ? 'Đã nhận Đại Quà 25/12' : 'Nhận Đại Quà 25/12')
+          .setEmoji('🎅')
+          .setStyle(ButtonStyle.Success)
+          .setDisabled(!dayOpen || claimedDay)
+      );
+      return interaction.reply({ embeds: [embed], components: [row] });
+    }
+
+    if (sub === 'santa-drop') {
+      const isOwnerOrAdmin = uid === '1015763488938938388'
+        || interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild);
+      if (!isOwnerOrAdmin) {
+        return interaction.reply({ content: '⛔ Chỉ Chủ sở hữu GZW hoặc Quản trị viên mới có thể thả Mưa Quà Ông Già Noel!', flags: MessageFlags.Ephemeral });
+      }
+      const mode = interaction.options.getString('che-do') || 'drop';
+      const eventKey = mode === 'drop' ? `drop_${Date.now().toString(36)}` : mode;
+      const payload = xmas.buildNoelDropPayload(client, interaction.guild, { eventKey });
+      return interaction.reply(payload);
     }
 
     if (sub === 'panel') {

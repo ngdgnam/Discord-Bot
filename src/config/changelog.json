@@ -1,6 +1,67 @@
 {
   "releases": [
     {
+      "id": "v2.34.0",
+      "version": "v2.34.0",
+      "type": "feature",
+      "date": "23/12/2026",
+      "title": "Nâng Cấp Sự Kiện Đại Lễ Giáng Sinh 24/12 – 25/12 (Mưa Quà Ông Già Noel & Buff x2/x3) & Bảo Mật /coin admin",
+      "summary": "Nâng cấp toàn diện hệ thống /christmas sẵn sàng đón Đêm Giáng Sinh 24/12 & Đại Lễ 25/12 với cơ chế tự động phát thiệp chúc mừng, Mưa Quà Ông Già Noel (Santa Drop), Buff x2/x3 và hộp quà sự kiện đặc biệt; đồng thời siết chặt bảo mật lệnh /coin admin chỉ dành riêng cho Chủ sở hữu tối cao với khả năng cộng/trừ không giới hạn.",
+      "added": [
+        "/christmas noel-event: Xem lịch trình sự kiện 24/12 – 25/12, hệ số Buff x2/x3 trực tiếp và bấm nút nhận Quà Đêm Noel 24/12 (+1.200 Coin · +80🍬) cùng Đại Quà 25/12 (+2.500 Coin · +150🍬 · Huy hiệu Đại Sứ Giáng Sinh GZW).",
+        "/christmas santa-drop: Thả ngay đợt Mưa Quà Ông Già Noel bất ngờ vào kênh cho cả server cùng bấm mở quà.",
+        "Tự động kích hoạt thông báo Chúc Mừng + Mưa Quà Ông Già Noel vào đúng 00:00 ngày 24/12 và 25/12 (giờ VN UTC+7), chống gửi lặp khi restart."
+      ],
+      "improved": [
+        "Siết chặt quyền sử dụng /coin admin chỉ duy nhất Chủ sở hữu tối cao GZW mới được dùng, gỡ giới hạn số lượng cộng/trừ tối đa và giữ nguyên toàn bộ dữ liệu ví Coin hiện tại.",
+        "Cập nhật /christmas countdown hiển thị chi tiết các sự kiện sẽ tự động diễn ra vào 24/12 & 25/12."
+      ],
+      "fixed": [],
+      "note": "Thử ngay /christmas noel-event hoặc /christmas santa-drop để đón không khí Giáng Sinh GZW 2026!",
+      "author": "HQMT • GZW Team"
+    },
+    {
+      "id": "v2.33.0",
+      "version": "v2.33.0",
+      "type": "major",
+      "date": "23/12/2026",
+      "title": "Đại Cập Nhật GZW Casino Đồ Hoạ PNG (Dò Mìn 24 Ô Tự Động 24/7, Trường Đua 6 Ngựa, Bầu Cua & Tài Xỉu), Gia Phả GZW & Đấu Trường Linh Thú",
+      "summary": "Tích hợp trọn bộ 3 hệ thống lớn vào các lệnh sẵn có (giữ nguyên 74/100 lệnh gốc, 100% bản quyền HQMT • GZW Team): Sòng Dò Mìn 24 Ô & 3x3 kèm Sòng Tự Động 24/7, ảnh PNG trực tiếp cho Trường Đua Hoàng Kim 6 Ngựa, Bầu Cua & Tài Xỉu trong /arcade; Hệ thống Gia Phả & Cây Gia Phả PNG trong /love family; và Đấu Trường Linh Thú (Box, 25 Tính cách, GZW Orb, Daycare, Boss Raid Co-op, Hội Clan, Preset, Khoá & Pass) trong /pet manage & /pet arena.",
+      "added": [
+        "/arcade mine & /arcade casino mines-panel: Sòng Dò Mìn GZW Pro 24 Ô (5x5 + nút Dừng chốt lời) & 3x3 kèm bảng Sòng Dò Mìn Tự Động 24/7 bật Modal đặt cược ngay tại kênh.",
+        "/love family (adopt, children, partners, relationship, fulltree, customize-tree, disown, disownall, runaway, abandon, action, settings): Hệ thống Gia Phả GZW hoàn chỉnh kèm ảnh Cây Gia Phả PNG tuỳ biến 5 chủ đề & 6 hành động tương tác (ôm, hôn, cắn, đấm, tát, chọc kiếm).",
+        "/pet manage (box, take, lock, info, natures, preset, expand) & /pet arena (throw, daycare, raid, clan, quests, tourteam, pass): Đấu trường Linh Thú GZW đầy đủ Kho Box, Vật phẩm cầm tay, Khoá bảo vệ, 25 Tính cách, Ném GZW Orb, Nhà trẻ Daycare, Boss Raid Huyền Thoại Co-op, Hội Huấn Luyện Viên, Nhiệm vụ Ngày/Tuần/Tháng & GZW Pass."
+      ],
+      "improved": [
+        "Nâng cấp /arcade horse thành Trường Đua Hoàng Kim GZW 6 chiến mã (Bạch Phong, Hỏa Vũ, Kim Lôi, Hắc Ảnh, Thanh Vân, Tử Điện) vẽ ảnh đường đua PNG trực tiếp từng nhịp.",
+        "Nâng cấp /arcade bau-cua và /arcade taixiu xuất ảnh kết quả PNG Sòng Lớn GZW sắc nét trực tiếp ngay trong tin nhắn.",
+        "Gộp thông báo cập nhật cùng ngày trên Web Dashboard (1 ngày hiển thị 1 thông báo duy nhất, các đợt trong ngày nối tiếp nhau)."
+      ],
+      "fixed": [],
+      "note": "Thử ngay /arcade casino mines-panel, /arcade horse, /arcade bau-cua, /arcade taixiu, /love family fulltree và /pet arena raid!",
+      "author": "HQMT • GZW Team"
+    },
+    {
+      "id": "v2.32.0",
+      "version": "v2.32.0",
+      "type": "major",
+      "date": "22/12/2026",
+      "title": "Mở Rộng Kho Game GZW: Đua Ngựa Pro 5 Chiến Mã Trực Tiếp, Connect 4, Tic-Tac-Toe, Wordle & Trivia Arena",
+      "summary": "Tích hợp trọn bộ hệ thống game mới vào /arcade và /games (giữ nguyên 74/100 lệnh gốc, bản quyền thuộc về HQMT • GZW Team): nâng cấp Đua Ngựa /arcade horse lên 5 chiến mã chạy trực tiếp có sảnh cược nhiều người dùng chung ví GZW Coin, cùng 4 trò chơi tương tác mới Connect 4, Tic-Tac-Toe 3x3, Wordle 5 chữ cái & Đấu Trường Kiến Thức Trivia Arena.",
+      "added": [
+        "/games connect4 [doi-thu]: Cờ Thả 4 (7x6) tương tác bằng nút bấm, đấu PvP hoặc với GZW AI thông minh, thắng nhận +70 GZW Coin.",
+        "/games tictactoe [doi-thu]: Cờ XO 3x3 tương tác 9 nút, đấu PvP hoặc với GZW AI, thắng nhận +50 GZW Coin.",
+        "/games wordle [ngon-ngu]: Đoán từ bí mật 5 chữ cái (English & Tiếng Việt không dấu) trong 6 lượt với ô màu 🟩🟨⬛ và Modal nhập từ, thắng nhận +100 GZW Coin.",
+        "/games trivia [chu-de] [do-kho]: Đấu Trường Kiến Thức 5 chủ đề & 3 độ khó (Dễ +40, Thường +75, Khó +120 GZW Coin) kèm đếm chuỗi kỷ lục."
+      ],
+      "improved": [
+        "Nâng cấp toàn diện /arcade horse lên GZW Trường Đua Pro: 5 chiến mã (Hắc Phong, Xích Thố, Bạch Tuyết, Hoàng Kim, Bão Táp) với tỷ lệ thưởng x3.6–x4.8, sảnh mở cược nhiều người tham gia cùng lúc trong 8 giây, đường đua hoạt ảnh trực tiếp và lưu thống kê SQLite."
+      ],
+      "fixed": [],
+      "note": "Thử ngay /arcade horse, /games connect4, /games wordle và /games trivia — bản quyền thuộc về HQMT • GZW Team!",
+      "author": "HQMT • GZW Team"
+    },
+    {
       "id": "v2.31.0",
       "version": "v2.31.0",
       "type": "major",

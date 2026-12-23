@@ -1,11 +1,14 @@
 'use strict';
 
 const {
-  SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags
+  SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ComponentType, MessageFlags
 } = require('discord.js');
 const petSvc = require('../../services/pet');
 const petData = require('../../services/petData');
+const petArena = require('../../services/gzwPetArena');
+const eco = require('../../database/economy');
 const core = require('../../config/core');
+const { GZW_COLORS, gzwEmbed } = require('../../services/theme');
 
 const STARTER_CHOICES = petData.PET_SPECIES
   .filter((s) => s.starter)
@@ -82,12 +85,465 @@ module.exports = {
       .setName('rename')
       .setDescription('Đổi tên cho Pet đang đồng hành')
       .addStringOption((o) => o.setName('ten-moi').setDescription('Tên mới của Pet').setRequired(true).setMinLength(1).setMaxLength(30)))
-    .addSubcommand((sub) => sub.setName('top').setDescription('Bảng xếp hạng Pet mạnh nhất & nhiều chiến thắng nhất server')),
+    .addSubcommand((sub) => sub.setName('top').setDescription('Bảng xếp hạng Pet mạnh nhất & nhiều chiến thắng nhất server'))
+    .addSubcommandGroup((grp) => grp
+      .setName('manage')
+      .setDescription('Quản lý Kho Box, Vật phẩm cầm tay, Khoá Linh Thú, 25 Tính cách, Preset đội hình & Mở rộng kho')
+      .addSubcommand((sub) => sub.setName('box').setDescription('Xem toàn bộ Linh Thú trong Kho Box & sức chứa hiện tại'))
+      .addSubcommand((sub) => sub.setName('take').setDescription('Trang bị hoặc tháo Vật phẩm cầm tay (box-all, box-pet, team-all, team-pet, equip)')
+        .addStringOption((o) => o.setName('pham-vi').setDescription('Chọn phạm vi thao tác').setRequired(true).addChoices(
+          { name: '📦 Tháo tất cả vật phẩm trong Box (box-all)', value: 'box-all' },
+          { name: '🐾 Tháo vật phẩm từ 1 Linh Thú trong Box (box-pet)', value: 'box-pet' },
+          { name: '⚔️ Tháo tất cả vật phẩm của Đội hình (team-all)', value: 'team-all' },
+          { name: '🎯 Tháo vật phẩm từ 1 Linh Thú trong Đội hình (team-pet)', value: 'team-pet' },
+          { name: '✨ Trang bị vật phẩm cầm tay cho Linh Thú (equip)', value: 'equip' }
+        ))
+        .addIntegerOption((o) => o.setName('id').setDescription('ID Linh Thú (bắt buộc với box-pet, team-pet, equip)').setMinValue(1))
+        .addStringOption((o) => o.setName('vat-pham').setDescription('Vật phẩm muốn trang bị (dùng cho equip)').addChoices(
+          ...petArena.HELD_ITEMS.map((i) => ({ name: i.name, value: i.name }))
+        )))
+      .addSubcommand((sub) => sub.setName('lock').setDescription('Khoá / Mở khoá bảo vệ Linh Thú khỏi bị thả nhầm hoặc thay đổi')
+        .addIntegerOption((o) => o.setName('id').setDescription('ID Linh Thú trong /pet collection').setRequired(true).setMinValue(1)))
+      .addSubcommand((sub) => sub.setName('info').setDescription('Xem hồ sơ chi tiết 1 Linh Thú (chỉ số, tính cách, vật phẩm, khoá)')
+        .addIntegerOption((o) => o.setName('id').setDescription('ID Linh Thú (bỏ trống = Linh Thú đang đồng hành)').setMinValue(1)))
+      .addSubcommand((sub) => sub.setName('natures').setDescription('Tra cứu bảng 25 Tính Cách (Natures) & hiệu ứng chỉ số Linh Thú GZW'))
+      .addSubcommand((sub) => sub.setName('preset').setDescription('Lưu, tải hoặc xem danh sách Đội hình mẫu (Preset)')
+        .addStringOption((o) => o.setName('hanh-dong').setDescription('Chọn thao tác Preset').setRequired(true).addChoices(
+          { name: '📋 Xem danh sách Preset (list)', value: 'list' },
+          { name: '💾 Lưu đội hình hiện tại (save)', value: 'save' },
+          { name: '⚡ Tải đội hình đã lưu (load)', value: 'load' }
+        ))
+        .addStringOption((o) => o.setName('ten').setDescription('Tên Preset (dùng cho save / load)').setMaxLength(24)))
+      .addSubcommand((sub) => sub.setName('expand').setDescription('Mở rộng sức chứa Túi (bag), Kho Box (box), Ô thuê (rent) hoặc mua GZW Orb')
+        .addStringOption((o) => o.setName('loai').setDescription('Chọn gói mở rộng').setRequired(true).addChoices(
+          { name: '🎒 Mở rộng Túi +10 ô (350 Coin)', value: 'bag' },
+          { name: '📦 Mở rộng Kho Box +15 ô (400 Coin)', value: 'box' },
+          { name: '🏷️ Mở rộng Ô Thuê +2 ô (500 Coin)', value: 'rent' },
+          { name: '🔮 Gói 3 Orb Thường + 1 Orb Siêu Cấp (200 Coin)', value: 'orb' }
+        ))))
+    .addSubcommandGroup((grp) => grp
+      .setName('arena')
+      .setDescription('Đấu trường GZW Linh Thú: Ném Orb bắt thú, Daycare, Boss Raid Co-op, Hội Clan, Nhiệm vụ & Pass')
+      .addSubcommand((sub) => sub.setName('throw').setDescription('Ném GZW Orb săn bắt Linh Thú hoang dã ngay lập tức!')
+        .addStringOption((o) => o.setName('orb').setDescription('Loại GZW Orb muốn ném').addChoices(
+          { name: '⚪ GZW Orb Thường (55% bắt)', value: 'normal' },
+          { name: '🔵 GZW Orb Siêu Cấp (78% bắt)', value: 'super' },
+          { name: '🟣 GZW Orb Tối Thượng (96% bắt)', value: 'ultra' }
+        )))
+      .addSubcommand((sub) => sub.setName('daycare').setDescription('Nhà trẻ Daycare — gửi 1–2 Linh Thú để tự luyện cấp & nhận thưởng')
+        .addStringOption((o) => o.setName('hanh-dong').setDescription('Thao tác Daycare').setRequired(true).addChoices(
+          { name: '🏠 Xem trạng thái Daycare (status)', value: 'status' },
+          { name: '📥 Gửi Linh Thú vào Daycare (raise)', value: 'raise' },
+          { name: '🎁 Nhận lại Linh Thú & EXP (collect)', value: 'collect' }
+        ))
+        .addIntegerOption((o) => o.setName('id1').setDescription('ID Linh Thú thứ 1 (khi gửi raise)').setMinValue(1))
+        .addIntegerOption((o) => o.setName('id2').setDescription('ID Linh Thú thứ 2 (tuỳ chọn, gửi cặp nhận thêm Coin!)').setMinValue(1)))
+      .addSubcommand((sub) => sub.setName('raid').setDescription('Triệu hồi Boss Linh Thú Huyền Thoại — cả server cùng hợp sức đánh nhận thưởng!'))
+      .addSubcommand((sub) => sub.setName('clan').setDescription('Hội Huấn Luyện Viên GZW: lập hội, gia nhập, xem hội & đánh đợt quái cùng đồng đội')
+        .addStringOption((o) => o.setName('hanh-dong').setDescription('Thao tác Hội Clan').setRequired(true).addChoices(
+          { name: '🛡️ Xem thông tin Hội (view)', value: 'view' },
+          { name: '✨ Lập Hội mới (create)', value: 'create' },
+          { name: '🤝 Gia nhập Hội (join)', value: 'join' },
+          { name: '⚔️ Xuất trận cùng Hội (battle)', value: 'battle' }
+        ))
+        .addStringOption((o) => o.setName('ten').setDescription('Tên Hội (dùng cho create / join)').setMaxLength(24)))
+      .addSubcommand((sub) => sub.setName('quests').setDescription('Nhận thưởng Nhiệm vụ Huấn luyện viên (Ngày / Tuần / Tháng)')
+        .addStringOption((o) => o.setName('loai').setDescription('Loại nhiệm vụ muốn nhận').addChoices(
+          { name: '☀️ Nhiệm vụ Ngày (+120 Coin · +1 Orb)', value: 'daily' },
+          { name: '📅 Nhiệm vụ Tuần (+420 Coin · +3 Orb)', value: 'weekly' },
+          { name: '🌙 Nhiệm vụ Tháng (+1200 Coin · +8 Orb)', value: 'monthly' }
+        )))
+      .addSubcommand((sub) => sub.setName('tourteam').setDescription('Đăng ký hoặc xem Đội hình Giải đấu (Tournament Team) của bạn')
+        .addBooleanOption((o) => o.setName('dang-ky').setDescription('Lưu đội hình hiện tại làm Đội hình Giải đấu?')))
+      .addSubcommand((sub) => sub.setName('pass').setDescription('Xem GZW Linh Thú Pass, Quyền lợi (Perks), Kho Orb & Tiến độ Giới thiệu'))),
 
-  async execute(interaction) {
+  async execute(interaction, client) {
     const guildId = interaction.guildId;
     const userId = interaction.user.id;
+    const group = interaction.options.getSubcommandGroup(false);
     const sub = interaction.options.getSubcommand();
+
+    // ==================== /pet manage ... (GZW Linh Thú Management) ====================
+    if (group === 'manage') {
+      if (sub === 'box') {
+        const prof = petArena.getTrainerProfile(guildId, userId);
+        const pets = petArena.listUserPets(guildId, userId);
+        const teamSet = new Set(petArena.getTeamPetIds(guildId, userId));
+        const boxPets = pets.filter((p) => !teamSet.has(p.id));
+        const lines = boxPets.slice(0, 20).map((p) => {
+          const sp = petData.getSpecies(p.species);
+          const m = petArena.getPetMeta(p.id, guildId, userId);
+          return `\`#${p.id}\` ${sp.emoji} **${p.name}** (Lv.${p.level}) · *${m.nature}*${m.locked ? ' 🔒' : ''}${m.heldItem ? ` · ${m.heldItem}` : ''}`;
+        });
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.info,
+            section: 'GZW Linh Thú • Kho Box',
+            title: `📦 Kho Box Linh Thú (${boxPets.length}/${prof.boxCap})`,
+            description: lines.length ? lines.join('\n') : '_Kho Box đang trống. Dùng `/pet arena throw` hoặc `/pet gacha` để thu phục thêm Linh Thú!_',
+            footer: `Túi: ${prof.bagCap} ô • Ô thuê: ${prof.rentCap} • HQMT • GZW Team`
+          })],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      if (sub === 'take') {
+        const scope = interaction.options.getString('pham-vi', true);
+        const petId = interaction.options.getInteger('id');
+        const itemName = interaction.options.getString('vat-pham');
+        const res = petArena.giveOrTakeHeldItem(guildId, userId, { scope, petId, itemName });
+        if (!res.ok) {
+          return interaction.reply({ content: '❌ Không tìm thấy Linh Thú phù hợp! Hãy kiểm tra lại ID bằng `/pet collection`.', flags: MessageFlags.Ephemeral });
+        }
+        if (res.action === 'equip') {
+          return interaction.reply({ content: `✅ Đã trang bị **${res.items[0]}** cho Linh Thú **#${res.pet.id} ${res.pet.name}**!`, flags: MessageFlags.Ephemeral });
+        }
+        return interaction.reply({
+          content: res.count > 0
+            ? `🎒 Đã tháo **${res.count}** vật phẩm cầm tay về túi:\n${res.items.map((x) => `• ${x}`).join('\n')}`
+            : 'ℹ️ Không có vật phẩm cầm tay nào trong phạm vi bạn chọn.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      if (sub === 'lock') {
+        const petId = interaction.options.getInteger('id', true);
+        const res = petArena.togglePetLock(guildId, userId, petId);
+        if (!res.ok) {
+          return interaction.reply({ content: `❌ Không tìm thấy Linh Thú ID \`#${petId}\` trong bộ sưu tập của bạn!`, flags: MessageFlags.Ephemeral });
+        }
+        return interaction.reply({
+          content: res.locked
+            ? `🔒 Đã **KHOÁ BẢO VỆ** Linh Thú **#${res.pet.id} ${res.pet.name}** — không thể bị thả nhầm hay thay đổi ngoài ý muốn!`
+            : `🔓 Đã **MỞ KHOÁ** Linh Thú **#${res.pet.id} ${res.pet.name}**.`,
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      if (sub === 'info') {
+        const petId = interaction.options.getInteger('id');
+        const pets = petArena.listUserPets(guildId, userId);
+        const target = petId ? pets.find((p) => p.id === petId) : pets[0];
+        if (!target) {
+          return interaction.reply({ content: '❌ Bạn chưa có Linh Thú nào hoặc ID không tồn tại! Dùng `/pet adopt` để nhận Linh Thú khởi đầu.', flags: MessageFlags.Ephemeral });
+        }
+        const sp = petData.getSpecies(target.species);
+        const rar = petData.getRarity(target.rarity);
+        const el = petData.getElement(sp.element);
+        const m = petArena.getPetMeta(target.id, guildId, userId);
+        const nat = petArena.PET_NATURES.find((n) => n.name === m.nature) || petArena.PET_NATURES[0];
+        const power = target.atk * 2 + target.def * 2 + target.spd * 2 + target.level * 10;
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: rar.color || GZW_COLORS.primary,
+            section: 'GZW Linh Thú • Hồ Sơ Chi Tiết',
+            title: `${sp.emoji} #${target.id} ${target.name}${target.shiny ? ' ✨ SHINY' : ''}${m.locked ? ' 🔒' : ''}`,
+            description: [
+              `• **Loài:** ${sp.emoji} **${sp.name}** (${rar.emoji} ${rar.label}) · **Hệ:** ${el.emoji} ${el.name}`,
+              `• **Cấp độ:** \`Lv.${target.level}\` · **Bậc tiến hoá:** \`Stage ${target.stage}\` · **Lực chiến:** \`${power}\``,
+              `• **Chỉ số:** ⚔️ ATK \`${target.atk}\` · 🛡️ DEF \`${target.def}\` · ⚡ SPD \`${target.spd}\``,
+              `• **Tính cách (Nature):** **${nat.name}** (\`+${nat.up}\` / \`-${nat.down}\`)`,
+              `• **Vật phẩm cầm tay:** ${m.heldItem || '_Chưa trang bị_'}`,
+              `• **Trạng thái khoá:** ${m.locked ? '🔒 Đang khoá bảo vệ' : '🔓 Chưa khoá'} · **Thành tích:** \`${target.wins}W / ${target.losses}L\``
+            ].join('\n'),
+            footer: 'Bản quyền thuộc về HQMT • GZW Team'
+          })]
+        });
+      }
+
+      if (sub === 'natures') {
+        const lines = petArena.PET_NATURES.map((n, i) => `**${i + 1}. ${n.name}** (\`+${n.up}\` / \`-${n.down}\`)`);
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.info,
+            section: 'GZW Linh Thú • Từ Điển Tính Cách',
+            title: '🧬 Bảng 25 Tính Cách (Natures) Linh Thú GZW',
+            description: lines.join('\n'),
+            footer: 'Tính cách +10% chỉ số tăng và -10% chỉ số giảm • HQMT • GZW Team'
+          })],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      if (sub === 'preset') {
+        const act = interaction.options.getString('hanh-dong', true);
+        const name = interaction.options.getString('ten') || '';
+        if (act === 'list') {
+          const list = petArena.listPresets(guildId, userId);
+          return interaction.reply({
+            embeds: [gzwEmbed(client, {
+              color: GZW_COLORS.info,
+              section: 'GZW Linh Thú • Đội Hình Mẫu',
+              title: `📋 Danh Sách Preset Đội Hình (${list.length})`,
+              description: list.length
+                ? list.map((p) => `• **${p.presetName}** — ID Linh Thú: \`${JSON.parse(p.petIdsJson || '[]').map((id) => `#${id}`).join(', ')}\``).join('\n')
+                : '_Bạn chưa lưu Preset nào. Dùng `/pet manage preset hanh-dong:save ten:...` để lưu!_',
+              footer: 'Bản quyền thuộc về HQMT • GZW Team'
+            })],
+            flags: MessageFlags.Ephemeral
+          });
+        }
+        if (act === 'save') {
+          const res = petArena.savePreset(guildId, userId, name);
+          if (!res.ok) return interaction.reply({ content: '❌ Cần nhập tên Preset và có ít nhất 1 Linh Thú trong đội hình!', flags: MessageFlags.Ephemeral });
+          return interaction.reply({ content: `💾 Đã lưu Preset đội hình **${res.presetName}** (${res.teamIds.map((id) => `#${id}`).join(', ')})!`, flags: MessageFlags.Ephemeral });
+        }
+        const res = petArena.loadPreset(guildId, userId, name);
+        if (!res.ok) return interaction.reply({ content: `❌ Không tìm thấy Preset tên **${name}**!`, flags: MessageFlags.Ephemeral });
+        return interaction.reply({ content: `⚡ Đã nạp đội hình mẫu **${res.presetName}** (${res.ids.map((id) => `#${id}`).join(', ')})!`, flags: MessageFlags.Ephemeral });
+      }
+
+      if (sub === 'expand') {
+        const type = interaction.options.getString('loai', true);
+        const res = petArena.expandCapacity(guildId, userId, type);
+        if (!res.ok) {
+          return interaction.reply({ content: `❌ Bạn cần **${res.cost}** ${core.currency.emoji} để nâng cấp (hiện có **${res.balance}**).`, flags: MessageFlags.Ephemeral });
+        }
+        const p = res.profile;
+        return interaction.reply({
+          content: `✅ Nâng cấp thành công (-${res.cost} ${core.currency.emoji})!\n📦 Box: \`${p.boxCap}\` · 🎒 Túi: \`${p.bagCap}\` · 🏷️ Thuê: \`${p.rentCap}\` · 🔮 Orb: \`${p.orbsNormal}/${p.orbsSuper}/${p.orbsUltra}\``,
+          flags: MessageFlags.Ephemeral
+        });
+      }
+    }
+
+    // ==================== /pet arena ... (GZW Linh Thú Arena) ====================
+    if (group === 'arena') {
+      if (sub === 'throw') {
+        const orbType = interaction.options.getString('orb') || 'normal';
+        const res = petArena.catchWildPet(guildId, userId, orbType);
+        if (!res.ok) {
+          return interaction.reply({
+            content: '❌ Bạn đã hết loại GZW Orb này! Dùng `/pet manage expand loai:orb` hoặc `/pet arena quests` để nhận thêm Orb.',
+            flags: MessageFlags.Ephemeral
+          });
+        }
+        if (!res.caught) {
+          return interaction.reply({
+            embeds: [gzwEmbed(client, {
+              color: GZW_COLORS.warning,
+              section: 'GZW Linh Thú • Săn Bắt Hoang Dã',
+              title: `💨 ${res.species.emoji} ${res.species.name} Đã Thoát Khỏi Orb!`,
+              description: `Bạn đã ném **GZW Orb (${orbType})** nhưng ${res.species.emoji} **${res.species.name}** quá nhanh nhẹn và đã chạy mất! Hãy thử lại nhé.`,
+              footer: 'Bản quyền thuộc về HQMT • GZW Team'
+            })]
+          });
+        }
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.success,
+            section: 'GZW Linh Thú • Thu Phục Thành Công!',
+            title: `🔮 Bắt Thành Công ${res.species.emoji} ${res.species.name}${res.shiny ? ' ✨ SHINY!' : ''}!`,
+            description: [
+              `• **ID Kho Box:** \`#${res.petId}\` · **Tính cách:** **${res.nature}**`,
+              `• **Loại Orb:** \`${orbType.toUpperCase()}\` · **+25 GZW Pass XP**`,
+              `👉 Dùng \`/pet manage info id:${res.petId}\` để xem chỉ số chi tiết!`
+            ].join('\n'),
+            footer: 'Bản quyền thuộc về HQMT • GZW Team'
+          })]
+        });
+      }
+
+      if (sub === 'daycare') {
+        const act = interaction.options.getString('hanh-dong', true);
+        if (act === 'status') {
+          const dc = petArena.getDaycare(guildId, userId);
+          if (!dc) {
+            return interaction.reply({ content: '🏠 Nhà trẻ Daycare GZW đang trống. Dùng `/pet arena daycare hanh-dong:raise id1:<id>` để gửi Linh Thú luyện cấp!', flags: MessageFlags.Ephemeral });
+          }
+          const mins = Math.max(1, Math.floor((Date.now() - dc.startedAt) / 60_000));
+          return interaction.reply({
+            embeds: [gzwEmbed(client, {
+              color: GZW_COLORS.info,
+              section: 'GZW Linh Thú • Nhà Trẻ Daycare',
+              title: '🏡 Trạng Thái Daycare GZW',
+              description: `• **Linh Thú đang gửi:** \`#${dc.pet1Id}\`${dc.pet2Id ? ` & \`#${dc.pet2Id}\`` : ''}\n• **Thời gian gửi:** \`${mins} phút\` (ước tính **+${Math.min(500, mins * 8)} EXP**)\n👉 Dùng \`/pet arena daycare hanh-dong:collect\` để đón về & nhận thưởng!`,
+              footer: 'Bản quyền thuộc về HQMT • GZW Team'
+            })],
+            flags: MessageFlags.Ephemeral
+          });
+        }
+        if (act === 'raise') {
+          const id1 = interaction.options.getInteger('id1');
+          const id2 = interaction.options.getInteger('id2');
+          if (!id1) return interaction.reply({ content: '❌ Vui lòng nhập `id1` (ID Linh Thú muốn gửi)!', flags: MessageFlags.Ephemeral });
+          const res = petArena.depositDaycare(guildId, userId, id1, id2);
+          if (!res.ok) {
+            return interaction.reply({ content: res.error === 'BUSY' ? '⚠️ Bạn đang có Linh Thú trong Daycare rồi! Hãy nhận về trước.' : '❌ Không tìm thấy ID Linh Thú này!', flags: MessageFlags.Ephemeral });
+          }
+          return interaction.reply({
+            content: `🏡 Đã gửi **#${res.p1.id} ${res.p1.name}**${res.p2 ? ` và **#${res.p2.id} ${res.p2.name}**` : ''} vào **GZW Daycare**! Càng gửi lâu càng nhận nhiều EXP & Coin.`,
+            flags: MessageFlags.Ephemeral
+          });
+        }
+        const res = petArena.collectDaycare(guildId, userId);
+        if (!res.ok) return interaction.reply({ content: 'ℹ️ Hiện chưa có Linh Thú nào trong Daycare.', flags: MessageFlags.Ephemeral });
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.success,
+            section: 'GZW Linh Thú • Đón Về Từ Daycare',
+            title: '🎉 Thu Hoạch Daycare Thành Công!',
+            description: `• **Thời gian gửi:** \`${res.elapsedMin} phút\`\n• **Nhận được:** **+${res.xpGain} EXP**${res.lvGain > 0 ? ` (**+${res.lvGain} Cấp**)` : ''}${res.coinBonus > 0 ? ` · **+${res.coinBonus}** ${core.currency.emoji}` : ''}`,
+            footer: 'Bản quyền thuộc về HQMT • GZW Team'
+          })]
+        });
+      }
+
+      if (sub === 'raid') {
+        const boss = petArena.RAID_BOSSES[Math.floor(Math.random() * petArena.RAID_BOSSES.length)];
+        let hp = boss.hp;
+        const dmgMap = new Map();
+        const atkBtn = new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setCustomId(`gzwraid:atk:${Date.now()}`).setLabel('Tấn Công Boss!').setEmoji('⚔️').setStyle(ButtonStyle.Danger)
+        );
+        const buildRaidEmbed = (ended = false) => {
+          const pct = Math.max(0, Math.round((hp / boss.hp) * 100));
+          const barLen = 14;
+          const filled = Math.round((pct / 100) * barLen);
+          const bar = '🟥'.repeat(filled) + '⬛'.repeat(barLen - filled);
+          const board = [...dmgMap.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6)
+            .map(([u, d], i) => `**${i + 1}.** <@${u}> — \`${d}\` sát thương`).join('\n') || '_Chưa có huấn luyện viên nào ra đòn!_';
+          return gzwEmbed(client, {
+            color: ended ? (hp <= 0 ? GZW_COLORS.success : GZW_COLORS.warning) : GZW_COLORS.danger,
+            section: 'GZW Linh Thú • Boss Raid Huyền Thoại',
+            title: `${boss.emoji} RAID BOSS: ${boss.name.toUpperCase()}`,
+            description: [
+              `❤️ **HP Boss:** \`${Math.max(0, hp)} / ${boss.hp}\` (${pct}%)`,
+              bar,
+              '',
+              '**⚔️ Bảng Sát Thương Co-op:**',
+              board,
+              '',
+              ended
+                ? (hp <= 0 ? `🏆 **BOSS ĐÃ BỊ TIÊU DIỆT!** Mọi người tham gia đều nhận **+${boss.rewardCoin}** ${core.currency.emoji}!` : '⌛ **Boss đã rút lui!** Người tham gia vẫn nhận thưởng khuyến khích.')
+                : '⏳ *Cả server cùng bấm **⚔️ Tấn Công Boss!** trong 25 giây!*'
+            ].join('\n'),
+            footer: 'Bản quyền thuộc về HQMT • GZW Team'
+          });
+        };
+
+        const msg = await interaction.reply({ embeds: [buildRaidEmbed(false)], components: [atkBtn], fetchReply: true });
+        const collector = msg.createMessageComponentCollector({ componentType: ComponentType.Button, time: 25000 });
+        collector.on('collect', async (btn) => {
+          const dmg = 140 + Math.floor(Math.random() * 190);
+          hp = Math.max(0, hp - dmg);
+          dmgMap.set(btn.user.id, (dmgMap.get(btn.user.id) || 0) + dmg);
+          if (hp <= 0) collector.stop('killed');
+          await btn.update({ embeds: [buildRaidEmbed(hp <= 0)], components: hp <= 0 ? [] : [atkBtn] }).catch(() => {});
+        });
+        collector.on('end', async () => {
+          for (const [uid] of dmgMap.entries()) {
+            const reward = hp <= 0 ? boss.rewardCoin : Math.round(boss.rewardCoin * 0.3);
+            eco.addCoins(guildId, uid, reward, 'pet_raid', `Boss Raid ${boss.name}`, `raid:${Date.now()}:${uid}`);
+          }
+          await msg.edit({ embeds: [buildRaidEmbed(true)], components: [] }).catch(() => {});
+        });
+        return;
+      }
+
+      if (sub === 'clan') {
+        const act = interaction.options.getString('hanh-dong', true);
+        const name = interaction.options.getString('ten') || '';
+        const res = petArena.manageClan(guildId, userId, act, name);
+        if (!res.ok) {
+          const errText = {
+            ALREADY_IN_CLAN: `ℹ️ Bạn đã thuộc Hội **${res.clanName}** rồi!`,
+            NEED_NAME: '❌ Vui lòng nhập tên Hội (`ten`)!',
+            EXISTS: '❌ Tên Hội này đã tồn tại trong server!',
+            NOT_FOUND: `❌ Không tìm thấy Hội tên **${name}**!`,
+            NO_CLAN: 'ℹ️ Bạn chưa gia nhập Hội nào. Dùng `/pet arena clan hanh-dong:create ten:...` để lập Hội!'
+          }[res.error] || '❌ Không thể thực hiện thao tác Hội lúc này.';
+          return interaction.reply({ content: errText, flags: MessageFlags.Ephemeral });
+        }
+        if (res.action === 'create') return interaction.reply({ content: `🛡️ Chúc mừng! Bạn đã thành lập Hội Huấn Luyện Viên **${res.clanName}**!` });
+        if (res.action === 'join') return interaction.reply({ content: `🤝 Bạn đã gia nhập Hội **${res.clanName}** thành công!` });
+        if (res.action === 'battle') {
+          return interaction.reply({
+            embeds: [gzwEmbed(client, {
+              color: res.won ? GZW_COLORS.success : GZW_COLORS.warning,
+              section: `GZW Hội Clan • ${res.clanName}`,
+              title: res.won ? '⚔️ Hội Chiến Thắng Đợt Quái!' : '💨 Hội Tạm Rút Lui!',
+              description: `• **Hội:** **${res.clanName}**\n• **Phần thưởng:** **+${res.reward}** ${core.currency.emoji}`,
+              footer: 'Bản quyền thuộc về HQMT • GZW Team'
+            })]
+          });
+        }
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.primary,
+            section: 'GZW Hội Huấn Luyện Viên',
+            title: `🛡️ Hội ${res.clan.clanName} (Lv.${res.clan.level})`,
+            description: [
+              `• **Hội trưởng:** <@${res.clan.leaderId}>`,
+              `• **Chiến thắng:** \`${res.clan.wins}\` trận`,
+              `• **Thành viên (${res.members.length}):** ${res.members.map((id) => `<@${id}>`).join(', ')}`
+            ].join('\n'),
+            footer: 'Bản quyền thuộc về HQMT • GZW Team'
+          })]
+        });
+      }
+
+      if (sub === 'quests') {
+        const tier = interaction.options.getString('loai') || 'daily';
+        const res = petArena.claimTrainerQuest(guildId, userId, tier);
+        if (!res.ok) {
+          return interaction.reply({ content: `⏳ Bạn đã nhận **${res.label}** kỳ này rồi! Hãy quay lại ở chu kỳ tiếp theo nhé.`, flags: MessageFlags.Ephemeral });
+        }
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.success,
+            section: 'GZW Linh Thú • Nhiệm Vụ Huấn Luyện Viên',
+            title: `🎁 Hoàn Thành ${res.label}!`,
+            description: `• **+${res.coin}** ${core.currency.emoji}\n• **+${res.orb} GZW Orb Thường**\n• **+${res.xp} GZW Pass XP**`,
+            footer: 'Bản quyền thuộc về HQMT • GZW Team'
+          })]
+        });
+      }
+
+      if (sub === 'tourteam') {
+        const register = interaction.options.getBoolean('dang-ky') ?? false;
+        if (register) {
+          const res = petArena.setTourTeam(guildId, userId);
+          if (!res.ok) return interaction.reply({ content: '❌ Bạn cần có ít nhất 1 Linh Thú để đăng ký Đội hình Giải đấu!', flags: MessageFlags.Ephemeral });
+          return interaction.reply({ content: `🏆 Đã đăng ký Đội hình Giải đấu GZW gồm các Linh Thú: ${res.ids.map((id) => `\`#${id}\``).join(', ')}!`, flags: MessageFlags.Ephemeral });
+        }
+        const prof = petArena.getTrainerProfile(guildId, userId);
+        const ids = JSON.parse(prof.tourTeamJson || '[]');
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.info,
+            section: 'GZW Linh Thú • Đội Hình Giải Đấu',
+            title: '🏆 Tournament Team GZW',
+            description: ids.length
+              ? `• **Đội hình đã đăng ký:** ${ids.map((id) => `\`#${id}\``).join(' · ')}\n👉 Dùng \`/pet arena tourteam dang-ky:True\` để cập nhật lại theo đội hiện tại.`
+              : '_Bạn chưa đăng ký Đội hình Giải đấu. Dùng `/pet arena tourteam dang-ky:True` để chốt đội!_',
+            footer: 'Bản quyền thuộc về HQMT • GZW Team'
+          })],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      if (sub === 'pass') {
+        const prof = petArena.getTrainerProfile(guildId, userId);
+        const passLv = 1 + Math.floor((prof.passXp || 0) / 100);
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.primary,
+            section: 'GZW Linh Thú Pass • Perks & Giới Thiệu',
+            title: `🎫 GZW Linh Thú Pass (${prof.passTier}) — Cấp ${passLv}`,
+            description: [
+              `• **Pass XP:** \`${prof.passXp}\` XP (mỗi 100 XP tăng 1 cấp Pass)`,
+              `• **Kho GZW Orb:** ⚪ Thường \`${prof.orbsNormal}\` · 🔵 Siêu Cấp \`${prof.orbsSuper}\` · 🟣 Tối Thượng \`${prof.orbsUltra}\``,
+              `• **Sức chứa:** 📦 Box \`${prof.boxCap}\` · 🎒 Túi \`${prof.bagCap}\` · 🏷️ Thuê \`${prof.rentCap}\``,
+              `• **Lượt giới thiệu (Referrals):** \`${prof.referrals}\``,
+              `• **Quyền lợi GZW Perks:** Tỉ lệ ra Shiny ✨ +5%, thưởng nhiệm vụ ngày/tuần/tháng & Boss Raid Co-op.`
+            ].join('\n'),
+            footer: 'Bản quyền thuộc về HQMT • GZW Team'
+          })],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+    }
 
     if (sub === 'adopt') {
       const species = interaction.options.getString('loai', true);

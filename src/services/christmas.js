@@ -103,6 +103,23 @@ db.exec(`
     blessedAt INTEGER NOT NULL,
     PRIMARY KEY (wishId, userId)
   );
+
+  CREATE TABLE IF NOT EXISTS christmas_noel_claims (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    eventKey TEXT NOT NULL,
+    year INTEGER NOT NULL,
+    claimedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId, eventKey, year)
+  );
+
+  CREATE TABLE IF NOT EXISTS christmas_noel_announced (
+    guildId TEXT NOT NULL,
+    eventKey TEXT NOT NULL,
+    year INTEGER NOT NULL,
+    announcedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, eventKey, year)
+  );
 `);
 
 const BOSS_COOLDOWN_MS = 8_000;
@@ -703,9 +720,11 @@ let panelTimer = null;
 function startPanelScheduler(client) {
   if (panelTimer) return panelTimer;
   refreshAllPanels(client).catch(() => {});
+  checkAndTriggerNoelEvents(client).catch(() => {});
   panelTimer = setInterval(() => {
     refreshAllPanels(client).catch(() => {});
-  }, 15 * 60_000);
+    checkAndTriggerNoelEvents(client).catch(() => {});
+  }, 5 * 60_000);
   if (typeof panelTimer.unref === 'function') panelTimer.unref();
   return panelTimer;
 }
@@ -1027,6 +1046,196 @@ function blessWish(guildId, wishId, blesserId) {
   return { ok: true, wish: getWish(wishId), wisherCandy: 10, blesserCandy: 5 };
 }
 
+/* ==================== 5. SỰ KIỆN ĐÊM GIÁNG SINH (24/12) & ĐẠI LỄ NOEL (25/12) ==================== */
+
+const DEFAULT_NOEL_CHANNEL_ID = '1539497707834572800';
+
+function getVnNowParts(nowMs = Date.now()) {
+  const vn = new Date(nowMs + 7 * 3600_000);
+  return {
+    year: vn.getUTCFullYear(),
+    month: vn.getUTCMonth() + 1,
+    day: vn.getUTCDate(),
+    hour: vn.getUTCHours(),
+    minute: vn.getUTCMinutes()
+  };
+}
+
+function getNoelPhase(nowMs = Date.now()) {
+  const vn = getVnNowParts(nowMs);
+  if (vn.month === 12 && vn.day === 24) {
+    return {
+      phase: 'eve',
+      year: vn.year,
+      label: '🕯️ Đêm Giáng Sinh (24/12)',
+      multiplier: 2,
+      coinGift: 1200,
+      candyGift: 80,
+      badge: '🕯️ Người Giữ Đêm Noel'
+    };
+  }
+  if (vn.month === 12 && vn.day === 25) {
+    return {
+      phase: 'day',
+      year: vn.year,
+      label: '🎅 Đại Lễ Giáng Sinh (25/12)',
+      multiplier: 3,
+      coinGift: 2500,
+      candyGift: 150,
+      badge: '🎅 Đại Sứ Giáng Sinh GZW'
+    };
+  }
+  return {
+    phase: 'pre',
+    year: vn.year,
+    label: '❄️ Mùa Vọng Chuẩn Bị Noel',
+    multiplier: 1,
+    coinGift: 0,
+    candyGift: 0,
+    badge: ''
+  };
+}
+
+function hasClaimedNoelEvent(guildId, userId, eventKey, year = getVnNowParts().year) {
+  return Boolean(
+    db.prepare('SELECT 1 FROM christmas_noel_claims WHERE guildId = ? AND userId = ? AND eventKey = ? AND year = ?')
+      .get(guildId, userId, eventKey, year)
+  );
+}
+
+function claimNoelEventGift(guildId, userId, eventKey, { force = false, year = getVnNowParts().year } = {}) {
+  const phaseInfo = getNoelPhase();
+  if (!force) {
+    if (eventKey === 'eve' && !(phaseInfo.phase === 'eve' || phaseInfo.phase === 'day')) {
+      return { ok: false, error: 'NOT_UNLOCKED', message: '⏳ Hộp Quà Đêm Giáng Sinh sẽ tự động mở vào **00:00 ngày 24/12**!' };
+    }
+    if (eventKey === 'day' && phaseInfo.phase !== 'day') {
+      return { ok: false, error: 'NOT_UNLOCKED', message: '⏳ Đại Quà Giáng Sinh sẽ tự động mở vào **00:00 ngày 25/12**!' };
+    }
+  }
+
+  const ins = db.prepare(`
+    INSERT OR IGNORE INTO christmas_noel_claims (guildId, userId, eventKey, year, claimedAt)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(guildId, userId, eventKey, year, Date.now());
+  if (!ins.changes) {
+    return { ok: false, error: 'ALREADY_CLAIMED', message: '✅ Bạn đã mở hộp quà sự kiện này rồi!' };
+  }
+
+  let coins = 0;
+  let candy = 0;
+  let badge = '';
+  if (eventKey === 'eve') {
+    coins = 1200;
+    candy = 80;
+    badge = '🕯️ Người Giữ Đêm Noel';
+  } else if (eventKey === 'day') {
+    coins = 2500;
+    candy = 150;
+    badge = '🎅 Đại Sứ Giáng Sinh GZW';
+  } else {
+    coins = 250 + crypto.randomInt(501); // 250 - 750 Coin
+    candy = 25 + crypto.randomInt(36);   // 25 - 60 Kẹo Gậy
+    badge = '🎁 Lộc Ông Già Noel';
+  }
+
+  const now = Date.now();
+  ensureProfile(guildId, userId);
+  db.prepare('UPDATE christmas_profiles SET candyCanes = candyCanes + ?, updatedAt = ? WHERE guildId = ? AND userId = ?')
+    .run(candy, now, guildId, userId);
+
+  if (eventKey === 'day') {
+    const prof = ensureProfile(guildId, userId);
+    const col = JSON.parse(prof.collectionJson || '{}');
+    col.noel_ambassador_2026 = (col.noel_ambassador_2026 || 0) + 1;
+    db.prepare('UPDATE christmas_profiles SET collectionJson = ?, updatedAt = ? WHERE guildId = ? AND userId = ?')
+      .run(JSON.stringify(col), now, guildId, userId);
+  }
+
+  eco.addCoins(guildId, userId, coins, 'christmas_noel', `Quà Noel ${eventKey}`, `xmasnoel:${eventKey}:${year}:${userId}`);
+  triggerXmasBackup();
+  return { ok: true, coins, candy, badge, eventKey, year };
+}
+
+function buildNoelDropPayload(client, guild, { eventKey, year = getVnNowParts().year, customTitle = null } = {}) {
+  const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+  const { gzwEmbed } = require('./theme');
+  const gzw = require('../config/core');
+
+  const isDay = eventKey === 'day';
+  const isEve = eventKey === 'eve';
+  const title = customTitle || (isDay
+    ? '🎅 CHÚC MỪNG ĐẠI LỄ GIÁNG SINH 25/12 — MƯA QUÀ SIÊU TO! 🎄'
+    : isEve
+      ? '🕯️ CHÀO ĐÓN ĐÊM GIÁNG SINH 24/12 — ÔNG GIÀ NOEL GÕ CỬA! ✨'
+      : '🎁 MƯA QUÀ ÔNG GIÀ NOEL BẤT NGỜ TẠI GZW! ❄️');
+
+  const rewardDesc = isDay
+    ? `• **+2.500** ${gzw.currency.emoji} **GZW Coin** + **+150 🍬 Kẹo Gậy**\n• **Huy hiệu độc quyền:** \`🎅 Đại Sứ Giáng Sinh GZW\`\n• **🔥 BUFF x3** toàn bộ phần thưởng lễ hội trong ngày 25/12!`
+    : isEve
+      ? `• **+1.200** ${gzw.currency.emoji} **GZW Coin** + **+80 🍬 Kẹo Gậy**\n• **Danh hiệu:** \`🕯️ Người Giữ Đêm Noel\`\n• **🔥 BUFF x2** toàn bộ phần thưởng lễ hội trong Đêm 24/12!`
+      : `• Nhận ngẫu nhiên **+250 → +750** ${gzw.currency.emoji} **GZW Coin** & **+25 → +60 🍬 Kẹo Gậy**!\n• *Ai bấm nút trước đều có quà (mỗi thành viên nhận 1 lần)!*`;
+
+  const embed = gzwEmbed(client, {
+    color: isDay ? 0xdc2626 : (isEve ? 0xf59e0b : 0x16a34a),
+    section: `${guild?.name || 'GZW Community'} • Sự Kiện Giáng Sinh GZW`,
+    title,
+    description: [
+      isDay
+        ? '❄️ **Giáng Sinh đã chính thức đến!** Chúc toàn thể thành viên **GZW** một mùa Noel an lành, ấm áp và rực rỡ nhất năm!'
+        : isEve
+          ? '✨ **Chuông Đêm Giáng Sinh đã điểm!** Ông Già Noel vừa ghé qua phát lộc đầu mùa cho cả server GZW!'
+          : '🛷 **Tiếng chuông xe trượt tuần lộc vang lên!** Ông Già Noel vừa thả một đợt hộp quà bí mật xuống kênh này!',
+      '',
+      '**🎁 Phần Thưởng Khi Bấm Mở Quà:**',
+      rewardDesc,
+      '',
+      '👉 **Bấm nút xanh bên dưới để nhận quà ngay lập tức!**'
+    ].join('\n'),
+    footer: 'Bản quyền thuộc về HQMT • GZW Team'
+  });
+
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`xmas:noel_claim:${eventKey}:${year}`)
+      .setLabel(isDay ? 'Mở Đại Quà Noel 25/12' : isEve ? 'Mở Quà Đêm 24/12' : 'Mở Hộp Quà Ông Già Noel')
+      .setEmoji('🎁')
+      .setStyle(ButtonStyle.Success)
+  );
+
+  return { embeds: [embed], components: [row] };
+}
+
+async function checkAndTriggerNoelEvents(client) {
+  if (!client || !client.isReady?.()) return 0;
+  const info = getNoelPhase();
+  if (info.phase !== 'eve' && info.phase !== 'day') return 0;
+
+  let sentCount = 0;
+  for (const guild of client.guilds.cache.values()) {
+    const already = db.prepare('SELECT 1 FROM christmas_noel_announced WHERE guildId = ? AND eventKey = ? AND year = ?')
+      .get(guild.id, info.phase, info.year);
+    if (already) continue;
+
+    const panel = getPanel(guild.id);
+    const channelId = panel?.channelId || DEFAULT_NOEL_CHANNEL_ID || guild.systemChannelId;
+    if (!channelId) continue;
+
+    const channel = await guild.channels.fetch(channelId).catch(() => null);
+    if (!channel || !channel.isTextBased()) continue;
+
+    const payload = buildNoelDropPayload(client, guild, { eventKey: info.phase, year: info.year });
+    const sent = await channel.send(payload).catch(() => null);
+    if (sent) {
+      db.prepare('INSERT OR IGNORE INTO christmas_noel_announced (guildId, eventKey, year, announcedAt) VALUES (?, ?, ?, ?)')
+        .run(guild.id, info.phase, info.year, Date.now());
+      sentCount += 1;
+      triggerXmasBackup();
+    }
+  }
+  return sentCount;
+}
+
 module.exports = {
   STOCKING_COST,
   ORNAMENT_TYPES,
@@ -1067,5 +1276,10 @@ module.exports = {
   runSleighRace,
   createWish,
   getWish,
-  blessWish
+  blessWish,
+  getNoelPhase,
+  hasClaimedNoelEvent,
+  claimNoelEventGift,
+  buildNoelDropPayload,
+  checkAndTriggerNoelEvents
 };

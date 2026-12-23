@@ -6,12 +6,15 @@ const {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
+  ComponentType,
+  PermissionFlagsBits,
   StringSelectMenuBuilder,
   MessageFlags
 } = require('discord.js');
 const love = require('../../services/love');
+const family = require('../../services/gzwFamily');
 const { renderLoveCheckBanner, renderMarriageCard, renderLoveActionBanner } = require('../../services/loveArt');
-const { gzwEmbed } = require('../../services/theme');
+const { GZW_COLORS, gzwEmbed } = require('../../services/theme');
 
 async function resolveUserMeta(client, guild, userId) {
   const member = guild?.members?.cache?.get(userId)
@@ -370,12 +373,322 @@ module.exports = {
     )
     .addSubcommand((sub) =>
       sub.setName('top').setDescription('Bảng xếp hạng các cặp đôi có điểm thân mật cao nhất server')
+    )
+    .addSubcommandGroup((grp) =>
+      grp
+        .setName('family')
+        .setDescription('Hệ thống Gia Phả GZW: nhận con nuôi, cây gia phả, quan hệ, tuỳ biến & hành động xã hội')
+        .addSubcommand((sub) =>
+          sub.setName('adopt').setDescription('Gửi lời mời nhận nuôi một thành viên làm con trong gia phả GZW')
+            .addUserOption((o) => o.setName('nguoi').setDescription('Thành viên bạn muốn nhận nuôi').setRequired(true)))
+        .addSubcommand((sub) =>
+          sub.setName('children').setDescription('Xem danh sách con nuôi của bạn hoặc thành viên khác')
+            .addUserOption((o) => o.setName('nguoi').setDescription('Thành viên cần xem (bỏ trống = bạn)')))
+        .addSubcommand((sub) =>
+          sub.setName('partners').setDescription('Xem danh sách bạn đời / đối tác của bạn hoặc thành viên khác')
+            .addUserOption((o) => o.setName('nguoi').setDescription('Thành viên cần xem (bỏ trống = bạn)')))
+        .addSubcommand((sub) =>
+          sub.setName('relationship').setDescription('Kiểm tra mối quan hệ gia phả giữa hai thành viên')
+            .addUserOption((o) => o.setName('nguoi').setDescription('Thành viên cần tra cứu').setRequired(true))
+            .addUserOption((o) => o.setName('nguoi_thu_hai').setDescription('Người thứ hai (bỏ trống = bạn)')))
+        .addSubcommand((sub) =>
+          sub.setName('fulltree').setDescription('Xem toàn bộ Cây Gia Phả GZW (kèm ảnh PNG sắc nét & họ hàng thông gia)')
+            .addUserOption((o) => o.setName('nguoi').setDescription('Thành viên cần xem cây gia phả (bỏ trống = bạn)')))
+        .addSubcommand((sub) =>
+          sub.setName('customize-tree').setDescription('Tuỳ chỉnh giao diện, chủ đề màu sắc & khẩu hiệu cho Cây Gia Phả của bạn')
+            .addStringOption((o) => o.setName('chu-de').setDescription('Chọn chủ đề cây gia phả').addChoices(
+              { name: '🌌 Obsidian Kosmos', value: 'obsidian' },
+              { name: '🌸 Hoa Anh Đào', value: 'sakura' },
+              { name: '👑 Hoàng Kim GZW', value: 'royal' },
+              { name: '🌿 Rừng Ngọc Bích', value: 'emerald' },
+              { name: '🔥 Huyết Nguyệt', value: 'crimson' }
+            ))
+            .addStringOption((o) => o.setName('khau-hieu').setDescription('Khẩu hiệu gia tộc hiển thị trên ảnh cây gia phả').setMaxLength(80)))
+        .addSubcommand((sub) =>
+          sub.setName('disown').setDescription('Từ mặt một người con nuôi khỏi gia phả')
+            .addUserOption((o) => o.setName('con').setDescription('Người con muốn gỡ khỏi gia phả').setRequired(true)))
+        .addSubcommand((sub) =>
+          sub.setName('disownall').setDescription('Từ mặt toàn bộ con nuôi của bạn cùng lúc'))
+        .addSubcommand((sub) =>
+          sub.setName('runaway').setDescription('Bỏ nhà ra đi — rời khỏi cha/mẹ nuôi hiện tại'))
+        .addSubcommand((sub) =>
+          sub.setName('abandon').setDescription('Rời bỏ toàn bộ quan hệ gia phả của bạn cùng lúc'))
+        .addSubcommand((sub) =>
+          sub.setName('action').setDescription('Hành động tương tác vui (ôm, hôn, cắn, đấm, tát, chọc kiếm) kèm GIF')
+            .addStringOption((o) => o.setName('kieu').setDescription('Chọn hành động').setRequired(true).addChoices(
+              { name: '🤗 Ôm (Hug)', value: 'hug' },
+              { name: '💋 Hôn (Kiss)', value: 'kiss' },
+              { name: '😈 Cắn nhẹ (Bite)', value: 'bite' },
+              { name: '👊 Đấm (Punch)', value: 'punch' },
+              { name: '👋 Tát (Slap)', value: 'slap' },
+              { name: '🗡️ Chọc kiếm (Stab)', value: 'stab' }
+            ))
+            .addUserOption((o) => o.setName('nguoi').setDescription('Thành viên nhận hành động').setRequired(true)))
+        .addSubcommand((sub) =>
+          sub.setName('settings').setDescription('Cài đặt Gia Phả GZW cho server (Quản trị)')
+            .addBooleanOption((o) => o.setName('gia-pha-rieng-server').setDescription('Bật gia phả riêng từng server? (mặc định: Bật)'))
+            .addBooleanOption((o) => o.setName('bat-gif').setDescription('Bật hiển thị ảnh GIF cho hành động tương tác?')))
     ),
 
   async execute(interaction, client) {
+    const group = interaction.options.getSubcommandGroup(false);
     const sub = interaction.options.getSubcommand();
     const guildId = interaction.guildId;
     const userId = interaction.user.id;
+
+    // ==================== /love family ... (GZW Gia Phả) ====================
+    if (group === 'family') {
+      if (sub === 'adopt') {
+        const target = interaction.options.getUser('nguoi', true);
+        if (target.bot || target.id === userId) {
+          return interaction.reply({ content: '❌ Không thể nhận nuôi chính mình hoặc bot!', flags: MessageFlags.Ephemeral });
+        }
+        const row = new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setCustomId(`gzwfam:accept:${userId}:${target.id}`).setLabel('Đồng ý làm con nuôi').setEmoji('✅').setStyle(ButtonStyle.Success),
+          new ButtonBuilder().setCustomId(`gzwfam:decline:${userId}:${target.id}`).setLabel('Từ chối').setEmoji('❌').setStyle(ButtonStyle.Danger)
+        );
+        const msg = await interaction.reply({
+          content: `<@${target.id}>`,
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.primary,
+            section: 'GZW Gia Phả • Lời Mời Nhận Nuôi',
+            title: '🏡 Lời Mời Gia Nhập Gia Phả GZW',
+            description: `<@${userId}> muốn nhận nuôi <@${target.id}> làm con trong **Gia Phả GZW**!\n\n⏳ *Hãy bấm nút bên dưới trong **60 giây** để phản hồi.*`,
+            footer: 'Bản quyền thuộc về HQMT • GZW Team'
+          })],
+          components: [row],
+          fetchReply: true
+        });
+        const collector = msg.createMessageComponentCollector({ componentType: ComponentType.Button, time: 60000 });
+        collector.on('collect', async (btn) => {
+          if (btn.user.id !== target.id) {
+            return btn.reply({ content: '🚫 Chỉ người được mời mới có thể bấm nút này!', flags: MessageFlags.Ephemeral }).catch(() => {});
+          }
+          collector.stop('answered');
+          if (btn.customId.startsWith('gzwfam:decline:')) {
+            return btn.update({
+              embeds: [gzwEmbed(client, {
+                color: GZW_COLORS.danger,
+                section: 'GZW Gia Phả',
+                title: '❌ Đã Từ Chối Lời Mời',
+                description: `<@${target.id}> đã từ chối lời mời nhận nuôi từ <@${userId}>.`
+              })],
+              components: []
+            }).catch(() => {});
+          }
+          const res = family.adoptChild(guildId, userId, target.id);
+          if (!res.ok) {
+            const errMap = {
+              ALREADY_ADOPTED: 'Hai bạn đã có quan hệ cha/mẹ – con nuôi rồi!',
+              IS_PARENT: 'Người này đang là cha/mẹ nuôi của bạn!',
+              MAX_CHILDREN: 'Bạn đã đạt giới hạn tối đa 12 người con nuôi!',
+              MAX_PARENTS: 'Thành viên này đã có đủ 2 cha/mẹ nuôi rồi!'
+            };
+            return btn.update({ content: `⚠️ ${errMap[res.error] || 'Không thể nhận nuôi lúc này.'}`, embeds: [], components: [] }).catch(() => {});
+          }
+          return btn.update({
+            embeds: [gzwEmbed(client, {
+              color: GZW_COLORS.success,
+              section: 'GZW Gia Phả • Chúc Mừng!',
+              title: '🎉 Nhận Con Nuôi Thành Công!',
+              description: `<@${userId}> đã chính thức nhận nuôi <@${target.id}> vào **Gia Phả GZW**!\n👉 Dùng \`/love family fulltree\` để chiêm ngưỡng cây gia phả mới của bạn.`,
+              footer: 'Bản quyền thuộc về HQMT • GZW Team'
+            })],
+            components: []
+          }).catch(() => {});
+        });
+        collector.on('end', (_, reason) => {
+          if (reason !== 'answered') {
+            msg.edit({ components: [] }).catch(() => {});
+          }
+        });
+        return;
+      }
+
+      if (sub === 'children') {
+        const target = interaction.options.getUser('nguoi') || interaction.user;
+        const kids = family.getChildren(guildId, target.id);
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.info,
+            section: 'GZW Gia Phả • Danh Sách Con Nuôi',
+            title: `🧒 Con Nuôi Của ${target.username} (${kids.length})`,
+            description: kids.length ? kids.map((id, i) => `**${i + 1}.** <@${id}>`).join('\n') : '_Chưa có người con nuôi nào. Dùng `/love family adopt` để nhận nuôi!_',
+            footer: 'Bản quyền thuộc về HQMT • GZW Team'
+          })]
+        });
+      }
+
+      if (sub === 'partners') {
+        const target = interaction.options.getUser('nguoi') || interaction.user;
+        const partners = family.getPartners(guildId, target.id);
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: 0xec4899,
+            section: 'GZW Gia Phả • Bạn Đời',
+            title: `💍 Bạn Đời Của ${target.username}`,
+            description: partners.length ? partners.map((id) => `• 💍 <@${id}>`).join('\n') : '_Hiện đang độc thân. Dùng `/love marry` để cầu hôn!_',
+            footer: 'Bản quyền thuộc về HQMT • GZW Team'
+          })]
+        });
+      }
+
+      if (sub === 'relationship') {
+        const u1 = interaction.options.getUser('nguoi', true);
+        const u2 = interaction.options.getUser('nguoi_thu_hai') || interaction.user;
+        const rel = family.getRelationship(guildId, u2.id, u1.id);
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.primary,
+            section: 'GZW Gia Phả • Tra Cứu Quan Hệ',
+            title: '🔗 Mối Quan Hệ Gia Phả GZW',
+            description: `• **Thành viên:** <@${u2.id}> ↔️ <@${u1.id}>\n• **Quan hệ:** **${rel.label}**`,
+            footer: 'Bản quyền thuộc về HQMT • GZW Team'
+          })]
+        });
+      }
+
+      if (sub === 'customize-tree') {
+        const theme = interaction.options.getString('chu-de');
+        const motto = interaction.options.getString('khau-hieu');
+        const st = family.setTreeStyle(guildId, userId, { theme, motto });
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.success,
+            section: 'GZW Gia Phả • Tuỳ Biến Cây Gia Phả',
+            title: '🎨 Đã Cập Nhật Giao Diện Cây Gia Phả!',
+            description: `• **Chủ đề:** **${st.themeMeta.name}**\n• **Khẩu hiệu:** *${st.motto}*\n\n👉 Dùng \`/love family fulltree\` để xem thành quả ngay!`,
+            footer: 'Bản quyền thuộc về HQMT • GZW Team'
+          })],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      if (sub === 'fulltree') {
+        const target = interaction.options.getUser('nguoi') || interaction.user;
+        await interaction.deferReply();
+        const snap = family.getFullFamilySnapshot(guildId, target.id);
+        const style = family.getTreeStyle(guildId, target.id);
+
+        const resolveNames = async (ids) => Promise.all(
+          ids.slice(0, 6).map(async (id) => (await resolveUserMeta(client, interaction.guild, id)).displayName)
+        );
+        const [rootMeta, pNames, partnerNames, sibNames, childNames] = await Promise.all([
+          resolveUserMeta(client, interaction.guild, target.id),
+          resolveNames(snap.parents),
+          resolveNames(snap.partners),
+          resolveNames(snap.siblings),
+          resolveNames(snap.children)
+        ]);
+
+        const png = family.renderFamilyTreePng({
+          rootName: rootMeta.displayName,
+          style,
+          parentsNames: pNames,
+          partnerNames,
+          siblingNames: sibNames,
+          childNames
+        });
+
+        const fmt = (ids) => (ids.length ? ids.map((id) => `<@${id}>`).join(', ') : '_Chưa có_');
+        const embed = gzwEmbed(client, {
+          color: GZW_COLORS.primary,
+          section: 'GZW Gia Phả • Toàn Cảnh Cây Gia Phả',
+          title: `🌳 Cây Gia Phả Của ${rootMeta.displayName}`,
+          description: [
+            `✨ *${style.motto}*`,
+            '',
+            `• **👨‍👩‍👧 Cha / Mẹ:** ${fmt(snap.parents)}`,
+            `• **💍 Bạn đời:** ${fmt(snap.partners)}`,
+            `• **🤝 Anh / Chị / Em:** ${fmt(snap.siblings)}`,
+            `• **🧒 Con nuôi (${snap.children.length}):** ${fmt(snap.children)}`,
+            `• **👶 Cháu:** ${fmt(snap.grandChildren)}`,
+            `• **🏡 Họ hàng thông gia:** ${fmt(snap.nonBloodRelatives)}`
+          ].join('\n'),
+          footer: `Chủ đề: ${style.themeMeta.name} • Bản quyền thuộc về HQMT • GZW Team`
+        });
+        const files = [];
+        if (png) {
+          files.push(new AttachmentBuilder(png, { name: `gzw-family-${target.id}.png` }));
+          embed.setImage(`attachment://gzw-family-${target.id}.png`);
+        }
+        return interaction.editReply({ embeds: [embed], files });
+      }
+
+      if (sub === 'disown') {
+        const kid = interaction.options.getUser('con', true);
+        const ok = family.disownChild(guildId, userId, kid.id);
+        return interaction.reply({
+          content: ok ? `💔 Bạn đã gỡ <@${kid.id}> khỏi danh sách con nuôi trong Gia Phả GZW.` : `ℹ️ <@${kid.id}> không nằm trong danh sách con nuôi của bạn.`,
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      if (sub === 'disownall') {
+        const cnt = family.disownAllChildren(guildId, userId);
+        return interaction.reply({
+          content: cnt > 0 ? `💔 Đã từ mặt toàn bộ **${cnt}** người con nuôi khỏi gia phả của bạn.` : 'ℹ️ Bạn hiện chưa có con nuôi nào.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      if (sub === 'runaway') {
+        const cnt = family.runawayFromParents(guildId, userId);
+        return interaction.reply({
+          content: cnt > 0 ? `🏃 Bạn đã bỏ nhà ra đi khỏi **${cnt}** cha/mẹ nuôi!` : 'ℹ️ Bạn hiện chưa có cha/mẹ nuôi nào để bỏ nhà ra đi.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      if (sub === 'abandon') {
+        const cnt = family.abandonFamily(guildId, userId);
+        return interaction.reply({
+          content: cnt > 0 ? `🚪 Bạn đã rời bỏ toàn bộ **${cnt}** mối quan hệ trong Gia Phả GZW.` : 'ℹ️ Bạn hiện chưa có mối quan hệ gia phả nào.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      if (sub === 'action') {
+        const type = interaction.options.getString('kieu', true);
+        const target = interaction.options.getUser('nguoi', true);
+        const act = family.FAMILY_ACTIONS[type] || family.FAMILY_ACTIONS.hug;
+        const cfg = family.getGuildSettings(guildId);
+        const embed = gzwEmbed(client, {
+          color: act.color,
+          section: 'GZW Tương Tác Xã Hội',
+          title: `${act.emoji} ${act.label}!`,
+          description: `<@${userId}> ${act.text} <@${target.id}>!`,
+          footer: 'Bản quyền thuộc về HQMT • GZW Team'
+        });
+        if (cfg.simulationGifs && act.gif) embed.setImage(act.gif);
+        return interaction.reply({ embeds: [embed], allowedMentions: { users: [target.id] } });
+      }
+
+      if (sub === 'settings') {
+        if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
+          return interaction.reply({ content: '🚫 Chỉ Quản trị viên (`ManageGuild`) mới chỉnh được cài đặt Gia Phả!', flags: MessageFlags.Ephemeral });
+        }
+        const guildSpecificFamilies = interaction.options.getBoolean('gia-pha-rieng-server');
+        const simulationGifs = interaction.options.getBoolean('bat-gif');
+        const next = family.updateGuildSettings(guildId, {
+          guildSpecificFamilies: guildSpecificFamilies ?? undefined,
+          simulationGifs: simulationGifs ?? undefined
+        });
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.success,
+            section: 'GZW Gia Phả • Cài Đặt Server',
+            title: '⚙️ Đã Cập Nhật Cấu Hình Gia Phả GZW',
+            description: [
+              `• **Gia phả riêng theo server:** ${next.guildSpecificFamilies ? '✅ Bật' : '🌐 Dùng chung toàn hệ thống'}`,
+              `• **Hiển thị GIF tương tác:** ${next.simulationGifs ? '✅ Bật' : '❌ Tắt'}`
+            ].join('\n'),
+            footer: 'Bản quyền thuộc về HQMT • GZW Team'
+          })],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+    }
 
     // 1. /love check — Đo độ hợp nhau % cố định + thẻ GZW Soul Sync (Đen + Tím + Xanh + Hồng)
     if (sub === 'check') {

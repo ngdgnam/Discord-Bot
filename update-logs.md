@@ -6,6 +6,20 @@
 
 ---
 
+## v2.32.0 — 22/12/2026 • GZW Games Expansion & Trường Đua Ngựa Pro *(Giữ Nguyên 74/100 Lệnh)*
+
+### Có gì mới *(bản quyền thuộc về HQMT • GZW Team)*
+- **Nâng cấp Trường Đua Ngựa GZW Pro (`/arcade horse`)**:
+  - 5 chiến mã đặc biệt (**⚡ Hắc Phong `x3.6`**, **🔥 Xích Thố `x3.8`**, **❄️ Bạch Tuyết `x4.0`**, **🌟 Hoàng Kim `x4.4`**, **🌪️ Bão Táp `x4.8`**).
+  - Hỗ trợ chơi vui miễn phí (`+80 Coin`) hoặc đặt cược **20 – 20.000 GZW Coin**, mở sảnh **8 giây** để nhiều thành viên cùng bấm nút chọn ngựa đua chung trên đường đua hoạt ảnh trực tiếp.
+- **4 trò chơi tương tác mới tích hợp trong `/games`**:
+  - **`/games connect4 [doi-thu]`**: Cờ Thả 4 (7×6) đấu PvP hoặc GZW AI (`+70 Coin`).
+  - **`/games tictactoe [doi-thu]`**: Cờ XO 3×3 đấu PvP hoặc GZW AI (`+50 Coin`).
+  - **`/games wordle [ngon-ngu]`**: Đoán từ 5 chữ cái (English / Tiếng Việt không dấu) trong 6 lượt với ô màu `🟩🟨⬛` (`+100 Coin`).
+  - **`/games trivia [chu-de] [do-kho]`**: Đấu Trường Kiến Thức 5 chủ đề × 3 độ khó (`+40 / +75 / +120 Coin`).
+
+---
+
 ## v2.31.0 — 22/12/2026 • Tối Ưu Kiến Trúc Slash Commands (`99 → 74` Lệnh), Hợp Nhất `/hqmt` & Chuẩn Hoá Thương Hiệu GZW
 
 ### Tối ưu & Hợp nhất *(không cắt bỏ bất kỳ tính năng nào)*

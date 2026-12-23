@@ -215,10 +215,11 @@ function readLiveStats() {
 
 function readChangelogData() {
   const upd = require('../services/updateAnnouncer');
-  const releases = upd.loadChangelog().slice(0, 6);
+  const rawReleases = upd.loadChangelog();
+  const releases = upd.groupReleasesByDate(rawReleases).slice(0, 6);
   const pkgVer = safe(() => require('../../package.json').version, '2.4.0');
   return {
-    version: releases[0]?.version || `v${pkgVer}`,
+    version: rawReleases[0]?.version || releases[0]?.version || `v${pkgVer}`,
     updateChannelId: upd.getUpdateChannelId(),
     releases
   };
