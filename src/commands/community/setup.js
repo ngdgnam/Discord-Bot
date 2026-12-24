@@ -9,6 +9,8 @@ const ar = require('../../services/autoresponder');
 const videoDl = require('../../services/videoDownloader');
 const rulesPanel = require('../../services/rulesPanel');
 const ak = require('../../services/arcaneKoya');
+const questNotify = require('../../services/discordQuestNotify');
+const geminiChat = require('../../services/geminiChat');
 const { GZW_COLORS, gzwEmbed } = require('../../services/theme');
 
 const MATCH_CHOICES = [
@@ -185,12 +187,258 @@ module.exports = {
         .addIntegerOption((o) => o.setName('delay').setDescription('Độ trễ trước khi cấp Role (giây, 0 = ngay lập tức)').setMinValue(0).setMaxValue(3600)))
       .addSubcommand((s) => s.setName('remove').setDescription('Gỡ một Role khỏi danh sách AutoRole')
         .addRoleOption((o) => o.setName('role').setDescription('Vai trò cần gỡ').setRequired(true)))
-      .addSubcommand((s) => s.setName('list').setDescription('Xem toàn bộ danh sách AutoRole đang hoạt động'))),
+      .addSubcommand((s) => s.setName('list').setDescription('Xem toàn bộ danh sách AutoRole đang hoạt động')))
+
+    // ===== TỰ ĐỘNG THÔNG BÁO DISCORD QUEST (/setup quest-notify ...) =====
+    .addSubcommandGroup((g) => g
+      .setName('quest-notify')
+      .setDescription('Tự động phát hiện & thông báo Discord Quest mới vào kênh tuỳ chọn')
+      .addSubcommand((s) => s.setName('settings').setDescription('Cấu hình kênh & role ping nhận thông báo Discord Quest')
+        .addChannelOption((o) => o.setName('kenh').setDescription('Kênh gửi thông báo Discord Quest').addChannelTypes(...TEXT_CHANNELS))
+        .addRoleOption((o) => o.setName('role-ping').setDescription('Role được ping khi có Discord Quest mới (tuỳ chọn)'))
+        .addBooleanOption((o) => o.setName('bo-ping').setDescription('Gỡ role ping hiện tại?'))
+        .addBooleanOption((o) => o.setName('bat').setDescription('Bật (True) hoặc Tắt (False) tự động thông báo')))
+      .addSubcommand((s) => s.setName('status').setDescription('Xem trạng thái & cấu hình hệ thống thông báo Discord Quest'))
+      .addSubcommand((s) => s.setName('test').setDescription('Gửi thử 1 thông báo Discord Quest mới nhất vào kênh đã cấu hình'))
+      .addSubcommand((s) => s.setName('check').setDescription('Quét ngay lập tức các Discord Quest mới nhất'))
+      .addSubcommand((s) => s.setName('help').setDescription('Hướng dẫn thiết lập thông báo Discord Quest')))
+
+    // ===== HỆ THỐNG GZW GEMINI AI AUTO-CHAT (/setup ai ...) =====
+    .addSubcommandGroup((g) => g
+      .setName('ai')
+      .setDescription('Cấu hình GZW AI Chatbot tự động trò chuyện dùng Google Gemini (tự cập nhật model mới nhất)')
+      .addSubcommand((s) => s.setName('settings').setDescription('Thiết lập kênh Auto-Chat AI, chế độ Gemini & tính cách')
+        .addChannelOption((o) => o.setName('kenh').setDescription('Kênh Auto-Chat (nhắn tin trực tiếp không cần lệnh)').addChannelTypes(...TEXT_CHANNELS))
+        .addBooleanOption((o) => o.setName('bat').setDescription('Bật (True) hoặc Tắt (False) GZW AI trong server'))
+        .addBooleanOption((o) => o.setName('tra-loi-mention').setDescription('Tự trả lời khi thành viên @tag bot hoặc reply tin AI ở kênh khác?'))
+        .addStringOption((o) => o.setName('che-do-model').setDescription('Chế độ chọn phiên bản Gemini tự đồng bộ').addChoices(
+          { name: '✨ Tự động bản mới nhất (Auto-Latest)', value: 'auto' },
+          { name: '🚀 Ưu tiên Gemini Pro mới nhất', value: 'pro' },
+          { name: '⚡ Ưu tiên Gemini Flash mới nhất (siêu nhanh)', value: 'flash' }
+        ))
+        .addStringOption((o) => o.setName('tinh-cach').setDescription('Mô tả tính cách riêng cho AI (nhập "default" để về mặc định)').setMaxLength(1000)))
+      .addSubcommand((s) => s.setName('status').setDescription('Xem trạng thái GZW AI & phiên bản Gemini mới nhất đang đồng bộ'))
+      .addSubcommand((s) => s.setName('sync-model').setDescription('Đồng bộ ngay danh sách model Gemini mới nhất từ Google API'))
+      .addSubcommand((s) => s.setName('reset').setDescription('Xoá trí nhớ hội thoại AI của kênh hiện tại'))),
 
   async execute(interaction) {
     const group = interaction.options.getSubcommandGroup(false);
     const subcommand = interaction.options.getSubcommand();
     const guildId = interaction.guildId;
+
+    // ==================== /setup quest-notify ====================
+    if (group === 'quest-notify') {
+      if (subcommand === 'help') {
+        return interaction.reply({
+          embeds: [gzwEmbed(interaction.client, {
+            color: GZW_COLORS.info,
+            section: 'GZW Discord Quest Alert',
+            title: '🎯 Hướng Dẫn Tự Động Thông Báo Discord Quest',
+            description: [
+              'Hệ thống tự động quét các **Discord Quests** mới mỗi **15 phút** và gửi thông báo kèm phần thưởng (Orbs, Avatar Decoration, In-Game Loot) vào kênh bạn chọn.',
+              '',
+              '• `/setup quest-notify settings kenh:#thong-bao role-ping:@Role bat:True` — Chọn kênh & bật thông báo',
+              '• `/setup quest-notify status` — Xem cấu hình & số quest đã gửi',
+              '• `/setup quest-notify test` — Gửi thử 1 thông báo bằng quest mới nhất',
+              '• `/setup quest-notify check` — Quét và đẩy ngay các quest mới'
+            ].join('\n')
+          })],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      if (subcommand === 'settings') {
+        const ch = interaction.options.getChannel('kenh');
+        const role = interaction.options.getRole('role-ping');
+        const clearRole = interaction.options.getBoolean('bo-ping');
+        const enabled = interaction.options.getBoolean('bat');
+
+        if (ch && !canPost(ch, interaction.guild.members.me)) {
+          return interaction.reply({ content: `❌ Bot thiếu quyền gửi tin / nhúng liên kết tại ${ch}.`, flags: MessageFlags.Ephemeral });
+        }
+
+        const patch = {};
+        if (ch) patch.channelId = ch.id;
+        if (role) patch.roleId = role.id;
+        if (clearRole) patch.roleId = null;
+        if (enabled !== null) patch.enabled = enabled ? 1 : 0;
+        else if (ch) patch.enabled = 1;
+
+        const saved = questNotify.saveSettings(guildId, patch);
+        return interaction.reply({
+          embeds: [gzwEmbed(interaction.client, {
+            color: GZW_COLORS.success,
+            section: 'GZW Discord Quest Alert',
+            title: '✅ Đã Cập Nhật Cấu Hình Thông Báo Discord Quest',
+            fields: [
+              { name: '📡 Trạng thái', value: saved.enabled ? '🟢 Đang bật (quét mỗi 15 phút)' : '🔴 Đang tắt', inline: true },
+              { name: '📺 Kênh thông báo', value: saved.channelId ? `<#${saved.channelId}>` : '`Chưa chọn`', inline: true },
+              { name: '🔔 Role Ping', value: saved.roleId ? `<@&${saved.roleId}>` : '`Không ping`', inline: true }
+            ]
+          })],
+          allowedMentions: { parse: [] },
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      if (subcommand === 'status') {
+        const s = questNotify.getSettings(guildId);
+        const sentCount = questNotify.countSentQuests(guildId);
+        return interaction.reply({
+          embeds: [gzwEmbed(interaction.client, {
+            color: GZW_COLORS.primary,
+            section: 'GZW Discord Quest Alert',
+            title: '📊 Trạng Thái Thông Báo Discord Quest',
+            fields: [
+              { name: '📡 Trạng thái', value: s.enabled ? '🟢 Đang hoạt động' : '🔴 Đang tắt', inline: true },
+              { name: '📺 Kênh nhận', value: s.channelId ? `<#${s.channelId}>` : '`Chưa cấu hình`', inline: true },
+              { name: '🔔 Role Ping', value: s.roleId ? `<@&${s.roleId}>` : '`Không ping`', inline: true },
+              { name: '📨 Đã thông báo', value: `\`${sentCount}\` quest`, inline: true },
+              { name: '🕒 Lần quét gần nhất', value: s.lastCheckedAt ? `<t:${Math.floor(s.lastCheckedAt / 1000)}:R>` : '`Chưa quét`', inline: true }
+            ]
+          })],
+          allowedMentions: { parse: [] },
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      if (subcommand === 'test') {
+        const s = questNotify.getSettings(guildId);
+        const targetCh = s.channelId
+          ? (interaction.guild.channels.cache.get(s.channelId) || await interaction.guild.channels.fetch(s.channelId).catch(() => null))
+          : interaction.channel;
+        if (!targetCh || !canPost(targetCh, interaction.guild.members.me)) {
+          return interaction.reply({ content: '❌ Không gửi được tin vào kênh đích. Hãy kiểm tra quyền của bot hoặc chọn lại kênh.', flags: MessageFlags.Ephemeral });
+        }
+        const active = await questNotify.fetchActiveDiscordQuests({ force: true });
+        const sample = active[0] || {
+          id: 'sample-gzw-quest',
+          title: 'Discord Quest Mẫu — GZW Community',
+          gameTitle: 'Discord Quests',
+          publisher: 'Discord',
+          rewardText: 'Discord Orbs / Avatar Decoration độc quyền',
+          taskSummary: 'Mở Khám phá → Quests, bấm Accept Quest và hoàn thành yêu cầu trong 15 phút',
+          expiresAt: Date.now() + 7 * 86_400_000,
+          questUrl: questNotify.QUEST_HOME_URL
+        };
+        await targetCh.send(questNotify.buildQuestNotificationPayload(interaction.client, interaction.guild, sample, {
+          roleId: null,
+          isTest: true
+        }));
+        return interaction.reply({
+          content: `✅ Đã gửi bản thông báo thử nghiệm (**${sample.title}**) vào ${targetCh}!`,
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      if (subcommand === 'check') {
+        const s = questNotify.getSettings(guildId);
+        if (!s.channelId) {
+          return interaction.reply({ content: '⚠️ Bạn chưa chọn kênh thông báo. Hãy chạy `/setup quest-notify settings kenh:#kênh` trước.', flags: MessageFlags.Ephemeral });
+        }
+        const res = await questNotify.checkAndNotifyGuild(interaction.client, guildId, { forceFeed: true, maxPerRun: 5 });
+        return interaction.reply({
+          content: `✅ Đã quét xong! Tìm thấy **${res.totalActive}** Discord Quest đang mở, vừa gửi mới **${res.sent}** thông báo vào <#${s.channelId}>.`,
+          flags: MessageFlags.Ephemeral
+        });
+      }
+    }
+
+    // ==================== /setup ai (GZW Gemini Auto-Chat) ====================
+    if (group === 'ai') {
+      if (subcommand === 'settings') {
+        const ch = interaction.options.getChannel('kenh');
+        const enabled = interaction.options.getBoolean('bat');
+        const replyOnMention = interaction.options.getBoolean('tra-loi-mention');
+        const modelTier = interaction.options.getString('che-do-model');
+        const persona = interaction.options.getString('tinh-cach');
+
+        if (ch && !canPost(ch, interaction.guild.members.me)) {
+          return interaction.reply({ content: `❌ Bot thiếu quyền gửi tin tại ${ch}.`, flags: MessageFlags.Ephemeral });
+        }
+
+        const patch = {};
+        if (ch) patch.channelId = ch.id;
+        if (enabled !== null) patch.enabled = enabled ? 1 : 0;
+        else if (ch) patch.enabled = 1;
+        if (replyOnMention !== null) patch.replyOnMention = replyOnMention ? 1 : 0;
+        if (modelTier) patch.modelTier = modelTier;
+        if (persona !== null) patch.persona = persona.trim().toLowerCase() === 'default' ? '' : persona.trim();
+
+        const saved = geminiChat.saveSettings(guildId, patch);
+        const mState = geminiChat.getSyncedModelState();
+        const hasKey = Boolean(geminiChat.getGeminiApiKey());
+
+        return interaction.reply({
+          embeds: [gzwEmbed(interaction.client, {
+            color: hasKey ? GZW_COLORS.success : GZW_COLORS.warning,
+            section: 'GZW AI • Google Gemini Auto-Chat',
+            title: '✅ Đã Cập Nhật Cấu Hình GZW AI',
+            description: hasKey
+              ? 'Thành viên có thể nhắn trực tiếp trong kênh Auto-Chat (thêm `//` đầu tin để bỏ qua AI) hoặc `@tag` bot để trò chuyện kèm trí nhớ hội thoại & đọc ảnh!'
+              : '⚠️ Đã lưu cấu hình, nhưng máy chủ chưa có biến môi trường **`GEMINI_API_KEY`** (lấy miễn phí/Pro từ Google AI Studio). Hãy thêm vào `.env` để AI bắt đầu trả lời!',
+            fields: [
+              { name: '📡 Trạng thái', value: saved.enabled ? '🟢 Đang bật' : '🔴 Đang tắt', inline: true },
+              { name: '💬 Kênh Auto-Chat', value: saved.channelId ? `<#${saved.channelId}>` : '`Chưa chọn`', inline: true },
+              { name: '🔔 @Tag / Reply', value: saved.replyOnMention ? '🟢 Bật' : '⚪ Tắt', inline: true },
+              { name: '🧠 Chế độ Model', value: `\`${saved.modelTier}\` (Pro: \`${mState.latestPro}\` · Flash: \`${mState.latestFlash}\`)`, inline: false }
+            ]
+          })],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      if (subcommand === 'sync-model') {
+        const state = await geminiChat.syncLatestModels();
+        return interaction.reply({
+          embeds: [gzwEmbed(interaction.client, {
+            color: state.error ? GZW_COLORS.warning : GZW_COLORS.success,
+            section: 'GZW AI • Đồng Bộ Google Gemini',
+            title: state.error ? '⚠️ Chưa Đồng Bộ Được Model Gemini' : '🔄 Đã Đồng Bộ Phiên Bản Gemini Mới Nhất!',
+            description: state.error
+              ? `Lỗi: \`${state.error}\`\nHiện đang dùng chuỗi dự phòng: \`${state.autoChain.slice(0, 3).join(' → ')}\`.`
+              : [
+                  `• **Gemini Pro mới nhất:** \`${state.latestPro}\``,
+                  `• **Gemini Flash mới nhất:** \`${state.latestFlash}\``,
+                  `• **Chuỗi tự động ưu tiên:** \`${state.autoChain.slice(0, 4).join(' → ')}\``,
+                  `• **Tổng model khả dụng:** \`${state.all.length}\` (tự động đồng bộ lại mỗi 6 giờ)`
+                ].join('\n')
+          })],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      if (subcommand === 'reset') {
+        const cleared = geminiChat.clearChannelHistory(guildId, interaction.channelId);
+        return interaction.reply({
+          content: `🔄 Đã xoá **${cleared} lượt ghi nhớ** hội thoại AI tại <#${interaction.channelId}>.`,
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      if (subcommand === 'status') {
+        const s = geminiChat.getSettings(guildId);
+        const m = geminiChat.getSyncedModelState();
+        const keyCount = geminiChat.getGeminiApiKeys().length;
+        return interaction.reply({
+          embeds: [gzwEmbed(interaction.client, {
+            color: GZW_COLORS.primary,
+            section: 'GZW AI • Trạng Thái Hệ Thống',
+            title: '🧠 Trạng Thái GZW AI (Google Gemini)',
+            fields: [
+              { name: '🔑 Gemini API Key', value: keyCount > 0 ? `🟢 Đã kết nối (\`${keyCount}\` key xoay vòng)` : '🔴 Chưa cấu hình (`GEMINI_API_KEY`)', inline: true },
+              { name: '📡 Trạng thái', value: s.enabled ? '🟢 Đang bật' : '🔴 Đang tắt', inline: true },
+              { name: '💬 Kênh Auto-Chat', value: s.channelId ? `<#${s.channelId}>` : '`Chưa chọn`', inline: true },
+              { name: '🚀 Model Pro mới nhất', value: `\`${m.latestPro}\``, inline: true },
+              { name: '⚡ Model Flash mới nhất', value: `\`${m.latestFlash}\``, inline: true },
+              { name: '💬 Lượt trả lời', value: `\`${Number(s.totalReplies || 0).toLocaleString('vi-VN')}\``, inline: true },
+              { name: '🕒 Đồng bộ gần nhất', value: m.lastSyncedAt ? `<t:${Math.floor(m.lastSyncedAt / 1000)}:R>` : '`Dùng mặc định`', inline: true }
+            ]
+          })],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+    }
 
     // ==================== /setup rules ====================
     if (!group && subcommand === 'rules') {

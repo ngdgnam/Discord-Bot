@@ -73,6 +73,10 @@ module.exports = {
       } catch (err) { console.error('⚠️  Lỗi khôi phục quest:', err.message); }
       startDailyPlanScheduler(client);
       startCommerceScheduler(client);
+      try { require('../services/discordQuestNotify').startScheduler(client); } catch (err) { console.error('⚠️  Lỗi bật discordQuestNotify:', err.message); }
+      try { require('../services/geminiChat').startModelSyncScheduler(); } catch (err) { console.error('⚠️  Lỗi bật geminiChat sync:', err.message); }
+      try { require('../services/levelingPro').startVoiceXpScheduler(client); } catch (err) { console.error('⚠️  Lỗi bật Voice XP:', err.message); }
+      try { require('../services/receptionist').startDailyResetScheduler(); } catch (err) { console.error('⚠️  Lỗi bật lịch reset Lễ Tân:', err.message); }
       try {
         require('../services/werewolf').cleanupStaleGames(client).then((cleaned) => {
           if (cleaned) console.log(`ℹ️  Đã dọn ${cleaned} ván/phòng Ma Sói dang dở từ lần chạy trước.`);

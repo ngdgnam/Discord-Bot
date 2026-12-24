@@ -19,6 +19,9 @@ const tts = require('../services/tts');
 const autoresponder = require('../services/autoresponder');
 const videoDownloader = require('../services/videoDownloader');
 const botNukeGuard = require('../services/botNukeGuard');
+const geminiChat = require('../services/geminiChat');
+const levelingPro = require('../services/levelingPro');
+const receptionist = require('../services/receptionist');
 
 // Theo dõi spam & cooldown quest chat gọn nhẹ (có dọn định kỳ tránh phình RAM)
 const messageLog = new Map();
@@ -123,10 +126,14 @@ module.exports = {
     // Quote: reply một tin nhắn rồi tag bot (chạy nền để không chặn XP / nhiệm vụ).
     quote.handleMention(message).catch((err) => console.error('⚠️ Lỗi quote:', err));
 
+    // Hệ thống GZW AI Auto-Chat (Google Gemini tự cập nhật model mới nhất)
+    geminiChat.handleMessage(message, client).catch((err) => console.error('⚠️ [GZW AI]', err?.message || err));
+
     // Tự động xuất file video khi thành viên gửi link TikTok, YouTube Shorts, Reels, X/Twitter (chạy nền).
     videoDownloader.handleMessage(message).catch(() => {});
 
     recordChat(message.guild.id, message.author.id);
+    try { receptionist.recordReceptionistMessage(message); } catch { /* bỏ qua */ }
     try { statbot.recordMessage(message); } catch { /* bỏ qua */ }
     globalChat.relayMessage(message).catch(() => {});
 
@@ -150,20 +157,26 @@ module.exports = {
       }
     }
 
-    // ---- Leveling / XP ----
-    if (config.leveling.enabled && canGainXp(message.guild.id, message.author.id, config.leveling.cooldownSeconds)) {
-      const [min, max] = config.leveling.xpPerMessage;
-      const amount = Math.floor(Math.random() * (max - min + 1)) + min;
-      const { newLevel } = addXp(message.guild.id, message.author.id, amount);
-
-      // ---- GZW CORE: thành tích tự động ----
-      try {
-        const earned = await checkAutoAchievements(message.guild, message.author.id, { level: newLevel });
-        for (const a of earned) {
-          flashNotice(message.channel, `🏅 ${message.author} đạt thành tích **${a.name}**${a.reward ? ` · +${a.reward} ${gzw.currency.emoji}` : ''}`, 15000);
+    // ---- Leveling / XP Chuyên Nghiệp (Booster, Role thưởng, Thông báo lên cấp) ----
+    if (config.leveling.enabled) {
+      const xpRes = await levelingPro.handleChatXp(message, client).catch(() => null);
+      if (xpRes) {
+        // ---- GZW CORE: thành tích tự động ----
+        try {
+          const earned = await checkAutoAchievements(message.guild, message.author.id, { level: xpRes.newLevel });
+          for (const a of earned) {
+            flashNotice(message.channel, `🏅 ${message.author} đạt thành tích **${a.name}**${a.reward ? ` · +${a.reward} ${gzw.currency.emoji}` : ''}`, 15000);
+          }
+        } catch (err) {
+          console.error('⚠️  Lỗi GZW CORE (messageCreate):', err);
         }
-      } catch (err) {
-        console.error('⚠️  Lỗi GZW CORE (messageCreate):', err);
+      } else if (questCompletedNow.length) {
+        try {
+          const earned = await checkAutoAchievements(message.guild, message.author.id);
+          for (const a of earned) {
+            flashNotice(message.channel, `🏅 ${message.author} đạt thành tích **${a.name}**${a.reward ? ` · +${a.reward} ${gzw.currency.emoji}` : ''}`, 15000);
+          }
+        } catch { /* bỏ qua */ }
       }
     } else if (questCompletedNow.length) {
       try {

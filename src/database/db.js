@@ -918,6 +918,132 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_pickrole_items_panel ON pickrole_items (panelId, sortOrder);
 
+  CREATE TABLE IF NOT EXISTS discord_quest_notify_settings (
+    guildId TEXT PRIMARY KEY,
+    enabled INTEGER NOT NULL DEFAULT 0,
+    channelId TEXT,
+    roleId TEXT,
+    lastCheckedAt INTEGER NOT NULL DEFAULT 0,
+    updatedAt INTEGER NOT NULL DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS discord_quest_notify_sent (
+    guildId TEXT NOT NULL,
+    questId TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    sentAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, questId)
+  );
+
+  CREATE TABLE IF NOT EXISTS ai_chat_settings (
+    guildId TEXT PRIMARY KEY,
+    enabled INTEGER NOT NULL DEFAULT 0,
+    channelId TEXT,
+    replyOnMention INTEGER NOT NULL DEFAULT 1,
+    modelTier TEXT NOT NULL DEFAULT 'auto',
+    persona TEXT NOT NULL DEFAULT '',
+    totalReplies INTEGER NOT NULL DEFAULT 0,
+    updatedAt INTEGER NOT NULL DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS ai_chat_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    channelId TEXT NOT NULL,
+    role TEXT NOT NULL,
+    content TEXT NOT NULL,
+    authorName TEXT NOT NULL DEFAULT '',
+    createdAt INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_ai_chat_history_chan ON ai_chat_history (guildId, channelId, id);
+
+  CREATE TABLE IF NOT EXISTS level_settings (
+    guildId TEXT PRIMARY KEY,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    announceChannelId TEXT,
+    announceMessage TEXT NOT NULL DEFAULT '',
+    xpMin INTEGER NOT NULL DEFAULT 15,
+    xpMax INTEGER NOT NULL DEFAULT 25,
+    cooldownSec INTEGER NOT NULL DEFAULT 45,
+    voiceXpPerMin INTEGER NOT NULL DEFAULT 10,
+    stackRoles INTEGER NOT NULL DEFAULT 1,
+    updatedAt INTEGER NOT NULL DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS level_rewards (
+    guildId TEXT NOT NULL,
+    level INTEGER NOT NULL,
+    roleId TEXT NOT NULL,
+    PRIMARY KEY (guildId, level)
+  );
+
+  CREATE TABLE IF NOT EXISTS level_boosters (
+    guildId TEXT NOT NULL,
+    targetType TEXT NOT NULL,
+    targetId TEXT NOT NULL,
+    multiplier REAL NOT NULL DEFAULT 1.5,
+    PRIMARY KEY (guildId, targetType, targetId)
+  );
+
+  CREATE TABLE IF NOT EXISTS level_card_prefs (
+    userId TEXT PRIMARY KEY,
+    theme TEXT NOT NULL DEFAULT 'kosmos',
+    accentColor TEXT NOT NULL DEFAULT '#8b5cf6',
+    updatedAt INTEGER NOT NULL DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS receptionist_settings (
+    guildId TEXT PRIMARY KEY,
+    roleId TEXT NOT NULL DEFAULT '1539505224304037999',
+    welcomeChannelId TEXT,
+    minDailyMessages INTEGER NOT NULL DEFAULT 15,
+    minDailyWelcomes INTEGER NOT NULL DEFAULT 3,
+    updatedAt INTEGER NOT NULL DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS receptionist_roster (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    addedBy TEXT NOT NULL DEFAULT '0',
+    joinedAt INTEGER NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    active INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (guildId, userId)
+  );
+
+  CREATE TABLE IF NOT EXISTS receptionist_activity (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    dateKey TEXT NOT NULL,
+    messages INTEGER NOT NULL DEFAULT 0,
+    welcomes INTEGER NOT NULL DEFAULT 0,
+    replies INTEGER NOT NULL DEFAULT 0,
+    lastActiveAt INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guildId, userId, dateKey)
+  );
+  CREATE INDEX IF NOT EXISTS idx_receptionist_act_lookup ON receptionist_activity (guildId, dateKey, userId);
+
+  CREATE TABLE IF NOT EXISTS receptionist_tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guildId TEXT NOT NULL,
+    title TEXT NOT NULL,
+    taskType TEXT NOT NULL DEFAULT 'manual',
+    targetCount INTEGER NOT NULL DEFAULT 1,
+    period TEXT NOT NULL DEFAULT 'day',
+    active INTEGER NOT NULL DEFAULT 1,
+    createdBy TEXT NOT NULL DEFAULT '0',
+    createdAt INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS receptionist_task_completions (
+    guildId TEXT NOT NULL,
+    taskId INTEGER NOT NULL,
+    userId TEXT NOT NULL,
+    periodKey TEXT NOT NULL,
+    completedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, taskId, userId, periodKey)
+  );
+
   CREATE TABLE IF NOT EXISTS birthdays (
     guildId TEXT NOT NULL,
     userId TEXT NOT NULL,

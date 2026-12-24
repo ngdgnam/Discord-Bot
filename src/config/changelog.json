@@ -1,6 +1,29 @@
 {
   "releases": [
     {
+      "id": "v2.35.0",
+      "version": "v2.35.0",
+      "type": "major",
+      "date": "24/12/2026",
+      "title": "Hệ Thống Việc & Đánh Giá KPI Lễ Tân GZW, GZW AI Auto-Chat Đa Người Dùng, Thông Báo Discord Quest & Nâng Cấp Leveling PNG",
+      "summary": "Ra mắt trọn bộ hệ thống Quản lý & Đánh giá công việc Ban Lễ Tân (/staff letan), định tuyến thông báo tăng Level chuyên biệt tại kênh riêng, tối ưu tốc độ & hàng đợi đa người dùng cho GZW AI Auto-Chat, tự động thông báo Discord Quest và nâng cấp Thẻ Rank PNG chuyên nghiệp (giữ nguyên toàn bộ lệnh cũ, không tạo thêm lệnh gốc mới).",
+      "added": [
+        "/staff letan (add, remove, list, stats, evaluate, config): Hệ thống Ban Lễ Tân hoàn chỉnh — bổ nhiệm & tự cấp role kèm thiệp chào đón Lễ Tân mới, tự động ghi nhận hoạt động chat, chào mem mới (wlc/welcome) & lượt reply hỗ trợ, chấm điểm KPI tự động (0–100) và xếp hạng S/A/B/C/D theo ngày/tuần/tháng.",
+        "/setup quest-notify (settings, status, test, check, help): Tự động quét & gửi thông báo Discord Quest mới kèm phần thưởng (Orbs, Avatar Decoration, In-Game Item) vào kênh quản trị cài đặt.",
+        "/setup ai (settings, status, sync-model, reset): Hệ thống GZW AI Auto-Chat hỗ trợ nhắn trực tiếp trong kênh riêng hoặc @tag bot, ghi nhớ ngữ cảnh, đọc ảnh đính kèm và tự động cập nhật phiên bản AI mới nhất.",
+        "/rank (view, card, rewards, boosters, config, reward-set, booster-set): Nâng cấp Leveling chuyên nghiệp với Thẻ Rank PNG 5 chủ đề tuỳ biến, Role thưởng theo mốc Level, XP Booster cho Role/Kênh và Voice XP tự động."
+      ],
+      "improved": [
+        "Cấu hình mặc định toàn bộ thông báo tăng Level (Level Up) đăng tập trung tại kênh thông báo Level chuyên biệt của server để giữ kênh chat chính luôn gọn gàng.",
+        "Nâng cấp GZW AI với hàng đợi đa người dùng (FIFO Queue), gộp tin nhắn liên tiếp trong 1.4 giây, ghim model phản hồi nhanh nhất (1–2 giây), giữ hiệu ứng đang gõ và hỗ trợ xoay vòng nhiều API Key cho server đông thành viên."
+      ],
+      "fixed": [
+        "Khắc phục triệt để tình trạng GZW AI bị treo hàng đợi hoặc im lặng khi nhiều thành viên nhắn liên tiếp cùng lúc."
+      ],
+      "note": "Thử ngay /staff letan evaluate, /staff letan add, /rank view, /rank card và /setup quest-notify settings!",
+      "author": "HQMT • GZW Team"
+    },
+    {
       "id": "v2.34.0",
       "version": "v2.34.0",
       "type": "feature",

@@ -5,6 +5,8 @@ const db = require('../database/db');
 const gw = require('../services/giveaways');
 const pickRole = require('../services/pickRole');
 const rulesPanel = require('../services/rulesPanel');
+const questNotify = require('../services/discordQuestNotify');
+const geminiChat = require('../services/geminiChat');
 const { GZW_COLORS, gzwEmbed } = require('../services/theme');
 
 /** Nút tham gia giveaway (gw_join_<id>, gw_leave_<id>, gw_list_<id>), Tinder & Reaction Role (rr_<roleId>). */
@@ -180,6 +182,14 @@ module.exports = {
 
     if (id === 'gzw_rules_accept' || id.startsWith('gzw_rules_accept_')) {
       return rulesPanel.handleRulesAcceptButton(interaction, client);
+    }
+
+    if (id === 'gzw_qnotify_guide') {
+      return questNotify.handleGuideButton(interaction, client);
+    }
+
+    if (id === 'gzw_ai_reset') {
+      return geminiChat.handleAiButton(interaction, client);
     }
 
     if (id.startsWith('rr_')) {
