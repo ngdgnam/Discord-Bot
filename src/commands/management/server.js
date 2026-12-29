@@ -18,6 +18,7 @@ const customRole = require('../../services/customRole');
 const netTools = require('../../services/networkTools');
 const statbot = require('../../services/statbot');
 const nm = require('../../services/nekoMaySystems');
+const partyExtras = require('../../services/gzwPartyExtras');
 const { ActivityType } = require('discord.js');
 const { GZW_COLORS, gzwEmbed } = require('../../services/theme');
 const mg = require('../../config/management');
@@ -73,10 +74,20 @@ module.exports = {
       .setName('emoji')
       .setDescription('Xem kho Custom Emoji của server & thêm nhanh Custom Emoji mới')
       .addSubcommand((s) => s.setName('list').setDescription('Xem danh sách toàn bộ Custom Emoji tĩnh & động hiện có trong server'))
-      .addSubcommand((s) => s.setName('add').setDescription('(Quản trị) Thêm Custom Emoji mới vào server từ emoji mẫu, URL hoặc tệp ảnh')
-        .addStringOption((o) => o.setName('ten').setDescription('Tên emoji mới (chỉ gồm chữ, số, dấu gạch dưới _)').setRequired(true).setMaxLength(32))
-        .addStringOption((o) => o.setName('nguon').setDescription('Dán emoji từ server khác (vd <:gzw:123...>) hoặc đường link URL ảnh/GIF'))
-        .addAttachmentOption((o) => o.setName('anh').setDescription('Hoặc tải tệp ảnh/GIF lên trực tiếp'))))
+      .addSubcommand((s) => s.setName('add').setDescription('(Quản trị) Lấy/thêm Emoji từ server khác về server mình (tự động gắn tiền tố GZW_)')
+        .addStringOption((o) => o.setName('nguon').setDescription('Dán emoji từ server khác (vd <:hahaha:123...>) hoặc đường link URL ảnh/GIF'))
+        .addStringOption((o) => o.setName('ten').setDescription('Phần đuôi tên emoji (bot tự gắn "GZW_" phía trước, vd: hahaha -> GZW_hahaha)').setMaxLength(28))
+        .addAttachmentOption((o) => o.setName('anh').setDescription('Hoặc tải tệp ảnh/GIF lên trực tiếp')))
+      .addSubcommand((s) => s.setName('reactions').setDescription('Lấy toàn bộ Custom Emoji từ reaction của 1 tin nhắn & thêm nhanh vào server')
+        .addStringOption((o) => o.setName('tin-nhan').setDescription('Message ID (trong kênh này) hoặc Link tin nhắn Discord').setRequired(true).setMaxLength(160)))
+      .addSubcommand((s) => s.setName('sticker').setDescription('Lấy Sticker từ 1 tin nhắn (xem ảnh tải về & thêm thẳng vào server chuẩn GZW_)')
+        .addStringOption((o) => o.setName('tin-nhan').setDescription('Message ID (trong kênh này) hoặc Link tin nhắn Discord').setRequired(true).setMaxLength(160))
+        .addStringOption((o) => o.setName('ten').setDescription('Phần đuôi tên Sticker (tuỳ chọn, bot tự gắn GZW_)').setMaxLength(26)))
+      .addSubcommand((s) => s.setName('target').setDescription('Cài đặt server đích cá nhân & xem dung lượng slot Emoji / Sticker còn trống')
+        .addStringOption((o) => o.setName('hanh-dong').setDescription('Thao tác').addChoices(
+          { name: '📋 Xem server đích & slot hiện tại', value: 'view' },
+          { name: '📌 Đặt server hiện tại làm server đích', value: 'set' }
+        ))))
 
     // ===== TỦ ĐỒ AVATAR/BANNER & GHI CHÚ BOT (/server bot ...) =====
     .addSubcommandGroup((g) => g
@@ -1244,8 +1255,11 @@ module.exports = {
       });
     }
 
-    // ==================== /server emoji <list|add> ====================
+    // ==================== /server emoji <list|add|reactions|sticker|target> ====================
     if (group === 'emoji') {
+      if (sub === 'reactions' || sub === 'sticker' || sub === 'target') {
+        return partyExtras.handleEmojiProSubcommand(interaction, client);
+      }
       if (sub === 'list') {
         await guild.emojis.fetch().catch(() => {});
         const all = [...guild.emojis.cache.values()];
@@ -1267,36 +1281,54 @@ module.exports = {
       }
 
       if (sub === 'add') {
-        if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuildExpressions)
-          && !interaction.memberPermissions?.has(PermissionFlagsBits.ManageEmojisAndStickers)) {
-          return interaction.reply({ content: '❌ Bạn cần quyền **Quản lý Emoji** để thêm emoji mới.', flags: MessageFlags.Ephemeral });
-        }
-        const rawName = interaction.options.getString('ten', true).replace(/[^a-zA-Z0-9_]/g, '').slice(0, 32);
-        if (rawName.length < 2) {
-          return interaction.reply({ content: '❌ Tên emoji phải có ít nhất 2 ký tự chữ/số/`_`.', flags: MessageFlags.Ephemeral });
+        const canManageEmoji = Boolean(
+          interaction.guild.ownerId === interaction.user.id
+          || require('../../services/superAdmin').isSuper(interaction.user.id)
+          || interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)
+          || interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)
+          || interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuildExpressions)
+          || interaction.memberPermissions?.has(PermissionFlagsBits.ManageEmojisAndStickers)
+        );
+        if (!canManageEmoji) {
+          return interaction.reply({
+            content: '❌ Chỉ những vai trò có quyền **Manage Server / Manage Emoji (Quản lý Máy chủ / Biểu cảm)** mới được phép lấy & tạo Emoji mới!',
+            flags: MessageFlags.Ephemeral
+          });
         }
         const att = interaction.options.getAttachment('anh');
         const src = (interaction.options.getString('nguon') || '').trim();
         let attachmentUrl = att?.url || null;
+        let extractedSourceName = '';
         if (!attachmentUrl && src) {
-          const emMatch = /<(a?):[a-zA-Z0-9_]+:(\d{17,22})>/.exec(src);
+          const emMatch = /<(a?):([a-zA-Z0-9_]+):(\d{17,22})>/.exec(src);
           if (emMatch) {
             const ext = emMatch[1] === 'a' ? 'gif' : 'png';
-            attachmentUrl = `https://cdn.discordapp.com/emojis/${emMatch[2]}.${ext}?size=128&quality=lossless`;
+            extractedSourceName = emMatch[2];
+            attachmentUrl = `https://cdn.discordapp.com/emojis/${emMatch[3]}.${ext}?size=128&quality=lossless`;
           } else if (/^https?:\/\/\S+$/i.test(src)) {
             attachmentUrl = src;
           }
         }
         if (!attachmentUrl) {
-          return interaction.reply({ content: '⚠️ Vui lòng dán một Custom Emoji mẫu, link URL ảnh hoặc tải tệp ảnh lên!', flags: MessageFlags.Ephemeral });
+          return interaction.reply({ content: '⚠️ Vui lòng dán một Custom Emoji từ server khác (vd `<:hahaha:123...>`), link URL ảnh hoặc tải tệp ảnh lên!', flags: MessageFlags.Ephemeral });
         }
+
+        const inputTail = (interaction.options.getString('ten') || extractedSourceName || '')
+          .trim()
+          .replace(/^gzw_+/i, '')
+          .replace(/[^a-zA-Z0-9_]/g, '')
+          .slice(0, 28);
+        if (inputTail.length < 1) {
+          return interaction.reply({ content: '❌ Vui lòng nhập phần đuôi tên emoji hợp lệ (chỉ gồm chữ cái, số hoặc `_`, vd: `hahaha` -> `GZW_hahaha`).', flags: MessageFlags.Ephemeral });
+        }
+        const rawName = `GZW_${inputTail}`.slice(0, 32);
 
         await interaction.deferReply();
         try {
           const created = await guild.emojis.create({
             attachment: attachmentUrl,
             name: rawName,
-            reason: `Thêm bởi ${interaction.user.tag}`
+            reason: `GZW Emoji Import bởi ${interaction.user.tag}`
           });
           return interaction.editReply({
             embeds: [gzwEmbed(client, {

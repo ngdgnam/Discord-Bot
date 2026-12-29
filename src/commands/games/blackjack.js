@@ -10,9 +10,9 @@ module.exports = {
     .setDescription('Chơi Xì Dách (Blackjack 21) với nút Rút bài / Dằn bài')
     .addIntegerOption((opt) =>
       opt.setName('cuoc')
-        .setDescription('Số GZW Coin muốn cược (0 = chơi miễn phí)')
+        .setDescription('Số GZW Coin muốn cược (0 = chơi miễn phí, tối đa 1.000.000.000)')
         .setMinValue(0)
-        .setMaxValue(500)
+        .setMaxValue(1000000000)
     ),
   async execute(interaction) {
     if (!interaction.inGuild()) {

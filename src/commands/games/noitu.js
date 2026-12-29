@@ -1,6 +1,7 @@
 'use strict';
 
 const { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
+const db = require('../../database/db');
 const game = require('../../games/noitu/engine');
 const { GZW_COLORS, gzwEmbed } = require('../../services/theme');
 
@@ -39,11 +40,55 @@ module.exports = {
       ))
       .addStringOption((o) => o.setName('them-tu').setDescription('Thêm cụm từ 2 tiếng vào kho từ điển đóng góp').setMaxLength(50))
       .addStringOption((o) => o.setName('xoa-tu').setDescription('Xoá cụm từ đã tự thêm khỏi kho đóng góp').setMaxLength(50))
-      .addStringOption((o) => o.setName('kiem-tra-tu').setDescription('Kiểm tra cụm từ 2 tiếng có trong từ điển không').setMaxLength(50))),
+      .addStringOption((o) => o.setName('kiem-tra-tu').setDescription('Kiểm tra cụm từ 2 tiếng có trong từ điển không').setMaxLength(50)))
+    .addSubcommand((s) => s.setName('blacklist').setDescription('(Quản trị) Chặn, gỡ chặn hoặc xem danh sách từ bị cấm dùng trong Nối Từ')
+      .addStringOption((o) => o.setName('hanh-dong').setDescription('Thao tác').setRequired(true).addChoices(
+        { name: '🚫 Thêm từ vào danh sách cấm', value: 'add' },
+        { name: '✅ Gỡ từ khỏi danh sách cấm', value: 'remove' },
+        { name: '📋 Xem danh sách từ bị cấm', value: 'list' }
+      ))
+      .addStringOption((o) => o.setName('tu').setDescription('Cụm từ cần cấm / gỡ cấm').setMaxLength(50)))
+    .addSubcommand((s) => s.setName('reset').setDescription('(Quản trị) Reset sạch ván Nối Từ hiện tại tại kênh này')),
 
   async execute(interaction, client) {
     const sub = interaction.options.getSubcommand();
     const isAdmin = Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild));
+
+    if (sub === 'blacklist') {
+      if (!isAdmin) return interaction.reply({ content: '❌ Chỉ Quản trị viên (`Manage Server`) mới được quản lý Blacklist Nối Từ.', flags: MessageFlags.Ephemeral });
+      const act = interaction.options.getString('hanh-dong', true);
+      const rawWord = (interaction.options.getString('tu') || '').trim().toLowerCase();
+      if (act === 'list') {
+        const rows = db.prepare('SELECT word FROM noitu_blacklist WHERE guildId = ? ORDER BY word ASC LIMIT 50').all(interaction.guildId);
+        return interaction.reply({
+          embeds: [gzwEmbed(client, {
+            color: GZW_COLORS.warning,
+            section: 'GZW Nối Từ • Blacklist',
+            title: `🚫 Danh Sách Từ Cấm (${rows.length})`,
+            description: rows.length ? rows.map((r) => `\`${r.word}\``).join(' · ') : '*Chưa có từ nào bị cấm.*'
+          })],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+      if (!rawWord) return interaction.reply({ content: '❌ Vui lòng nhập `tu` cần thao tác.', flags: MessageFlags.Ephemeral });
+      if (act === 'add') {
+        db.prepare('INSERT OR IGNORE INTO noitu_blacklist (guildId, word, addedBy, createdAt) VALUES (?, ?, ?, ?)')
+          .run(interaction.guildId, rawWord, interaction.user.id, Date.now());
+        return interaction.reply({ content: `🚫 Đã chặn từ **\`${rawWord}\`** khỏi trò chơi Nối Từ server!`, flags: MessageFlags.Ephemeral });
+      }
+      db.prepare('DELETE FROM noitu_blacklist WHERE guildId = ? AND word = ?').run(interaction.guildId, rawWord);
+      return interaction.reply({ content: `✅ Đã gỡ **\`${rawWord}\`** khỏi danh sách cấm Nối Từ.`, flags: MessageFlags.Ephemeral });
+    }
+
+    if (sub === 'reset') {
+      if (!isAdmin) return interaction.reply({ content: '❌ Chỉ Quản trị viên mới được Reset ván Nối Từ.', flags: MessageFlags.Ephemeral });
+      if (!game.getChannel(interaction.channelId)) {
+        return interaction.reply({ content: 'ℹ️ Kênh này chưa bật Nối Từ.', flags: MessageFlags.Ephemeral });
+      }
+      const started = game.startGame(interaction.channelId);
+      if (!started) return interaction.reply({ content: '✅ Đã Reset ván Nối Từ!' });
+      return interaction.reply({ content: '🔄 **Đã Reset & mở ván Nối Từ mới!**', embeds: [game.buildStartEmbed(client, started)], components: [game.buildActionRow()] });
+    }
 
     if (sub === 'add') {
       if (!isAdmin) return interaction.reply({ content: '❌ Bạn cần quyền **Quản lý máy chủ** để bật Nối Từ.', flags: MessageFlags.Ephemeral });

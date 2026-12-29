@@ -68,20 +68,22 @@ module.exports = {
 
         let listedOk = false;
         let welcomedOk = false;
+        const { isHomeGuild, resolveOwnGuildChannel } = require('../services/publicGuild');
+        const home = isHomeGuild(interaction.guildId);
         if (nextStatus === 'approved') {
-          if (partner.GZW_REP_USER_ID && partner.GZW_REP_USER_ID !== updated.userId) {
-            const repUser = await client.users.fetch(partner.GZW_REP_USER_ID).catch(() => null);
+          const repNotifyId = home ? partner.GZW_REP_USER_ID : interaction.guild.ownerId;
+          if (repNotifyId && repNotifyId !== updated.userId) {
+            const repUser = await client.users.fetch(repNotifyId).catch(() => null);
             if (repUser) {
               const repDmEmbed = partner.buildApprovedDmEmbed(updated, client);
               repDmOk = await repUser.send({
-                content: `🤝 **Partner mới đã được duyệt:** **${updated.serverName}** (Đại diện: <@${updated.userId}> · ${updated.serverLink})`,
+                content: `🤝 **Partner mới đã được duyệt tại ${interaction.guild.name}:** **${updated.serverName}** (Đại diện: <@${updated.userId}> · ${updated.serverLink})`,
                 embeds: [repDmEmbed]
               }).then(() => true).catch(() => false);
             }
           }
 
-          const promoCh = interaction.guild.channels.cache.get(partner.PARTNER_PROMOTE_CHANNEL_ID)
-            || await client.channels.fetch(partner.PARTNER_PROMOTE_CHANNEL_ID).catch(() => null);
+          const promoCh = home ? await resolveOwnGuildChannel(interaction.guild, partner.PARTNER_PROMOTE_CHANNEL_ID) : null;
           if (promoCh?.isTextBased()) {
             const promoPayload = partner.buildPromotePayload(client, interaction.guild, {
               serverName: updated.serverName,
@@ -93,8 +95,7 @@ module.exports = {
             listedOk = await promoCh.send(promoPayload).then(() => true).catch(() => false);
           }
 
-          const welcomeCh = interaction.guild.channels.cache.get(partner.PARTNER_WELCOME_CHANNEL_ID)
-            || await client.channels.fetch(partner.PARTNER_WELCOME_CHANNEL_ID).catch(() => null);
+          const welcomeCh = home ? await resolveOwnGuildChannel(interaction.guild, partner.PARTNER_WELCOME_CHANNEL_ID) : null;
           if (welcomeCh?.isTextBased()) {
             const wlcPayload = partner.buildWelcomePartnerPayload(client, interaction.guild, updated);
             welcomedOk = await welcomeCh.send(wlcPayload).then(() => true).catch(() => false);

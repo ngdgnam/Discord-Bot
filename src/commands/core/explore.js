@@ -7,6 +7,7 @@ const gzw = require('../../config/core');
 const { CODEX_MILESTONES } = require('../../config/explore');
 const exp = require('../../services/explore');
 const tiko = require('../../services/tikoSystems');
+const gzwAdventure = require('../../services/gzwAdventure');
 const { GZW_COLORS, gzwEmbed } = require('../../services/theme');
 
 const fmt = (n) => Number(n || 0).toLocaleString('vi-VN');
@@ -102,11 +103,47 @@ module.exports = {
       .setDescription('Thu hoạch tất cả cây trồng đã chín trong nông trại'))
     .addSubcommand((sub) => sub
       .setName('farm-unlock')
-      .setDescription('Mở khoá thêm ô đất mới cho nông trại (tối đa 6 ô)')),
+      .setDescription('Mở khoá thêm ô đất mới cho nông trại (tối đa 6 ô)'))
+    .addSubcommandGroup((grp) => grp
+      .setName('adventure')
+      .setDescription('🌴 Hệ thống Phiêu Lưu Quần Đảo GZW (8 hòn đảo, Boss, Cổ Vật & Thuyền)')
+      .addSubcommand((s) => s.setName('create').setDescription('🌴 Tạo hồ sơ Thuyền Trưởng & khởi hành Phiêu Lưu Đảo GZW')
+        .addStringOption((o) => o.setName('ten-thuyen-truong').setDescription('Tên Thuyền Trưởng của bạn (tùy chọn)').setMaxLength(32))
+        .addStringOption((o) => o.setName('ngon-ngu').setDescription('Ngôn ngữ hiển thị').addChoices(
+          { name: '🇻🇳 Tiếng Việt', value: 'vi' },
+          { name: '🇬🇧 English', value: 'en' }
+        )))
+      .addSubcommand((s) => s.setName('context').setDescription('🏝️ Xem bối cảnh hòn đảo hiện tại & bấm nút thám hiểm, săn rương, đánh Boss'))
+      .addSubcommand((s) => s.setName('sail').setDescription('⛵ Ra khơi sang hòn đảo khác trong 8 quần đảo GZW')
+        .addIntegerOption((o) => o.setName('dao').setDescription('Chọn hòn đảo muốn cập bến').setRequired(true)
+          .addChoices(...gzwAdventure.ISLANDS.map((isl) => ({
+            name: `${isl.emoji} ${isl.vi.name} (Lv.${isl.reqLevel} · Tàu Lv.${isl.reqShip})`,
+            value: isl.idx
+          })))))
+      .addSubcommand((s) => s.setName('upgrade').setDescription('🛠️ Nâng cấp Chiến Thuyền bằng Vàng Đảo để tăng HP, Năng Lượng & mở đảo'))
+      .addSubcommand((s) => s.setName('guide').setDescription('📖 Mở Sổ Tay hướng dẫn chế độ Phiêu Lưu Đảo GZW'))
+      .addSubcommand((s) => s.setName('rules').setDescription('📜 Xem luật chơi & cơ chế của chế độ Phiêu Lưu Đảo'))
+      .addSubcommand((s) => s.setName('language').setDescription('🌐 Chuyển đổi ngôn ngữ Phiêu Lưu Đảo (Tiếng Việt / English)')
+        .addStringOption((o) => o.setName('ngon-ngu').setDescription('Chọn ngôn ngữ').setRequired(true).addChoices(
+          { name: '🇻🇳 Tiếng Việt', value: 'vi' },
+          { name: '🇬🇧 English', value: 'en' }
+        )))
+      .addSubcommand((s) => s.setName('notifications').setDescription('🔔 Quản lý thông báo DM hồi năng lượng & sự kiện đảo')
+        .addBooleanOption((o) => o.setName('dm-nang-luong').setDescription('Bật/Tắt gửi DM khi năng lượng hồi đầy'))
+        .addBooleanOption((o) => o.setName('su-kien-dao').setDescription('Bật/Tắt thông báo sự kiện bất ngờ trên đảo')))
+      .addSubcommand((s) => s.setName('reminders').setDescription('⏰ Quản lý lịch nhắc nhở thám hiểm định kỳ')
+        .addBooleanOption((o) => o.setName('bat').setDescription('Bật (True) hoặc Tắt (False) nhắc nhở'))
+        .addIntegerOption((o) => o.setName('so-phut').setDescription('Chu kỳ nhắc nhở (15–720 phút)').setMinValue(15).setMaxValue(720)))
+      .addSubcommand((s) => s.setName('delete').setDescription('🗑️ Xóa hồ sơ Phiêu Lưu Đảo của bạn (có xác nhận an toàn)'))
+      .addSubcommand((s) => s.setName('top').setDescription('🏆 Bảng xếp hạng Top 10 Thuyền Trưởng Phiêu Lưu Đảo GZW'))),
 
   buildBagPayload,
 
-  async execute(interaction) {
+  async execute(interaction, client) {
+    const group = interaction.options.getSubcommandGroup(false);
+    if (group === 'adventure') {
+      return gzwAdventure.handleAdventureSubcommand(interaction, client || interaction.client);
+    }
     const sub = interaction.options.getSubcommand();
     const guildId = interaction.guildId;
     const userId = interaction.user.id;

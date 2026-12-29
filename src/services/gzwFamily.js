@@ -330,7 +330,7 @@ function renderFamilyTreePng({ rootName, style, parentsNames, partnerNames, sibl
     <text x="${W / 2}" y="76" text-anchor="middle" font-family="${FONT}" font-size="13" font-weight="600" fill="${t.accent}">${esc(style.motto)}</text>
     ${nodes}
     <text x="${W / 2}" y="428" text-anchor="middle" font-family="${FONT}" font-size="13" font-weight="700" fill="${t.text}" opacity="0.85">${esc(sibText)}</text>
-    <text x="${W / 2}" y="452" text-anchor="middle" font-family="${FONT}" font-size="11" font-weight="700" fill="${t.accent}" opacity="0.8">GZW FAMILY TREE • BẢN QUYỀN THUỘC VỀ HQMT • GZW TEAM</text>
+    <text x="${W / 2}" y="452" text-anchor="middle" font-family="${FONT}" font-size="11" font-weight="700" fill="${t.accent}" opacity="0.8">GZW FAMILY TREE • BẢN QUYỀN THUỘC VỀ HQMT • GZW Team</text>
   </svg>`;
 
   return renderSvgToPng(svg, W);

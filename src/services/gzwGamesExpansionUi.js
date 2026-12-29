@@ -102,7 +102,8 @@ async function runHorseRacePro(interaction, client) {
     return { ...buildRaceFrame(0, initPos, 'Mở cược 10 giây', desc, GZW_COLORS.primary), components: buildHorseButtons() };
   };
 
-  const msg = await interaction.reply({ ...buildLobbyPayload(), fetchReply: true });
+  await interaction.reply(buildLobbyPayload());
+  const msg = await interaction.fetchReply();
 
   const collector = msg.createMessageComponentCollector({ componentType: ComponentType.Button, time: 10000 });
   collector.on('collect', async (btn) => {
@@ -221,11 +222,11 @@ async function runConnect4(interaction, client) {
     footer: 'Bản quyền thuộc về HQMT • GZW Team • Thắng nhận +70 GZW Coin'
   });
 
-  const msg = await interaction.reply({
+  await interaction.reply({
     embeds: [buildEmbed(`Tới lượt 🔴 <@${p1.id}> — chọn cột \`1–7\` để thả đĩa!`)],
-    components: buildRows(false),
-    fetchReply: true
+    components: buildRows(false)
   });
+  const msg = await interaction.fetchReply();
 
   const collector = msg.createMessageComponentCollector({ componentType: ComponentType.Button, time: 180_000 });
 
@@ -318,11 +319,11 @@ async function runTicTacToe(interaction, client) {
     footer: 'Bản quyền thuộc về HQMT • GZW Team • Thắng nhận +50 GZW Coin'
   });
 
-  const msg = await interaction.reply({
+  await interaction.reply({
     embeds: [buildEmbed(`Tới lượt ❌ <@${p1.id}> — bấm ô trống để đánh!`)],
-    components: buildRows(false),
-    fetchReply: true
+    components: buildRows(false)
   });
+  const msg = await interaction.fetchReply();
 
   const collector = msg.createMessageComponentCollector({ componentType: ComponentType.Button, time: 120_000 });
   collector.on('collect', async (btn) => {
@@ -404,11 +405,11 @@ async function runWordle(interaction, client) {
     footer: 'Bản quyền thuộc về HQMT • GZW Team • Đoán đúng nhận +100 GZW Coin'
   });
 
-  const msg = await interaction.reply({
+  await interaction.reply({
     embeds: [buildEmbed('Bấm nút **Đoán từ** để nhập từ gồm 5 chữ cái!')],
-    components: [buildRow(false)],
-    fetchReply: true
+    components: [buildRow(false)]
   });
+  const msg = await interaction.fetchReply();
 
   const collector = msg.createMessageComponentCollector({ componentType: ComponentType.Button, filter: (i) => i.user.id === uid, time: 180_000 });
 
@@ -494,7 +495,7 @@ async function runTrivia(interaction, client) {
   );
 
   const qBody = `**${q.q}**\n\n${q.opts.map((o, i) => `**${letters[i]}.** ${o}`).join('\n')}`;
-  const msg = await interaction.reply({
+  await interaction.reply({
     embeds: [gzwEmbed(client, {
       color: GZW_COLORS.primary,
       section: `GZW Trivia Arena • ${diffLabel}`,
@@ -502,9 +503,9 @@ async function runTrivia(interaction, client) {
       description: `${qBody}\n\n> ⏳ **20 giây** · 💰 Thưởng: **+${q.reward}** ${gzw.currency.emoji}`,
       footer: 'Bản quyền thuộc về HQMT • GZW Team'
     })],
-    components: [makeRow(false)],
-    fetchReply: true
+    components: [makeRow(false)]
   });
+  const msg = await interaction.fetchReply();
 
   const collector = msg.createMessageComponentCollector({ componentType: ComponentType.Button, filter: (i) => i.user.id === uid, time: 20_000, max: 1 });
   collector.on('collect', async (btn) => {

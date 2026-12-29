@@ -22,6 +22,7 @@ const botNukeGuard = require('../services/botNukeGuard');
 const geminiChat = require('../services/geminiChat');
 const levelingPro = require('../services/levelingPro');
 const receptionist = require('../services/receptionist');
+const partyExtras = require('../services/gzwPartyExtras');
 
 // Theo dõi spam & cooldown quest chat gọn nhẹ (có dọn định kỳ tránh phình RAM)
 const messageLog = new Map();
@@ -77,6 +78,10 @@ module.exports = {
 
     // Hệ thống Đếm Số GZW (bỏ qua tức thì nếu không phải kênh đếm số)
     try { await counting.handleMessage(message); } catch { /* không làm lỗi luồng chat chính */ }
+
+    // Hệ thống Kênh Đoán Số Tự Động & Tự Động Chuyển Đổi Múi Giờ
+    try { await partyExtras.handleGuessNumberMessage(message); } catch { /* bỏ qua */ }
+    try { await partyExtras.handleTimezoneMessage(message); } catch { /* bỏ qua */ }
 
     // Hệ thống Đọc Văn Bản GZW TTS (bỏ qua tức thì nếu không phải kênh TTS / voice chat)
     try { await tts.handleMessage(message); } catch { /* không làm lỗi luồng chat chính */ }

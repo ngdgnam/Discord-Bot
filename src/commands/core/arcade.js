@@ -21,6 +21,7 @@ const ak = require('../../services/arcaneKoya');
 const expUi = require('../../services/gzwGamesExpansionUi');
 const casinoVisuals = require('../../services/gzwCasinoVisuals');
 const gzwMines = require('../../services/gzwMines');
+const casinoSuite = require('../../services/gzwCasinoSuite');
 const { GZW_COLORS, gzwEmbed } = require('../../services/theme');
 const { isSuper } = require('../../services/superAdmin');
 
@@ -53,7 +54,7 @@ module.exports = {
     .setDMPermission(false)
     .addSubcommand((sub) => sub.setName('bau-cua').setDescription('Chơi Bầu Cua 3 xúc xắc linh vật (chơi vui miễn phí hoặc đặt cược GZW Coin!)')
       .addStringOption((option) => option.setName('linh-vat').setDescription('Linh vật bạn chọn').setRequired(true).addChoices(...symbols))
-      .addIntegerOption((option) => option.setName('cuoc').setDescription('Số GZW Coin muốn cược (10 – 10.000, bỏ trống = chơi vui nhận thưởng)').setMinValue(10).setMaxValue(10000)))
+      .addIntegerOption((option) => option.setName('cuoc').setDescription('Số GZW Coin muốn cược (10 – 1.000.000.000, bỏ trống = chơi vui)').setMinValue(10).setMaxValue(1000000000)))
     .addSubcommand((sub) => sub.setName('taixiu').setDescription('Chơi Tài Xỉu 3 xúc xắc (Tài, Xỉu, Chẵn, Lẻ, Bộ Ba Bão x15) kèm cầu 12 phiên')
       .addStringOption((o) => o.setName('cua').setDescription('Chọn cửa đặt').setRequired(true).addChoices(
         { name: '🔴 Tài (11 – 17) • x1.95', value: 'tai' },
@@ -62,9 +63,9 @@ module.exports = {
         { name: '🔥 Lẻ • x1.95', value: 'le' },
         { name: '👑 Bão (Bộ Ba Đồng Nhất) • x15', value: 'bao' }
       ))
-      .addIntegerOption((o) => o.setName('cuoc').setDescription('Số GZW Coin cược (0 = lắc vui không cược, tối đa 20.000)').setMinValue(0).setMaxValue(20000)))
+      .addIntegerOption((o) => o.setName('cuoc').setDescription('Số GZW Coin cược (0 = lắc vui không cược, tối đa 1.000.000.000)').setMinValue(0).setMaxValue(1000000000)))
     .addSubcommand((sub) => sub.setName('mine').setDescription('Sòng Dò Mìn GZW Pro (24 ô hoặc 3x3) — lật Kim cương 💎 nhân thưởng & Cash Out bất cứ lúc nào!')
-      .addIntegerOption((option) => option.setName('cuoc').setDescription('Số GZW Coin cược (10 – 50.000, mặc định 100)').setMinValue(10).setMaxValue(50000))
+      .addIntegerOption((option) => option.setName('cuoc').setDescription('Số GZW Coin cược (10 – 1.000.000.000, mặc định 100)').setMinValue(10).setMaxValue(1000000000))
       .addIntegerOption((option) => option.setName('min').setDescription('Số quả mìn (1 – 23 với bàn 24 ô, hoặc 1 – 8 với bàn 3x3; mặc định 3)').setMinValue(1).setMaxValue(23))
       .addStringOption((option) => option.setName('che-do').setDescription('Kích thước bàn chơi').addChoices(
         { name: '💣 Sòng Lớn 24 Ô (5x5 + nút Dừng)', value: '24' },
@@ -80,16 +81,16 @@ module.exports = {
         { name: '🌊 #5 Thanh Vân (x5.6)', value: 5 },
         { name: '💜 #6 Tử Điện (x6.1)', value: 6 }
       ))
-      .addIntegerOption((option) => option.setName('cuoc').setDescription('Số GZW Coin cược (0 = chơi vui thắng +80 Coin, tối đa 20.000)').setMinValue(0).setMaxValue(20000)))
+      .addIntegerOption((option) => option.setName('cuoc').setDescription('Số GZW Coin cược (0 = chơi vui thắng +80 Coin, tối đa 1.000.000.000)').setMinValue(0).setMaxValue(1000000000)))
     .addSubcommand((sub) => sub.setName('boss').setDescription('Đánh boss ngẫu nhiên nhận thưởng'))
     .addSubcommand((sub) => sub.setName('color').setDescription('Cược chọn màu logo GZW (Có màu / Không màu)')
       .addStringOption((o) => o.setName('chon').setDescription('Chọn Có màu (yes) hoặc Không màu (no)').setRequired(true).addChoices(
         { name: '🌈 Có màu (Yes)', value: 'yes' },
         { name: '⬛ Không có màu (No)', value: 'no' }
       ))
-      .addIntegerOption((o) => o.setName('cuoc').setDescription('Số GZW Coin cược (10 – 5000)').setRequired(true).setMinValue(10).setMaxValue(5000)))
+      .addIntegerOption((o) => o.setName('cuoc').setDescription('Số GZW Coin cược (10 – 1.000.000.000)').setRequired(true).setMinValue(10).setMaxValue(1000000000)))
     .addSubcommand((sub) => sub.setName('spin').setDescription('Spin Slots — Quay máy ghép 3 biểu tượng giống nhau nhận GZW Coin')
-      .addIntegerOption((o) => o.setName('cuoc').setDescription('Số GZW Coin cược (10 – 5000)').setRequired(true).setMinValue(10).setMaxValue(5000)))
+      .addIntegerOption((o) => o.setName('cuoc').setDescription('Số GZW Coin cược (10 – 1.000.000.000)').setRequired(true).setMinValue(10).setMaxValue(1000000000)))
     .addSubcommand((sub) => sub.setName('random').setDescription('Chọn số ngẫu nhiên trong phạm vi chỉ định')
       .addIntegerOption((o) => o.setName('max').setDescription('Số lớn nhất (mặc định từ 1 tới max)').setRequired(true).setMinValue(1).setMaxValue(1000000))
       .addIntegerOption((o) => o.setName('min').setDescription('Số nhỏ nhất (mặc định: 1)').setMinValue(0).setMaxValue(999999)))
@@ -100,12 +101,12 @@ module.exports = {
         { name: '🪙 Ngửa (Heads)', value: 'heads' },
         { name: '🦅 Sấp (Tails)', value: 'tails' }
       ))
-      .addIntegerOption((o) => o.setName('cuoc').setDescription('Số GZW Coin cược (10 – 5000)').setRequired(true).setMinValue(10).setMaxValue(5000))
+      .addIntegerOption((o) => o.setName('cuoc').setDescription('Số GZW Coin cược (10 – 1.000.000.000)').setRequired(true).setMinValue(10).setMaxValue(1000000000))
       .addUserOption((o) => o.setName('doi-thu').setDescription('Thách đấu 1v1 với người chơi khác (bỏ trống = solo nhà cái)')))
     .addSubcommand((sub) => sub.setName('dungeon').setDescription('Thám hiểm Hầm Ngục GZW — đi càng sâu thưởng càng lớn, tham sẽ mất trắng!')
-      .addIntegerOption((o) => o.setName('cuoc').setDescription('Số GZW Coin đầu tư (20 – 5000)').setRequired(true).setMinValue(20).setMaxValue(5000)))
+      .addIntegerOption((o) => o.setName('cuoc').setDescription('Số GZW Coin đầu tư (20 – 1.000.000.000)').setRequired(true).setMinValue(20).setMaxValue(1000000000)))
     .addSubcommand((sub) => sub.setName('cactpot').setDescription('Mini Cactpot 3x3 — lật 3 ô bí mật rồi chọn 1 hàng trúng thưởng tới x10!')
-      .addIntegerOption((o) => o.setName('cuoc').setDescription('Số GZW Coin cược (20 – 3000)').setRequired(true).setMinValue(20).setMaxValue(3000)))
+      .addIntegerOption((o) => o.setName('cuoc').setDescription('Số GZW Coin cược (20 – 1.000.000.000)').setRequired(true).setMinValue(20).setMaxValue(1000000000)))
 
     // ===== TÍCH HỢP HỆ THỐNG ĐẾM SỐ ĐẦY ĐỦ (/arcade count ...) =====
     .addSubcommandGroup((group) => group
@@ -178,12 +179,61 @@ module.exports = {
         .setName('help')
         .setDescription('Xem luật chơi, Điểm hồi sinh & toàn bộ lệnh Đếm Số GZW')))
 
-    // ===== GZW CASINO JACKPOT (/arcade casino ...) =====
+    // ===== GZW CASINO HOÀNG GIA (/arcade casino ...) =====
     .addSubcommandGroup((group) => group
       .setName('casino')
-      .setDescription('Sòng Bạc Jackpot Luỹ Tiến GZW (quay 7️⃣7️⃣7️⃣ nổ hũ toàn server!)')
-      .addSubcommand((sub) => sub.setName('bet').setDescription('Quay máy Casino Jackpot cược GZW Coin (20 – 20.000)')
-        .addIntegerOption((o) => o.setName('cuoc').setDescription('Số GZW Coin muốn đặt cược').setRequired(true).setMinValue(20).setMaxValue(20000)))
+      .setDescription('Sòng Bạc Hoàng Gia GZW: Jackpot, Baccarat, Rồng Hổ, Roulette, Xóc Đĩa, 3 Cây, Crash, Hi-Lo')
+      .addSubcommand((sub) => sub.setName('bet').setDescription('Quay máy Casino Jackpot cược GZW Coin (20 – 1.000.000.000)')
+        .addIntegerOption((o) => o.setName('cuoc').setDescription('Số GZW Coin muốn đặt cược (tối đa 1 tỷ)').setRequired(true).setMinValue(20).setMaxValue(1000000000)))
+      .addSubcommand((sub) => sub.setName('baccarat').setDescription('Chơi Baccarat (Bài Cào 9 Nút) — chọn cửa Player / Banker / Tie x9')
+        .addStringOption((o) => o.setName('cua').setDescription('Chọn cửa cược').setRequired(true).addChoices(
+          { name: '🔵 Player (Con) • x2.0', value: 'player' },
+          { name: '🔴 Banker (Cái) • x1.95', value: 'banker' },
+          { name: '🟢 Tie (Hoà) • x9.0', value: 'tie' }
+        ))
+        .addIntegerOption((o) => o.setName('cuoc').setDescription('Số GZW Coin cược (10 – 1.000.000.000)').setRequired(true).setMinValue(10).setMaxValue(1000000000)))
+      .addSubcommand((sub) => sub.setName('rongho').setDescription('Chơi Rồng Hổ (Dragon Tiger) — rút 1 lá quyết định thắng thua tức thì!')
+        .addStringOption((o) => o.setName('cua').setDescription('Chọn cửa cược').setRequired(true).addChoices(
+          { name: '🐉 Rồng (Dragon) • x2.0', value: 'dragon' },
+          { name: '🐯 Hổ (Tiger) • x2.0', value: 'tiger' },
+          { name: '⚖️ Hoà (Tie) • x9.0', value: 'tie' }
+        ))
+        .addIntegerOption((o) => o.setName('cuoc').setDescription('Số GZW Coin cược (10 – 1.000.000.000)').setRequired(true).setMinValue(10).setMaxValue(1000000000)))
+      .addSubcommand((sub) => sub.setName('roulette').setDescription('Quay Roulette Hoàng Gia (0–36) — cược màu, chẵn/lẻ, nhóm số hoặc số chính xác x36!')
+        .addIntegerOption((o) => o.setName('cuoc').setDescription('Số GZW Coin cược (10 – 1.000.000.000)').setRequired(true).setMinValue(10).setMaxValue(1000000000))
+        .addStringOption((o) => o.setName('cua').setDescription('Chọn cửa cược (bỏ trống nếu đặt số chính xác)').addChoices(
+          { name: '🔴 Đỏ • x2', value: 'red' },
+          { name: '⚫ Đen • x2', value: 'black' },
+          { name: '⚡ Chẵn • x2', value: 'even' },
+          { name: '🔥 Lẻ • x2', value: 'odd' },
+          { name: '1️⃣ Nhóm 1–12 • x3', value: 'dozen1' },
+          { name: '2️⃣ Nhóm 13–24 • x3', value: 'dozen2' },
+          { name: '3️⃣ Nhóm 25–36 • x3', value: 'dozen3' },
+          { name: '🟢 Số 0 Xanh • x36', value: 'zero' }
+        ))
+        .addIntegerOption((o) => o.setName('so').setDescription('Hoặc đoán 1 con số chính xác (0 – 36) ăn x36').setMinValue(0).setMaxValue(36)))
+      .addSubcommand((sub) => sub.setName('xocdia').setDescription('Xóc Đĩa 4 quân vị truyền thống — Chẵn/Lẻ, 3 Đỏ/3 Trắng, Tứ Tử x14!')
+        .addStringOption((o) => o.setName('cua').setDescription('Chọn cửa đặt').setRequired(true).addChoices(
+          { name: '⚡ Chẵn • x1.95', value: 'chan' },
+          { name: '🔥 Lẻ • x1.95', value: 'le' },
+          { name: '🔴 4 Đỏ (Tứ Tử Đỏ) • x14', value: '4do' },
+          { name: '⚪ 4 Trắng (Tứ Tử Trắng) • x14', value: '4trang' },
+          { name: '🎯 3 Đỏ 1 Trắng • x3.8', value: '3do' },
+          { name: '🎯 3 Trắng 1 Đỏ • x3.8', value: '3trang' }
+        ))
+        .addIntegerOption((o) => o.setName('cuoc').setDescription('Số GZW Coin cược (10 – 1.000.000.000)').setRequired(true).setMinValue(10).setMaxValue(1000000000)))
+      .addSubcommand((sub) => sub.setName('bacay').setDescription('Chơi Bài 3 Cây so điểm với Nhà Cái GZW (10 nút x2.5, Sáp x5!)')
+        .addIntegerOption((o) => o.setName('cuoc').setDescription('Số GZW Coin cược (10 – 1.000.000.000)').setRequired(true).setMinValue(10).setMaxValue(1000000000)))
+      .addSubcommand((sub) => sub.setName('crash').setDescription('Crash Tên Lửa — chọn mức nhân chốt lời (x1.1 – x50) trước khi nổ!')
+        .addIntegerOption((o) => o.setName('cuoc').setDescription('Số GZW Coin cược (10 – 1.000.000.000)').setRequired(true).setMinValue(10).setMaxValue(1000000000))
+        .addNumberOption((o) => o.setName('muc-chot').setDescription('Hệ số muốn chốt lời (vd: 1.5, 2.0, 5.0, tối đa 50)').setRequired(true).setMinValue(1.1).setMaxValue(50)))
+      .addSubcommand((sub) => sub.setName('hilo').setDescription('Cao Thấp (Hi-Lo Bài Tây) — đoán lá tiếp theo cao hơn, thấp hơn hay bằng nhau!')
+        .addStringOption((o) => o.setName('doan').setDescription('Dự đoán lá bài tiếp theo').setRequired(true).addChoices(
+          { name: '📈 Cao Hơn • x1.95', value: 'high' },
+          { name: '📉 Thấp Hơn • x1.95', value: 'low' },
+          { name: '⚡ Bằng Nhau • x11', value: 'equal' }
+        ))
+        .addIntegerOption((o) => o.setName('cuoc').setDescription('Số GZW Coin cược (10 – 1.000.000.000)').setRequired(true).setMinValue(10).setMaxValue(1000000000)))
       .addSubcommand((sub) => sub.setName('jackpot').setDescription('Xem quỹ hũ Jackpot hiện tại và người nổ hũ gần nhất'))
       .addSubcommand((sub) => sub.setName('stats').setDescription('Xem thống kê lịch sử cược Casino của bạn hoặc thành viên')
         .addUserOption((o) => o.setName('user').setDescription('Thành viên cần xem (bỏ trống = chính bạn)')))
@@ -197,6 +247,35 @@ module.exports = {
 
     // ==================== /arcade casino ... ====================
     if (group === 'casino') {
+      if (sub === 'baccarat') {
+        const res = casinoSuite.playBaccarat(client, guildId, userId, interaction.options.getString('cua', true), interaction.options.getInteger('cuoc', true));
+        return res.ok ? interaction.reply({ embeds: [res.embed] }) : interaction.reply({ content: res.error, flags: MessageFlags.Ephemeral });
+      }
+      if (sub === 'rongho') {
+        const res = casinoSuite.playRongHo(client, guildId, userId, interaction.options.getString('cua', true), interaction.options.getInteger('cuoc', true));
+        return res.ok ? interaction.reply({ embeds: [res.embed] }) : interaction.reply({ content: res.error, flags: MessageFlags.Ephemeral });
+      }
+      if (sub === 'roulette') {
+        const res = casinoSuite.playRoulette(client, guildId, userId, interaction.options.getString('cua') || 'red', interaction.options.getInteger('so'), interaction.options.getInteger('cuoc', true));
+        return res.ok ? interaction.reply({ embeds: [res.embed] }) : interaction.reply({ content: res.error, flags: MessageFlags.Ephemeral });
+      }
+      if (sub === 'xocdia') {
+        const res = casinoSuite.playXocDia(client, guildId, userId, interaction.options.getString('cua', true), interaction.options.getInteger('cuoc', true));
+        return res.ok ? interaction.reply({ embeds: [res.embed] }) : interaction.reply({ content: res.error, flags: MessageFlags.Ephemeral });
+      }
+      if (sub === 'bacay') {
+        const res = casinoSuite.playBaCay(client, guildId, userId, interaction.options.getInteger('cuoc', true));
+        return res.ok ? interaction.reply({ embeds: [res.embed] }) : interaction.reply({ content: res.error, flags: MessageFlags.Ephemeral });
+      }
+      if (sub === 'crash') {
+        const res = casinoSuite.playCrash(client, guildId, userId, interaction.options.getNumber('muc-chot', true), interaction.options.getInteger('cuoc', true));
+        return res.ok ? interaction.reply({ embeds: [res.embed] }) : interaction.reply({ content: res.error, flags: MessageFlags.Ephemeral });
+      }
+      if (sub === 'hilo') {
+        const res = casinoSuite.playHiLo(client, guildId, userId, interaction.options.getString('doan', true), interaction.options.getInteger('cuoc', true));
+        return res.ok ? interaction.reply({ embeds: [res.embed] }) : interaction.reply({ content: res.error, flags: MessageFlags.Ephemeral });
+      }
+
       if (sub === 'mines-panel') {
         if (!isCountAdmin(interaction)) {
           return interaction.reply({ content: '🚫 Chỉ Quản trị viên mới có thể đăng Sòng Dò Mìn Tự Động 24/7!', flags: MessageFlags.Ephemeral });

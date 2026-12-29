@@ -165,7 +165,10 @@ module.exports = {
       .setDescription('Dọn khỏi hàng chờ tất cả bài hát của những người đã rời kênh thoại'))
     .addSubcommand((sub) => sub
       .setName('summon')
-      .setDescription('Gọi bot nhạc vào kênh thoại hiện tại của bạn'))
+      .setDescription('Gọi bot nhạc vào kênh thoại hiện tại của bạn (hỗ trợ bật Treo Voice 24/7)')
+      .addBooleanOption((o) => o
+        .setName('treo-247')
+        .setDescription('Bật/tắt Treo Voice 24/7 không rời phòng & giữ thời gian treo (Quản trị)')))
 
     // ===== HỆ THỐNG TEXT-TO-SPEECH GZW (/music tts ...) =====
     .addSubcommandGroup((group) => group
@@ -534,17 +537,18 @@ module.exports = {
       }
       if (res.error) return interaction.editReply(res.error);
 
+      const cloneBadge = res.cloneIndex ? ` *(🧬 Phân Thân #${res.cloneIndex}: **${res.cloneName}**)*` : '';
       if (res.started) {
         return interaction.editReply(
           tracks.length > 1
-            ? `🎶 Đang phát **${res.track.title}** và đã thêm **${tracks.length - 1}** bài vào hàng chờ!`
-            : `🎶 Đã bắt đầu phát **${res.track.title}** (\`${res.track.durationText}\`)!`
+            ? `🎶 Đang phát **${res.track.title}** và đã thêm **${tracks.length - 1}** bài vào hàng chờ!${cloneBadge}`
+            : `🎶 Đã bắt đầu phát **${res.track.title}** (\`${res.track.durationText}\`)!${cloneBadge}`
         );
       }
 
       const addedEmbed = gzwEmbed(interaction.client, {
         color: GZW_COLORS.success,
-        section: 'Music System • Đã Thêm Vào Hàng Chờ',
+        section: res.cloneIndex ? `GZW Phân Thân #${res.cloneIndex} • Đã Thêm Vào Hàng Chờ` : 'Music System • Đã Thêm Vào Hàng Chờ',
         title: `➕ ${tracks.length > 1 ? `Đã thêm ${tracks.length} bài hát` : res.track.title}`.slice(0, 250),
         thumbnail: res.track.thumbnail || true,
         description: `> 🔗 **[${res.track.title}](${res.track.url})**`,
@@ -596,6 +600,44 @@ module.exports = {
     }
 
     if (sub === 'summon') {
+      const stay247 = interaction.options.getBoolean('treo-247');
+      const voice247 = require('../../services/voice247');
+      if (stay247 !== null) {
+        if (!isTtsAdmin(interaction)) {
+          return interaction.reply({ content: '❌ Chỉ Quản trị viên (Manage Server / Admin) mới được bật hoặc tắt chế độ **Treo Voice 24/7**!', flags: MessageFlags.Ephemeral });
+        }
+        if (stay247 === false) {
+          const prev = voice247.getAnchorStatusSummary(client, guildId);
+          voice247.disableAnchor(guildId, { leaveVoice: true });
+          return interaction.reply({
+            content: prev
+              ? `🔴 Đã **TẮT** chế độ Treo Voice 24/7 tại <#${prev.channelId}> (tổng thời gian đã lưu: **\`${prev.totalStayText}\`**).`
+              : 'ℹ️ Máy chủ hiện chưa bật chế độ Treo Voice 24/7.',
+            flags: MessageFlags.Ephemeral
+          });
+        }
+        const vc = interaction.member?.voice?.channel;
+        if (!vc) {
+          return interaction.reply({ content: '❌ Bạn cần vào một kênh thoại (Voice Channel) trước khi bật Treo Voice 24/7!', flags: MessageFlags.Ephemeral });
+        }
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        const r = await voice247.enableAnchor(client, guildId, vc.id, interaction.user.id);
+        if (!r.ok) return interaction.editReply({ content: `❌ Không thể bật Treo Voice 24/7: ${r.error}` });
+        const info = voice247.getAnchorStatusSummary(client, guildId);
+        return interaction.editReply({
+          content: `🟢 Đã kích hoạt **Treo Voice 24/7 Siêu Bền Bỉ** tại **${r.channelName}** (<#${vc.id}>)!\n> 🛡️ Bot sẽ tự giữ kết nối Opus Keepalive 24/7, tự nối lại nếu rớt mạng/restart và giữ nguyên tổng thời gian treo (**\`${info?.totalStayText || '0 giây'}\`**).`
+        });
+      }
+
+      const anchor = voice247.getAnchor(guildId);
+      const userVcId = interaction.member?.voice?.channelId;
+      if (anchor && userVcId && String(anchor.channelId) !== String(userVcId)) {
+        return interaction.reply({
+          content: `🔒 Bot chính đang neo **Treo Voice 24/7** tại <#${anchor.channelId}>! Hãy dùng \`/music play\` để tự động gọi **Phân Thân** vào phòng của bạn, hoặc tắt neo bằng \`/music summon treo-247:False\`.`,
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       const res = await music.summonToVoice(interaction);
       if (!res.ok) return interaction.editReply({ content: res.error });
@@ -613,12 +655,13 @@ module.exports = {
         if (!tracks.length) return interaction.editReply({ content: `❌ Không tìm thấy bài hát phù hợp cho \`${query}\`.` });
         const res = await music.connectAndPlay(interaction, tracks, { mode: sub });
         if (res.error) return interaction.editReply({ content: res.error });
+        const cloneBadge = res.cloneIndex ? ` *(🧬 Phân Thân #${res.cloneIndex})*` : '';
         if (sub === 'playskip') {
-          return interaction.editReply(`⚡ Đã bỏ qua bài cũ và phát ngay **${res.track.title}** (\`${res.track.durationText}\`)!`);
+          return interaction.editReply(`⚡ Đã bỏ qua bài cũ và phát ngay **${res.track.title}** (\`${res.track.durationText}\`)!${cloneBadge}`);
         }
         return interaction.editReply(res.started
-          ? `🎶 Đã bắt đầu phát **${res.track.title}** (\`${res.track.durationText}\`)!`
-          : `🔝 Đã chèn **${res.track.title}** lên vị trí **#1** của hàng chờ!`);
+          ? `🎶 Đã bắt đầu phát **${res.track.title}** (\`${res.track.durationText}\`)!${cloneBadge}`
+          : `🔝 Đã chèn **${res.track.title}** lên vị trí **#1** của hàng chờ!${cloneBadge}`);
       } catch (err) {
         return interaction.editReply({ content: `❌ Lỗi phát nhạc: ${err.message}` });
       }
@@ -657,9 +700,11 @@ module.exports = {
           return interaction.editReply({ content: `❌ Không thể phát danh sách yêu thích: ${err.message}` });
         }
       }
-      const curState = music.getQueue(guildId);
-      if (!curState?.current) return interaction.reply({ content: 'ℹ️ Hiện không có bài hát nào đang phát để thích.', flags: MessageFlags.Ephemeral });
-      const r = music.toggleLike(guildId, interaction.user.id, curState.current);
+      const userVcForLike = interaction.member?.voice?.channelId;
+      const cloneForLike = userVcForLike ? require('../../services/musicClones').findCloneInChannel(guildId, userVcForLike) : null;
+      const curTrackForLike = cloneForLike ? cloneForLike.queues.get(String(guildId))?.current : music.getQueue(guildId)?.current;
+      if (!curTrackForLike) return interaction.reply({ content: 'ℹ️ Hiện không có bài hát nào đang phát để thích.', flags: MessageFlags.Ephemeral });
+      const r = music.toggleLike(guildId, interaction.user.id, curTrackForLike);
       return interaction.reply({
         content: r.liked
           ? `❤️ Đã lưu **${r.track.title}** vào danh sách yêu thích của bạn!`
@@ -670,41 +715,120 @@ module.exports = {
 
     if (sub === 'doctor') {
       const d = music.getDiagnostics(guildId);
+      const lvStatus = require('../../services/lavalink').getStatus();
+      const v247 = require('../../services/voice247').getAnchorStatusSummary(client, guildId);
+      const clonesList = require('../../services/musicClones').getCloneStatuses(guildId);
       const ok = (v) => (v ? '✅ Sẵn sàng' : '❌ Thiếu / Lỗi');
       return interaction.reply({
         embeds: [gzwEmbed(interaction.client, {
-          color: d.daveyInstalled && d.ffmpegAvailable ? GZW_COLORS.success : GZW_COLORS.warning,
+          color: (lvStatus.ready || (d.daveyInstalled && d.ffmpegAvailable)) ? GZW_COLORS.success : GZW_COLORS.warning,
           section: 'GZW Music • Chẩn Đoán Hệ Thống',
           title: '🩺 Music Audio Diagnostics',
           fields: [
+            { name: '🚀 Lavalink v4 Remote', value: lvStatus.ready ? `✅ ${lvStatus.nodeName}` : '🟡 Đang tìm node', inline: true },
             { name: '🔐 DAVE E2EE (@snazzah/davey)', value: ok(d.daveyInstalled), inline: true },
-            { name: '🔑 Mã hoá Sodium', value: ok(d.sodiumInstalled), inline: true },
-            { name: '🎛️ Opus Encoder', value: ok(d.opusInstalled), inline: true },
-            { name: '🎬 FFmpeg', value: `${ok(d.ffmpegAvailable)}\n\`${d.ffmpegPath || 'ffmpeg'}\``, inline: true },
-            { name: '📥 yt-dlp Binary', value: `${ok(d.ytDlpAvailable)}\n\`${d.ytDlpPath || 'data/bin/yt-dlp'}\``, inline: true },
-            { name: '🍪 YouTube Cookies', value: d.cookiesConfigured ? '✅ Đang dùng' : 'ℹ️ Không (đa client + SC)', inline: true },
-            { name: '🎙️ Voice Connection', value: `\`${d.connectionStatus}\``, inline: true },
-            { name: '▶️ Audio Player', value: `\`${d.playerStatus}\``, inline: true },
-            { name: '📦 Dữ liệu PCM đã nhận', value: `\`${(d.lastStreamBytes / 1024).toFixed(1)} KB\``, inline: true }
+            { name: '🎬 FFmpeg / yt-dlp', value: `${ok(d.ffmpegAvailable)} · ${ok(d.ytDlpAvailable)}`, inline: true },
+            { name: '🎙️ Voice 24/7 Anchor', value: v247 ? `🟢 <#${v247.channelId}> (\`${v247.totalStayText}\`)` : '⚪ Tắt', inline: true },
+            { name: '🧬 Phân Thân Music', value: `\`${clonesList.filter((c) => c.ready).length}/${clonesList.length}\` sẵn sàng`, inline: true },
+            { name: '▶️ Audio Player', value: `\`${d.playerStatus}\``, inline: true }
           ],
-          description: !d.daveyInstalled
-            ? '⚠️ **Cảnh báo:** Thiếu gói `@snazzah/davey` (bắt buộc cho Discord Voice DAVE E2EE 2026) — hãy chạy `npm install` trên VPS rồi khởi động lại bot!'
-            : [
-                d.currentTrack ? `🎶 **Đang phát:** ${d.currentTrack} *(Filter: \`${d.filter}\`)*` : '*Không có bài nào đang phát.*',
-                d.lastError ? `⚠️ **Lỗi gần nhất:** \`${String(d.lastError).slice(0, 220)}\`` : ''
-              ].filter(Boolean).join('\n')
+          description: [
+            d.currentTrack ? `🎶 **Đang phát:** ${d.currentTrack} *(Filter: \`${d.filter}\`)*` : '*Không có bài nào đang phát ở Bot Chính.*',
+            d.lastError ? `⚠️ **Lỗi gần nhất:** \`${String(d.lastError).slice(0, 220)}\`` : ''
+          ].filter(Boolean).join('\n')
         })],
         flags: MessageFlags.Ephemeral
       });
     }
 
+    const userVcId = interaction.member?.voice?.channelId;
+    const musicClones = require('../../services/musicClones');
+    const activeClone = userVcId ? musicClones.findCloneInChannel(guildId, userVcId) : null;
+
     if (sub === 'nowplaying') {
+      if (activeClone) return interaction.reply(musicClones.buildCloneNowPlayingPayload(activeClone, guildId, interaction.client));
       return interaction.reply(music.buildNowPlayingPayload(guildId, interaction.client));
     }
 
     if (sub === 'queue') {
       const page = interaction.options.getInteger('trang') ?? 1;
+      if (activeClone) {
+        return interaction.reply({ embeds: [musicClones.buildCloneQueueEmbed(activeClone, guildId, interaction.client, page)], allowedMentions: { parse: [] } });
+      }
       return interaction.reply({ embeds: [music.buildQueueEmbed(guildId, interaction.client, page)], allowedMentions: { parse: [] } });
+    }
+
+    // Điều khiển trực tiếp Phân Thân nếu người dùng đang ngồi cùng phòng thoại với Phân Thân
+    if (activeClone) {
+      const cState = activeClone.queues.get(String(guildId));
+      const tag = `[Phân Thân #${activeClone.index}]`;
+      if (sub === 'pause') {
+        const paused = musicClones.togglePauseOnClone(activeClone, guildId);
+        return interaction.reply(paused ? `⏸️ ${tag} Đã tạm dừng phát nhạc.` : `▶️ ${tag} Đã tiếp tục phát nhạc.`);
+      }
+      if (sub === 'skip') {
+        const skipped = await musicClones.skipOnClone(activeClone, guildId);
+        return interaction.reply(skipped ? `⏭️ ${tag} Đã bỏ qua **${skipped.title}**.` : '⚠️ Không có bài nào đang phát.');
+      }
+      if (sub === 'previous') {
+        const prev = await musicClones.previousOnClone(activeClone, guildId);
+        return interaction.reply(prev ? `⏮️ ${tag} Đang phát lại **${prev.title}**.` : '⚠️ Không có bài hát nào trong lịch sử.');
+      }
+      if (sub === 'stop') {
+        await musicClones.stopCloneInGuild(activeClone, guildId);
+        return interaction.reply(`⏹️ ${tag} Đã dừng nhạc, xoá hàng chờ và rời kênh thoại.`);
+      }
+      if (sub === 'volume') {
+        const vol = musicClones.setVolumeOnClone(activeClone, guildId, interaction.options.getInteger('muc', true));
+        return interaction.reply(`🔊 ${tag} Đã chỉnh âm lượng thành **${vol}%**.`);
+      }
+      if (sub === 'loop') {
+        const mode = musicClones.cycleLoopOnClone(activeClone, guildId, interaction.options.getString('che-do', true));
+        const label = mode === 'track' ? '🔂 Lặp 1 bài' : mode === 'queue' ? '🔁 Lặp hàng chờ' : '➡️ Tắt lặp';
+        return interaction.reply(`${tag} Chế độ lặp hiện tại: **${label}**.`);
+      }
+      if (sub === 'shuffle') {
+        const ok = musicClones.shuffleOnClone(activeClone, guildId);
+        return interaction.reply(ok ? `🔀 ${tag} Đã trộn ngẫu nhiên hàng chờ!` : '⚠️ Cần ít nhất 2 bài trong hàng chờ để trộn.');
+      }
+      if (sub === 'autoplay') {
+        const on = interaction.options.getBoolean('kich-hoat', true);
+        if (cState) cState.autoplay = on;
+        return interaction.reply(on ? `♾️ ${tag} Đã **BẬT** Autoplay.` : `⚫ ${tag} Đã **TẮT** Autoplay.`);
+      }
+      if (sub === 'remove' && cState) {
+        const pos = interaction.options.getInteger('vi-tri', true);
+        if (pos > cState.queue.length) return interaction.reply({ content: `❌ Vị trí không hợp lệ (hàng chờ chỉ có ${cState.queue.length} bài).`, flags: MessageFlags.Ephemeral });
+        const [removed] = cState.queue.splice(pos - 1, 1);
+        return interaction.reply(`🗑️ ${tag} Đã xoá **${removed.title}** khỏi hàng chờ.`);
+      }
+      if (sub === 'clear' && cState) {
+        const count = cState.queue.length;
+        cState.queue = [];
+        return interaction.reply(`🧹 ${tag} Đã xoá **${count}** bài khỏi hàng chờ.`);
+      }
+      if (sub === 'seek') {
+        const sec = music.parseTimeToSeconds(interaction.options.getString('thoi-gian', true));
+        if (sec === null) return interaction.reply({ content: '❌ Định dạng thời gian không hợp lệ (vd: `1:30` hoặc `90`).', flags: MessageFlags.Ephemeral });
+        await interaction.deferReply();
+        const res = await musicClones.seekOnClone(activeClone, guildId, sec);
+        return interaction.editReply(res.ok ? `⏩ ${tag} Đã tua **${res.track.title}** tới **\`${music.formatDuration(res.positionSec)}\`**!` : `❌ ${res.error}`);
+      }
+      if (sub === 'jump' && cState?.current) {
+        const delta = interaction.options.getInteger('giay', true);
+        const cur = musicClones.getClonePositionSec(cState);
+        const maxSec = cState.current.durationSec > 4 ? cState.current.durationSec - 2 : cur + Math.max(0, delta);
+        const target = Math.max(0, Math.min(maxSec, cur + Math.round(Number(delta) || 0)));
+        await interaction.deferReply();
+        const res = await musicClones.seekOnClone(activeClone, guildId, target);
+        return interaction.editReply(res.ok ? `⏩ ${tag} Đã tua **${res.track.title}** tới **\`${music.formatDuration(res.positionSec)}\`**!` : `❌ ${res.error}`);
+      }
+      if (sub === 'filter') {
+        const key = interaction.options.getString('hieu-ung', true);
+        await interaction.deferReply();
+        const res = await musicClones.setFilterOnClone(activeClone, guildId, key);
+        return interaction.editReply(res.ok ? `🎛️ ${tag} Đã chuyển hiệu ứng sang **${res.filter.emoji} ${res.filter.label}**!` : `❌ ${res.error}`);
+      }
     }
 
     const state = music.getQueue(guildId);
@@ -731,8 +855,11 @@ module.exports = {
     }
 
     if (sub === 'stop') {
+      const anchored = require('../../services/voice247').isAnchored(guildId, state.voiceChannelId);
       music.destroyQueue(guildId);
-      return interaction.reply('⏹️ Đã dừng nhạc, xoá hàng chờ và rời kênh thoại.');
+      return interaction.reply(anchored
+        ? '⏹️ Đã dừng nhạc & xoá hàng chờ (Bot chính vẫn giữ nguyên chế độ **Treo Voice 24/7** trong phòng!).'
+        : '⏹️ Đã dừng nhạc, xoá hàng chờ và rời kênh thoại.');
     }
 
     if (sub === 'volume') {

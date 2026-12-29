@@ -246,7 +246,7 @@ function getCasinoStats(guildId, userId) {
 }
 
 function playCasinoBet(guildId, userId, betAmount) {
-  const bet = Math.max(20, Math.min(20000, Math.floor(Number(betAmount) || 0)));
+  const bet = Math.max(20, Math.min(1000000000, Math.floor(Number(betAmount) || 0)));
   const wallet = eco.getWallet(guildId, userId);
   if (wallet.balance < bet) return { ok: false, error: 'FUNDS', balance: wallet.balance, bet };
 

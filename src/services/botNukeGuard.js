@@ -3,6 +3,7 @@
 const { AuditLogEvent, PermissionFlagsBits } = require('discord.js');
 const db = require('../database/db');
 const { GZW_COLORS, gzwEmbed } = require('./theme');
+const { isHomeGuild, resolveOwnGuildChannel } = require('./publicGuild');
 
 const ALERT_CHANNEL_ID = '1562827078099796028';
 const ANTINUKE_OWNER_ID = '1015763488938938388';
@@ -193,6 +194,9 @@ async function handleBotOrAppMessage(message, client) {
   if (!isBotOrWebhook) return false;
 
   const guild = message.guild;
+  const home = isHomeGuild(guild.id);
+  const anSettings = require('./antinuke').getAntiNukeSettings(guild.id);
+  if (!home && !anSettings.enabled) return false;
   const authorId = message.author?.id || null;
 
   // Bỏ qua chính GZW Bot và các bot đã được whitelist
@@ -321,12 +325,12 @@ async function handleBotOrAppMessage(message, client) {
       }
     }
 
-    // 4. Gửi báo cáo cảnh báo về kênh 1562827078099796028 (giãn cách 15s/nguồn để không spam log)
+    // 4. Gửi báo cáo cảnh báo về kênh log Anti-Nuke của chính server này (giãn cách 15s/nguồn)
     const lastAlert = alertCooldown.get(lockKey) || 0;
     if (Date.now() - lastAlert >= 15_000) {
       alertCooldown.set(lockKey, Date.now());
-      const alertCh = guild.channels.cache.get(ALERT_CHANNEL_ID)
-        || await guild.channels.fetch(ALERT_CHANNEL_ID).catch(() => null);
+      const targetAlertId = anSettings.logChannelId || (home ? ALERT_CHANNEL_ID : null);
+      const alertCh = await resolveOwnGuildChannel(guild, targetAlertId);
       if (alertCh && alertCh.isTextBased()) {
         const fields = [
           { name: '🎯 Phân loại', value: `**${sourceType}**`, inline: true },

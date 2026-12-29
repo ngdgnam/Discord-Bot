@@ -4,6 +4,7 @@ const { audit } = require('../../database/safety');
 const perm = require('../../services/perm');
 const mg = require('../../config/management');
 const receptionist = require('../../services/receptionist');
+const ticketPro = require('../../services/gzwTicketPro');
 const { GZW_COLORS, gzwEmbed } = require('../../services/theme');
 
 const roleChoices = Object.keys(mg.staffRoles).map((n) => ({ name: n, value: n }));
@@ -88,13 +89,80 @@ module.exports = {
         .addIntegerOption((o) => o.setName('id').setDescription('ID của task cần xoá (xem bằng /staff letan tasks)').setRequired(true).setMinValue(1)))
       .addSubcommand((s) => s.setName('task-done').setDescription('(Riêng tư) Đánh dấu hoàn thành một task Lễ Tân')
         .addIntegerOption((o) => o.setName('id').setDescription('ID của task cần đánh dấu xong').setRequired(true).setMinValue(1))
-        .addUserOption((o) => o.setName('user').setDescription('(Admin) Đánh dấu hoàn thành cho Lễ Tân cụ thể')))),
+        .addUserOption((o) => o.setName('user').setDescription('(Admin) Đánh dấu hoàn thành cho Lễ Tân cụ thể'))))
+    .addSubcommandGroup((g) => g
+      .setName('ticket')
+      .setDescription('🎫 Bộ công cụ Tickets Pro: add/remove, rename, transfer, notes, on-call, tags, KB, stats')
+      .addSubcommand((s) => s.setName('add').setDescription('Thêm một thành viên vào kênh Ticket hiện tại')
+        .addUserOption((o) => o.setName('user').setDescription('Thành viên cần thêm').setRequired(true)))
+      .addSubcommand((s) => s.setName('remove').setDescription('Gỡ một thành viên khỏi kênh Ticket hiện tại')
+        .addUserOption((o) => o.setName('user').setDescription('Thành viên cần gỡ').setRequired(true)))
+      .addSubcommand((s) => s.setName('rename').setDescription('Đổi tên kênh Ticket hiện tại')
+        .addStringOption((o) => o.setName('ten').setDescription('Tên mới cho kênh ticket').setRequired(true).setMaxLength(80)))
+      .addSubcommand((s) => s.setName('closerequest').setDescription('Gửi nút yêu cầu người mở Ticket xác nhận đóng Ticket')
+        .addStringOption((o) => o.setName('ly-do').setDescription('Lý do đề nghị đóng').setMaxLength(200)))
+      .addSubcommand((s) => s.setName('close').setDescription('Đóng kênh Ticket hiện tại ngay & xuất Transcript')
+        .addStringOption((o) => o.setName('ly-do').setDescription('Lý do đóng ticket').setMaxLength(200)))
+      .addSubcommand((s) => s.setName('reopen').setDescription('Mở lại kênh Ticket đã đóng gần đây'))
+      .addSubcommand((s) => s.setName('transfer').setDescription('Chuyển giao quyền phụ trách Ticket sang Staff khác')
+        .addUserOption((o) => o.setName('staff').setDescription('Nhân sự nhận Ticket').setRequired(true)))
+      .addSubcommand((s) => s.setName('notes').setDescription('Tạo luồng (Private Thread) thảo luận nội bộ giữa Staff trong Ticket'))
+      .addSubcommand((s) => s.setName('on-call').setDescription('Bật/Tắt trạng thái Trực Chiến (tự được thêm & ping ở mọi Ticket mới)'))
+      .addSubcommand((s) => s.setName('blacklist').setDescription('(Admin) Chặn hoặc gỡ chặn một thành viên mở Ticket')
+        .addUserOption((o) => o.setName('user').setDescription('Thành viên').setRequired(true))
+        .addStringOption((o) => o.setName('ly-do').setDescription('Lý do chặn').setMaxLength(200)))
+      .addSubcommand((s) => s.setName('switchpanel').setDescription('Chuyển Ticket hiện tại sang danh mục / folder khác')
+        .addStringOption((o) => o.setName('loai').setDescription('Loại Ticket đích').setRequired(true).addChoices(
+          { name: '💬 Hỗ Trợ Chung', value: 'support' },
+          { name: '🤝 Đăng Ký Partner', value: 'partner' },
+          { name: '🛒 Mua Hàng / Store', value: 'buy' }
+        )))
+      .addSubcommand((s) => s.setName('jumptotop').setDescription('Tạo nút nhảy ngay lên tin nhắn đầu tiên của Ticket'))
+      .addSubcommand((s) => s.setName('autoclose').setDescription('Cấu hình tự động đóng Ticket ít hoạt động hoặc loại trừ Ticket hiện tại')
+        .addStringOption((o) => o.setName('che-do').setDescription('Thao tác').setRequired(true).addChoices(
+          { name: '⚙️ Cấu hình số giờ tự đóng (0 = tắt)', value: 'configure' },
+          { name: '🛡️ Bật/Tắt ngoại lệ tự đóng cho Ticket này', value: 'exclude' }
+        ))
+        .addIntegerOption((o) => o.setName('so-gio').setDescription('Số giờ không hoạt động (0–168)').setMinValue(0).setMaxValue(168)))
+      .addSubcommand((s) => s.setName('tag').setDescription('Gửi nhanh một mẫu câu trả lời (Ticket Tag) vào kênh hiện tại')
+        .addStringOption((o) => o.setName('ten').setDescription('Tên Tag').setRequired(true).setMaxLength(40)))
+      .addSubcommand((s) => s.setName('managetags').setDescription('Thêm, xoá hoặc xem danh sách mẫu câu trả lời Ticket Tags')
+        .addStringOption((o) => o.setName('hanh-dong').setDescription('Thao tác').setRequired(true).addChoices(
+          { name: '➕ Thêm / Sửa Tag', value: 'add' },
+          { name: '🗑️ Xoá Tag', value: 'delete' },
+          { name: '📋 Xem tất cả Tags', value: 'list' }
+        ))
+        .addStringOption((o) => o.setName('ten').setDescription('Tên Tag').setMaxLength(40))
+        .addStringOption((o) => o.setName('noi-dung').setDescription('Nội dung mẫu trả lời (dùng \\n để xuống dòng)').setMaxLength(1500)))
+      .addSubcommand((s) => s.setName('kb').setDescription('Kho Kiến Thức & FAQ Ticket (xem, thêm hoặc xoá bài hướng dẫn)')
+        .addStringOption((o) => o.setName('hanh-dong').setDescription('Thao tác').addChoices(
+          { name: '📚 Duyệt / Xem bài viết', value: 'browse' },
+          { name: '➕ Thêm / Sửa bài viết (Staff)', value: 'add' },
+          { name: '🗑️ Xoá bài viết (Staff)', value: 'delete' }
+        ))
+        .addStringOption((o) => o.setName('ma').setDescription('Mã bài viết (vd: nap-tien, luat-partner)').setMaxLength(40))
+        .addStringOption((o) => o.setName('tieu-de').setDescription('Tiêu đề bài viết').setMaxLength(120))
+        .addStringOption((o) => o.setName('noi-dung').setDescription('Nội dung hướng dẫn').setMaxLength(1800)))
+      .addSubcommand((s) => s.setName('stats').setDescription('Xem thống kê Ticket toàn server hoặc thành tích xử lý của 1 thành viên')
+        .addUserOption((o) => o.setName('user').setDescription('Bỏ trống = thống kê toàn server')))
+      .addSubcommand((s) => s.setName('roles').setDescription('(Admin) Cấp hoặc gỡ vai trò Support / Admin cho hệ thống Ticket')
+        .addStringOption((o) => o.setName('hanh-dong').setDescription('Thao tác').setRequired(true).addChoices(
+          { name: '🎧 Thêm Role Support', value: 'addsupport' },
+          { name: '👑 Thêm Role Admin Ticket', value: 'addadmin' },
+          { name: '🗑️ Gỡ Role khỏi Ticket', value: 'remove' },
+          { name: '📋 Xem danh sách quyền Ticket', value: 'list' }
+        ))
+        .addRoleOption((o) => o.setName('role').setDescription('Vai trò cần thêm / gỡ')))),
 
   async execute(interaction, client) {
     const guild = interaction.guild, gid = guild.id, actor = interaction.member;
     const group = interaction.options.getSubcommandGroup(false);
     const sub = interaction.options.getSubcommand();
     const e = new EmbedBuilder().setColor(0x8b5cf6);
+
+    if (group === 'ticket') {
+      return ticketPro.handleTicketProSubcommand(interaction, client);
+    }
 
     // ==================== /staff letan ====================
     if (group === 'letan') {

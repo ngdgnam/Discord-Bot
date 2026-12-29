@@ -1,5 +1,6 @@
 const { EmbedBuilder, AttachmentBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const { renderWelcomeBanner } = require('./welcomeBanner');
+const { isHomeGuild } = require('./publicGuild');
 
 const DEFAULT_WELCOME_CHANNEL_ID = '1539497707834572800';
 const DEFAULT_WELCOME_ROLE_ID = '1539505224304037999';
@@ -46,27 +47,37 @@ async function generateMemberBanner(member) {
 
 function createWelcomePayload(member, settings = {}, { disablePing = false, bannerBuffer = null, catchUp = false } = {}) {
   const guild = member.guild;
+  const home = isHomeGuild(guild.id);
   const serverName = guild.name;
   const guildIcon = getGuildIcon(guild);
   const avatarUrl = getMemberAvatar(member);
-  const roleMention = `<@&${DEFAULT_WELCOME_ROLE_ID}>`;
+  const hasDefaultRole = home && guild.roles?.cache?.has(DEFAULT_WELCOME_ROLE_ID);
+  const roleMention = hasDefaultRole ? `<@&${DEFAULT_WELCOME_ROLE_ID}>` : 'mọi người';
   const rulesMention = `<#${DEFAULT_RULES_CHANNEL_ID}>`;
   const shopRoleMention = `<#${DEFAULT_SHOP_ROLE_CHANNEL_ID}>`;
 
   const customDesc = settings?.welcomeMessage
     ? render(settings.welcomeMessage, member).slice(0, 3800)
-    : [
-        `🌸 Chào mừng bạn chính thức trở thành thành viên của **${serverName}**!`,
-        '',
-        `Mỗi người bạn mới đều mang lại thêm năng lượng cho cộng đồng. Đừng ngần ngại gửi lời chào và giao lưu cùng ${roleMention} và mọi người nhé!`,
-        '',
-        '📌 **Khám phá nhanh:**',
-        `• 📜 Đọc kỹ nội quy tại ${rulesMention}`,
-        `• 🛍️ Sắm ngay danh hiệu & sắc màu cá tính tại ${shopRoleMention}`,
-        '• 🎭 Tuỳ chỉnh kênh & role yêu thích tại <id:customize>',
-        '',
-        '✨ *Chúc bạn có những phút giây thật bùng nổ tại đây!*'
-      ].join('\n');
+    : (home
+      ? [
+          `🌸 Chào mừng bạn chính thức trở thành thành viên của **${serverName}**!`,
+          '',
+          `Mỗi người bạn mới đều mang lại thêm năng lượng cho cộng đồng. Đừng ngần ngại gửi lời chào và giao lưu cùng ${roleMention} và mọi người nhé!`,
+          '',
+          '📌 **Khám phá nhanh:**',
+          `• 📜 Đọc kỹ nội quy tại ${rulesMention}`,
+          `• 🛍️ Sắm ngay danh hiệu & sắc màu cá tính tại ${shopRoleMention}`,
+          '• 🎭 Tuỳ chỉnh kênh & role yêu thích tại <id:customize>',
+          '',
+          '✨ *Chúc bạn có những phút giây thật bùng nổ tại đây!*'
+        ].join('\n')
+      : [
+          `🌸 Chào mừng <@${member.id}> chính thức trở thành thành viên thứ **#${guild.memberCount}** của **${serverName}**!`,
+          '',
+          'Mỗi người bạn mới đều mang lại thêm năng lượng cho cộng đồng. Đừng ngần ngại gửi lời chào và giao lưu cùng mọi người nhé!',
+          '',
+          '✨ *Chúc bạn có những phút giây thật vui vẻ tại server!*'
+        ].join('\n'));
 
   const title = settings?.welcomeTitle
     ? render(settings.welcomeTitle, member).slice(0, 256)
@@ -88,18 +99,19 @@ function createWelcomePayload(member, settings = {}, { disablePing = false, bann
   }
 
   return {
-    content: `👋 Welcome <@${member.id}> đến với **${serverName}**! ${roleMention}`
+    content: `👋 Welcome <@${member.id}> đến với **${serverName}**!${hasDefaultRole ? ` ${roleMention}` : ''}`
       + (catchUp ? '\n🙏 *Xin lỗi vì bot chào trễ — bot vừa bị gián đoạn một chút, giờ đã online lại rồi nhé!*' : ''),
     embeds: [embed],
     files,
     allowedMentions: disablePing
       ? { parse: [] }
-      : { users: [member.id], roles: [DEFAULT_WELCOME_ROLE_ID] }
+      : { users: [member.id], roles: hasDefaultRole ? [DEFAULT_WELCOME_ROLE_ID] : [] }
   };
 }
 
 function createWelcomeDmPayload(member, { bannerBuffer = null } = {}) {
   const guild = member.guild;
+  const home = isHomeGuild(guild.id);
   const serverName = guild.name;
   const guildIcon = getGuildIcon(guild);
   const avatarUrl = getMemberAvatar(member);
@@ -112,16 +124,23 @@ function createWelcomeDmPayload(member, { bannerBuffer = null } = {}) {
     .setColor(0xec4899)
     .setAuthor({ name: serverName, iconURL: guildIcon })
     .setTitle(`💜 Chào Mừng Đến Với ${serverName}`.slice(0, 256))
-    .setDescription([
-      '🚨 **Cẩm nang nhập hội dành riêng cho bạn:**',
-      `📜 **Nội quy cộng đồng:** Ghé ${rulesMention} để nắm luật chơi và giữ sân chơi văn minh.`,
-      `🛍️ **Tủ đồ Role cực chất:** Nâng cấp màu sắc & danh hiệu riêng tại ${shopRoleMention}.`,
-      '🎭 **Tuỳ chỉnh trải nghiệm:** Mở <id:customize> để không bỏ lỡ role & thông báo hay.',
-      `💬 **Khu vực làm quen:** Nhắn một câu chào tại ${welcomeChannelMention} cùng ${roleMention} nhé!`,
-      '',
-      `🔗 **Link mời bạn bè vào ${serverName}:** ${SERVER_INVITE_URL}`,
-      `✨ *Chúc bạn có những khoảnh khắc thật tuyệt vời tại **${serverName}**!*`
-    ].join('\n'))
+    .setDescription(home
+      ? [
+          '🚨 **Cẩm nang nhập hội dành riêng cho bạn:**',
+          `📜 **Nội quy cộng đồng:** Ghé ${rulesMention} để nắm luật chơi và giữ sân chơi văn minh.`,
+          `🛍️ **Tủ đồ Role cực chất:** Nâng cấp màu sắc & danh hiệu riêng tại ${shopRoleMention}.`,
+          '🎭 **Tuỳ chỉnh trải nghiệm:** Mở <id:customize> để không bỏ lỡ role & thông báo hay.',
+          `💬 **Khu vực làm quen:** Nhắn một câu chào tại ${welcomeChannelMention} cùng ${roleMention} nhé!`,
+          '',
+          `🔗 **Link mời bạn bè vào ${serverName}:** ${SERVER_INVITE_URL}`,
+          `✨ *Chúc bạn có những khoảnh khắc thật tuyệt vời tại **${serverName}**!*`
+        ].join('\n')
+      : [
+          `👋 Chào mừng bạn vừa gia nhập cộng đồng **${serverName}**!`,
+          '',
+          '💡 Bạn có thể dùng lệnh `/help` trong server để khám phá toàn bộ tiện ích, âm nhạc, minigame & AI.',
+          `✨ *Chúc bạn có những khoảnh khắc thật tuyệt vời tại **${serverName}**!*`
+        ].join('\n'))
     .setThumbnail(avatarUrl)
     .setFooter({ text: `${serverName} • Thành viên #${guild.memberCount}`, iconURL: guildIcon })
     .setTimestamp();
@@ -132,27 +151,38 @@ function createWelcomeDmPayload(member, { bannerBuffer = null } = {}) {
     embed.setImage('attachment://welcome-banner.png');
   }
 
-  const row = new ActionRowBuilder().addComponents(
-    new ButtonBuilder()
-      .setLabel(`Vào ${serverName}`.slice(0, 80))
-      .setEmoji('🚀')
-      .setStyle(ButtonStyle.Link)
-      .setURL(SERVER_INVITE_URL)
-  );
+  const components = home
+    ? [new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setLabel(`Vào ${serverName}`.slice(0, 80))
+        .setEmoji('🚀')
+        .setStyle(ButtonStyle.Link)
+        .setURL(SERVER_INVITE_URL)
+    )]
+    : [];
 
   return {
-    content: `👋 Chào mừng <@${member.id}> gia nhập **${serverName}**!\n🔗 **Link server:** ${SERVER_INVITE_URL}`,
+    content: home
+      ? `👋 Chào mừng <@${member.id}> gia nhập **${serverName}**!\n🔗 **Link server:** ${SERVER_INVITE_URL}`
+      : `👋 Chào mừng <@${member.id}> gia nhập **${serverName}**!`,
     embeds: [embed],
-    components: [row],
+    components,
     files,
     allowedMentions: { parse: [] }
   };
 }
 
 async function dispatchWelcome(member, settings = {}, { catchUp = false, skipDm = false } = {}) {
-  const channelId = settings.welcomeChannelId || DEFAULT_WELCOME_CHANNEL_ID;
+  const home = isHomeGuild(member.guild.id);
+  const channelId = settings.welcomeChannelId || (home ? DEFAULT_WELCOME_CHANNEL_ID : null);
+  if (!channelId) {
+    return { channelId: null, channelSent: false, channelError: 'Chưa cấu hình kênh welcome', dmSent: false };
+  }
   const channel = member.guild.channels.cache.get(channelId)
     || await member.guild.channels.fetch(channelId).catch(() => null);
+  if (channel && channel.guildId !== member.guild.id) {
+    return { channelId, channelSent: false, channelError: 'Kênh không thuộc server này', dmSent: false };
+  }
 
   const bannerBuffer = await generateMemberBanner(member);
 

@@ -296,7 +296,7 @@
       'Thử /explore farm để trồng cây Zeus nhé 🌾',
       'Gửi link TikTok là bot tự xuất video ngay 🎬',
       'Bấm Ctrl+K để tìm nhanh 99+ lệnh 🔎',
-      'Powered By HQMT - GZW Team ✨'
+      'Powered By HQMT • GZW Team ✨'
     ];
     let qIdx = 0;
     let hideTimer = null;

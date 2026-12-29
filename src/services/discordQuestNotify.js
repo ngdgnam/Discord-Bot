@@ -4,15 +4,19 @@ const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const db = require('../database/db');
 const { GZW_COLORS, gzwEmbed } = require('./theme');
 
-const CHECK_INTERVAL_MS = 15 * 60_000; // Quét tự động mỗi 15 phút
+const CHECK_INTERVAL_MS = 10 * 60_000; // Quét tự động mỗi 10 phút để cập nhật Quest mới nhanh nhất
 const QUEST_HOME_URL = 'https://discord.com/quest-home';
+const ONE_YEAR_MS = 365 * 24 * 60 * 60_000;
 
-// Danh sách nguồn feed Discord Quests công khai (tự động fallback nếu 1 nguồn tạm gián đoạn)
+// Nguồn API Discord Quests thời gian thực (ưu tiên API công khai cập nhật liên tục, có fallback GitHub)
+const DISCORDQUEST_API_BASE = (process.env.QUEST_API_BASE || 'https://api.discordquest.com/api').replace(/\/+$/, '');
 const QUEST_FEED_URLS = [
-  'https://raw.githubusercontent.com/aamiaa/Discord-Quests/main/quests.json',
-  'https://raw.githubusercontent.com/aamiaa/Discord-Quests/master/quests.json',
-  'https://cdn.jsdelivr.net/gh/aamiaa/Discord-Quests@main/quests.json'
+  ...(process.env.QUEST_FEED_URL ? [String(process.env.QUEST_FEED_URL).trim()] : []),
+  `${DISCORDQUEST_API_BASE}/quests`,
+  'https://raw.githubusercontent.com/lucifer-reborn/All-Discord-Quests/main/quests.json',
+  'https://cdn.jsdelivr.net/gh/lucifer-reborn/All-Discord-Quests@main/quests.json'
 ];
+const QUEST_REGIONS_URL = `${DISCORDQUEST_API_BASE}/regions`;
 
 let schedulerTimer = null;
 let cachedQuests = [];
@@ -59,10 +63,32 @@ function saveSettings(guildId, patch) {
   return next;
 }
 
-function isQuestSent(guildId, questId) {
-  return Boolean(
-    db.prepare('SELECT 1 FROM discord_quest_notify_sent WHERE guildId = ? AND questId = ?').get(guildId, String(questId))
-  );
+function normalizeTitleKey(title) {
+  return String(title || '')
+    .toLowerCase()
+    .replace(/\s*\([^)]*\)\s*/g, ' ')
+    .replace(/\bquest\b/gi, '')
+    .replace(/[^a-z0-9\u00C0-\u024F\u1E00-\u1EFF]+/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function isQuestSent(guildId, questId, title = '') {
+  const byId = db.prepare('SELECT 1 FROM discord_quest_notify_sent WHERE guildId = ? AND questId = ?')
+    .get(guildId, String(questId));
+  if (byId) return true;
+
+  // Chống gửi trùng các Quest đã gửi trước đó bằng ID backfill (chỉ so nếu gửi trong vòng 21 ngày gần nhất)
+  const norm = normalizeTitleKey(title);
+  if (norm && norm.length >= 4) {
+    const cutoff = Date.now() - 21 * 24 * 60 * 60_000;
+    const recent = db.prepare('SELECT title FROM discord_quest_notify_sent WHERE guildId = ? AND sentAt >= ?')
+      .all(guildId, cutoff);
+    for (const r of recent) {
+      if (normalizeTitleKey(r.title) === norm) return true;
+    }
+  }
+  return false;
 }
 
 function markQuestSent(guildId, questId, title = '') {
@@ -77,26 +103,40 @@ function countSentQuests(guildId) {
 }
 
 function formatTaskLabel(taskName, targetSeconds) {
-  const mins = targetSeconds ? Math.max(1, Math.round(targetSeconds / 60)) : null;
+  const secs = Number(targetSeconds) || 0;
+  const timeLabel = secs >= 60
+    ? `${Math.max(1, Math.round(secs / 60))} phút`
+    : (secs > 0 ? `${secs} giây` : null);
   const map = {
-    WATCH_VIDEO: mins ? `Xem video quảng bá (${mins} phút)` : 'Xem video quảng bá trên Discord',
-    WATCH_VIDEO_ON_MOBILE: mins ? `Xem video trên điện thoại (${mins} phút)` : 'Xem video trên Discord Mobile',
-    PLAY_ON_DESKTOP: mins ? `Chơi game trên PC (${mins} phút)` : 'Chơi game trên PC',
-    PLAY_ON_XBOX: mins ? `Chơi game trên Xbox (${mins} phút)` : 'Chơi game trên Xbox',
-    PLAY_ON_PLAYSTATION: mins ? `Chơi game trên PlayStation (${mins} phút)` : 'Chơi game trên PlayStation',
-    STREAM_ON_DESKTOP: mins ? `Stream game trong Voice (${mins} phút)` : 'Stream game cho bạn bè xem',
-    PLAY_ACTIVITY: mins ? `Chơi Discord Activity (${mins} phút)` : 'Chơi Discord Activity',
+    WATCH_VIDEO: timeLabel ? `Xem video quảng bá (${timeLabel})` : 'Xem video quảng bá trên Discord',
+    WATCH_VIDEO_ON_MOBILE: timeLabel ? `Xem video trên điện thoại (${timeLabel})` : 'Xem video trên Discord Mobile',
+    PLAY_ON_DESKTOP: timeLabel ? `Chơi game trên PC (${timeLabel})` : 'Chơi game trên PC',
+    PLAY_ON_XBOX: timeLabel ? `Chơi game trên Xbox (${timeLabel})` : 'Chơi game trên Xbox',
+    PLAY_ON_PLAYSTATION: timeLabel ? `Chơi game trên PlayStation (${timeLabel})` : 'Chơi game trên PlayStation',
+    STREAM_ON_DESKTOP: timeLabel ? `Stream game trong Voice (${timeLabel})` : 'Stream game cho bạn bè xem',
+    PLAY_ACTIVITY: timeLabel ? `Chơi Discord Activity (${timeLabel})` : 'Chơi Discord Activity',
     ACHIEVEMENT_IN_ACTIVITY: 'Hoàn thành mốc thành tích trong Activity',
     ACHIEVEMENT_IN_GAME: 'Hoàn thành mục tiêu trong game'
   };
-  return map[taskName] || (mins ? `Hoàn thành nhiệm vụ (${mins} phút)` : 'Xem chi tiết trong Discord Quests');
+  return map[taskName] || (timeLabel ? `Hoàn thành nhiệm vụ (${timeLabel})` : 'Xem chi tiết trong Discord Quests');
 }
 
 function buildAssetUrl(questId, assetHash) {
   if (!assetHash || typeof assetHash !== 'string') return null;
   if (/^https?:\/\//i.test(assetHash)) return assetHash;
   const clean = assetHash.replace(/^\/+/, '');
+  // Bỏ qua file .webm/.mp4 vì Embed image chỉ hiển thị ảnh tĩnh/GIF
+  if (/\.(webm|mp4)$/i.test(clean)) return null;
   return `https://cdn.discordapp.com/quests/${questId}/${clean}`;
+}
+
+function isRegionEligibleForVn(regionEntry) {
+  if (!regionEntry || typeof regionEntry !== 'object') return true;
+  const inc = Array.isArray(regionEntry.regions?.include) ? regionEntry.regions.include : [];
+  const exc = Array.isArray(regionEntry.regions?.exclude) ? regionEntry.regions.exclude : [];
+  if (exc.includes('VN')) return false;
+  if (regionEntry.is_global || inc.length === 0) return true;
+  return inc.includes('VN');
 }
 
 /**
@@ -123,9 +163,9 @@ function normalizeQuestEntry(raw) {
   let rewardText = raw.reward || '';
   if (!rewardText && Array.isArray(rewardsList) && rewardsList.length) {
     const parts = rewardsList.map((r) => {
+      if (r?.orb_quantity) return `${Number(r.orb_quantity).toLocaleString('vi-VN')} Discord Orbs`;
       if (r?.messages?.name_with_article) return r.messages.name_with_article;
       if (r?.messages?.name) return r.messages.name;
-      if (r?.orb_quantity) return `${Number(r.orb_quantity).toLocaleString('vi-VN')} Discord Orbs`;
       if (r?.name) return r.name;
       return null;
     }).filter(Boolean);
@@ -165,19 +205,41 @@ function normalizeQuestEntry(raw) {
   };
 }
 
+async function fetchRegionMap() {
+  const map = new Map();
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8_000);
+    const res = await fetch(QUEST_REGIONS_URL, {
+      headers: { 'User-Agent': 'GZW-Discord-Bot/3.0', Accept: 'application/json' },
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+    if (!res.ok) return map;
+    const json = await res.json();
+    const list = Array.isArray(json?.quests) ? json.quests : (Array.isArray(json) ? json : []);
+    for (const item of list) {
+      if (item && item.id != null) map.set(String(item.id), item);
+    }
+  } catch { /* bỏ qua nếu không lấy được regions */ }
+  return map;
+}
+
 /**
- * Tải danh sách Discord Quests đang hoạt động (cache 5 phút tránh gọi lặp quá nhanh).
+ * Tải danh sách Discord Quests đang hoạt động thời gian thực (cache 4 phút tránh gọi lặp quá nhanh).
  */
 async function fetchActiveDiscordQuests({ force = false } = {}) {
   const now = Date.now();
-  if (!force && cachedQuests.length && now - lastFeedFetchAt < 5 * 60_000) {
+  if (!force && cachedQuests.length && now - lastFeedFetchAt < 4 * 60_000) {
     return cachedQuests.filter((q) => !q.expiresAt || q.expiresAt > now);
   }
+
+  const regionMap = await fetchRegionMap();
 
   for (const url of QUEST_FEED_URLS) {
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 10_000);
+      const timer = setTimeout(() => controller.abort(), 14_000);
       const res = await fetch(url, {
         headers: { 'User-Agent': 'GZW-Discord-Bot/3.0', Accept: 'application/json' },
         signal: controller.signal
@@ -188,15 +250,31 @@ async function fetchActiveDiscordQuests({ force = false } = {}) {
       const rawList = Array.isArray(json)
         ? json
         : (Array.isArray(json?.quests) ? json.quests : Object.values(json || {}));
-      const normalized = rawList
-        .map(normalizeQuestEntry)
-        .filter((q) => q && (!q.expiresAt || q.expiresAt > now));
 
-      normalized.sort((a, b) => (b.startsAt || 0) - (a.startsAt || 0));
-      if (normalized.length) {
-        cachedQuests = normalized;
+      const filtered = [];
+      const seenCampaign = new Set();
+      for (const raw of rawList) {
+        const q = normalizeQuestEntry(raw);
+        if (!q) continue;
+        // Bỏ quest đã hết hạn, chưa bắt đầu hoặc quest test nội bộ của Discord (hết hạn > 1 năm như 2030)
+        if (!q.expiresAt || q.expiresAt <= now) continue;
+        if (q.startsAt && q.startsAt > now) continue;
+        if (q.expiresAt - now > ONE_YEAR_MS) continue;
+        // Lọc theo vùng Việt Nam / Global (tránh spam bản dịch Ba Lan/Nhật/Tây Ban Nha riêng khu vực khác)
+        const reg = regionMap.get(q.id);
+        if (reg && !isRegionEligibleForVn(reg)) continue;
+
+        const dedupeKey = `${normalizeTitleKey(q.title)}::${q.rewardText.toLowerCase()}`;
+        if (seenCampaign.has(dedupeKey)) continue;
+        seenCampaign.add(dedupeKey);
+        filtered.push(q);
+      }
+
+      filtered.sort((a, b) => (b.startsAt || 0) - (a.startsAt || 0));
+      if (filtered.length) {
+        cachedQuests = filtered;
         lastFeedFetchAt = now;
-        return normalized;
+        return filtered;
       }
     } catch { /* thử nguồn dự phòng tiếp theo */ }
   }
@@ -257,9 +335,9 @@ function buildQuestNotificationPayload(client, guild, quest, { roleId = null, is
 }
 
 /**
- * Quét & đẩy các Discord Quest mới cho 1 server (hoặc tất cả server đã bật).
+ * Quét & đẩy các Discord Quest mới cho 1 server (tự động gửi các Quest mới nhất, chống spam).
  */
-async function checkAndNotifyGuild(client, guildId, { forceFeed = false, maxPerRun = 3 } = {}) {
+async function checkAndNotifyGuild(client, guildId, { forceFeed = false, maxPerRun = 10 } = {}) {
   const settings = getSettings(guildId);
   if (!settings.enabled || !settings.channelId) return { sent: 0, totalActive: 0 };
 
@@ -273,7 +351,7 @@ async function checkAndNotifyGuild(client, guildId, { forceFeed = false, maxPerR
   const active = await fetchActiveDiscordQuests({ force: forceFeed });
   saveSettings(guildId, { lastCheckedAt: Date.now() });
 
-  const unseen = active.filter((q) => !isQuestSent(guildId, q.id));
+  const unseen = active.filter((q) => !isQuestSent(guildId, q.id, q.title));
   const toSend = unseen.slice(0, maxPerRun);
   let sent = 0;
 
@@ -284,6 +362,9 @@ async function checkAndNotifyGuild(client, guildId, { forceFeed = false, maxPerR
     if (ok) {
       markQuestSent(guildId, quest.id, quest.title);
       sent += 1;
+      if (toSend.length > 1) {
+        await new Promise((r) => setTimeout(r, 900));
+      }
     }
   }
 
@@ -295,14 +376,14 @@ async function runCheckAllGuilds(client) {
   if (!rows.length) return;
   await fetchActiveDiscordQuests({ force: true }).catch(() => {});
   for (const r of rows) {
-    await checkAndNotifyGuild(client, r.guildId, { forceFeed: false, maxPerRun: 3 }).catch(() => {});
+    await checkAndNotifyGuild(client, r.guildId, { forceFeed: false, maxPerRun: 8 }).catch(() => {});
   }
 }
 
 function startScheduler(client) {
   if (schedulerTimer) clearInterval(schedulerTimer);
-  // Quét lần đầu sau 25 giây khi bot ổn định, sau đó lặp mỗi 15 phút
-  setTimeout(() => runCheckAllGuilds(client).catch(() => {}), 25_000).unref();
+  // Quét lần đầu sau 20 giây khi bot ổn định, sau đó lặp tự động mỗi 10 phút
+  setTimeout(() => runCheckAllGuilds(client).catch(() => {}), 20_000).unref();
   schedulerTimer = setInterval(() => {
     runCheckAllGuilds(client).catch(() => {});
   }, CHECK_INTERVAL_MS);

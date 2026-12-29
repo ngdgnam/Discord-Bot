@@ -11,6 +11,7 @@ const party = require('../../services/partyGames');
 const jade = require('../../services/jadeCutting');
 const jadeCfg = require('../../config/jadeConfig');
 const walletAdapter = require('../../utils/walletAdapter');
+const miniHub = require('../../services/gzwMiniGamesHub');
 const { isSuper } = require('../../services/superAdmin');
 const { GZW_COLORS, gzwEmbed } = require('../../services/theme');
 
@@ -357,9 +358,78 @@ module.exports = {
         { name: '🌱 Dễ (+40 Coin)', value: 'easy' },
         { name: '⚖️ Thường (+75 Coin)', value: 'normal' },
         { name: '🔥 Khó (+120 Coin)', value: 'hard' }
-      ))),
+      )))
+    // ===== GZW MINIGAMES & EXPLORATION HUB (20 MINIGAMES) =====
+    .addSubcommandGroup((grp) => grp
+      .setName('mini')
+      .setDescription('🕹️ Kho 20 Minigame Tương Tác & Phiêu Lưu GZW nhận Zeus Coin!')
+      .addSubcommand((s) => s.setName('2048').setDescription('🔢 Chơi GZW 2048 tương tác 4×4 bằng nút bấm nhận Zeus Coin'))
+      .addSubcommand((s) => s.setName('minesweeper').setDescription('💣 Chơi Dò Mìn (Minesweeper) lưới ẩn nhận Zeus Coin')
+        .addStringOption((o) => o.setName('do-kho').setDescription('Chọn độ khó').addChoices(
+          { name: '🌱 Dễ (6×6 • 6 mìn)', value: 'easy' },
+          { name: '⚖️ Thường (7×7 • 10 mìn)', value: 'medium' },
+          { name: '🔥 Khó (8×8 • 14 mìn)', value: 'hard' }
+        )))
+      .addSubcommand((s) => s.setName('bingo').setDescription('🎱 Chơi GZW Bingo 5×5 rút bóng trực tiếp nhận thưởng lớn'))
+      .addSubcommand((s) => s.setName('bombparty').setDescription('💣 Chơi BombParty: nối từ cực nhanh trước khi bom nổ!'))
+      .addSubcommand((s) => s.setName('hangman').setDescription('🪢 Chơi Hangman: đoán chữ giải cứu trước khi hết 6 mạng'))
+      .addSubcommand((s) => s.setName('guess').setDescription('🔍 Đoán Phim / Anime qua Emoji (Solo hoặc Đấu Trường Multiplayer)')
+        .addStringOption((o) => o.setName('che-do').setDescription('Chế độ chơi').addChoices(
+          { name: '🔍 Solo Play (1 vòng)', value: 'play' },
+          { name: '🏁 Multiplayer Match (3 vòng đua tốc độ)', value: 'match' }
+        )))
+      .addSubcommand((s) => s.setName('album').setDescription('🎵 Đoán Album & Ca Sĩ âm nhạc nổi tiếng (V-Pop, US-UK, K-Pop)'))
+      .addSubcommand((s) => s.setName('quiz').setDescription('🧠 Đấu Trường Quiz nhanh 3 câu hỏi nhận tới +450 Zeus Coin'))
+      .addSubcommand((s) => s.setName('adventure-play').setDescription('🗺️ Chọn chơi 1 trong 12 Minigame Khám Phá & Phiêu Lưu GZW!')
+        .addStringOption((o) => o.setName('tro-choi').setDescription('Chọn minigame phiêu lưu muốn chơi').setRequired(true)
+          .addChoices(...miniHub.ADVENTURE_GAMES.map((g) => ({ name: g.name, value: g.id })))))
+      .addSubcommand((s) => s.setName('crocodile').setDescription('🐊 Chơi Khám Răng Cá Sấu 12 răng — càng bấm sâu thưởng càng khủng!'))
+      .addSubcommand((s) => s.setName('turbotac').setDescription('⚡ Chơi TurboTac 3×3 vô cực (chỉ giữ 3 quân, không bao giờ hòa!)')
+        .addUserOption((o) => o.setName('doi-thu').setDescription('Thách đấu bạn bè (bỏ trống = đấu GZW AI)')))
+      .addSubcommand((s) => s.setName('chance-dice').setDescription('🎲 Chơi Xúc Xắc May Rủi cược tới 1 Tỷ Zeus Coin (Đấu Dealer / Tài Xỉu / Số)')
+        .addStringOption((o) => o.setName('cua').setDescription('Chọn cửa cược').addChoices(
+          { name: '⚔️ Đấu điểm Dealer (x2)', value: 'duel' },
+          { name: '📈 Tài 4–6 (x1.95)', value: 'high' },
+          { name: '📉 Xỉu 1–3 (x1.95)', value: 'low' },
+          { name: '⚀ Số 1 chính xác (x5)', value: '1' },
+          { name: '⚁ Số 2 chính xác (x5)', value: '2' },
+          { name: '⚂ Số 3 chính xác (x5)', value: '3' },
+          { name: '⚃ Số 4 chính xác (x5)', value: '4' },
+          { name: '⚄ Số 5 chính xác (x5)', value: '5' },
+          { name: '⚅ Số 6 chính xác (x5)', value: '6' }
+        ))
+        .addIntegerOption((o) => o.setName('cuoc').setDescription('Số Zeus Coin cược (0 = chơi vui, tối đa 1 Tỷ)').setMinValue(0).setMaxValue(1000000000)))
+      .addSubcommand((s) => s.setName('guess-number').setDescription('🔢 Chơi Đoán Số Bí Mật hoặc (Admin) cài đặt Kênh Đoán Số tự động')
+        .addStringOption((o) => o.setName('che-do').setDescription('Chế độ chơi').addChoices(
+          { name: '🎮 Chơi Solo ngay tại đây', value: 'solo' },
+          { name: '📺 (Admin) Bật Kênh Đoán Số tự động', value: 'setup' },
+          { name: '🔕 (Admin) Tắt Kênh Đoán Số tại kênh này', value: 'off' }
+        ))
+        .addIntegerOption((o) => o.setName('toi-da').setDescription('Số lớn nhất (mặc định 100)').setMinValue(10).setMaxValue(10000)))
+      .addSubcommand((s) => s.setName('question').setDescription('❓ Đấu Trường Hỏi Đáp Chuyên Đề: Genshin Impact, Anime, Game & Khoa học')
+        .addStringOption((o) => o.setName('chu-de').setDescription('Chọn chủ đề câu hỏi').addChoices(
+          { name: '✨ Genshin Impact', value: 'genshin' },
+          { name: '🎌 Anime & Manga', value: 'anime' },
+          { name: '🎮 Thế Giới Game', value: 'gaming' },
+          { name: '🔬 Khoa Học & Vũ Trụ', value: 'science' },
+          { name: '🌐 Tổng hợp tất cả', value: 'all' },
+          { name: '📚 Xem danh sách chủ đề', value: 'categories' }
+        )))
+      .addSubcommand((s) => s.setName('trivia-rank').setDescription('🏆 Xem Trivia Leaderboard, Trivia Rank cá nhân hoặc (Admin) Reset BXH')
+        .addStringOption((o) => o.setName('hanh-dong').setDescription('Chọn chức năng').addChoices(
+          { name: '🏆 Bảng Xếp Hạng Trivia Server', value: 'leaderboard' },
+          { name: '🧠 Xem Hạng Trivia Cá Nhân', value: 'rank' },
+          { name: '🧹 (Admin) Reset Bảng Xếp Hạng Trivia', value: 'reset' }
+        ))
+        .addUserOption((o) => o.setName('user').setDescription('Thành viên muốn xem hạng (khi chọn Xem Hạng)')))
+      .addSubcommand((s) => s.setName('stats').setDescription('📊 Xem thống kê thành tích & Zeus Coin từ kho Minigames Hub')
+        .addUserOption((o) => o.setName('user').setDescription('Thành viên muốn xem (bỏ trống = bạn)')))),
 
   async execute(interaction, client) {
+    const group = interaction.options.getSubcommandGroup(false);
+    if (group === 'mini') {
+      return miniHub.handleMiniSubcommand(interaction, client);
+    }
     const sub = interaction.options.getSubcommand();
     if (sub === 'play') return soloQuiz(interaction);
     if (sub === 'duel') return duel(interaction);

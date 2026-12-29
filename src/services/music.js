@@ -2,7 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { PassThrough } = require('stream');
+const { PassThrough, Transform } = require('stream');
 const { spawn, execFile } = require('child_process');
 const {
   ActionRowBuilder,
@@ -12,6 +12,7 @@ const {
 } = require('discord.js');
 const db = require('../database/db');
 const { GZW_COLORS, gzwEmbed } = require('./theme');
+const lavalink = require('./lavalink');
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS music_sessions (
@@ -45,9 +46,22 @@ const DIRECT_URL_TTL_MS = 3.5 * 60 * 60_000; // URL âm thanh YouTube dùng lạ
 const POSITION_SYNC_MS = 4_000;
 const PCM_BUFFER_BYTES = 4 * 1024 * 1024; // ~21 giây PCM 48kHz stereo đệm sẵn trong RAM chống rớt mạng
 const STREAM_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36';
-const YTDLP_PLAYER_CLIENTS = ['tv', 'android_vr', 'ios', 'mweb', 'web_safari', 'default'];
+const YTDLP_PLAYER_CLIENTS = ['android_vr', 'tv', 'ios', 'mweb', 'web_safari', 'default'];
 const PYI_ERROR_RE = /PYI-\d+:ERROR|Failed to extract|decompression resulted in return code/i;
 const YT_BLOCKED_RE = /Sign in to confirm you.?re not a bot|HTTP Error 403|Forbidden|403|Unable to download|Video unavailable/i;
+const YT_BOTCHECK_RE = /Sign in to confirm you.?re not a bot/i;
+const INVIDIOUS_INSTANCES = [
+  'https://inv.nadeko.net',
+  'https://yewtu.be',
+  'https://iv.ggtyler.dev',
+  'https://invidious.nerdvpn.de'
+];
+const PIPED_INSTANCES = [
+  'https://pipedapi.kavin.rocks',
+  'https://pipedapi.adminforge.de',
+  'https://api.piped.private.coffee'
+];
+let youtubeIpBlockedUntil = 0;
 
 const AUDIO_FILTERS = {
   off: { label: 'Mặc định (Tắt)', emoji: '🎵', af: null },
@@ -109,7 +123,8 @@ function buildYtDlpBaseArgs(playerClient = null) {
     '--no-warnings',
     '--force-ipv4',
     '--geo-bypass',
-    '--no-check-certificates'
+    '--no-check-certificates',
+    '--js-runtimes', `node:${process.execPath}`
   ];
   const ffmpegBin = getFfmpegBin();
   if (ffmpegBin && ffmpegBin !== 'ffmpeg') {
@@ -332,7 +347,7 @@ function execYtDlpDirectUrlOnce(binPath, url, playerClient) {
   return new Promise((resolve, reject) => {
     const args = [
       ...buildYtDlpBaseArgs(playerClient),
-      '-f', 'bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio/best',
+      '-f', 'bestaudio[protocol^=http][protocol!=m3u8_native][ext=webm]/bestaudio[protocol^=http][protocol!=m3u8_native][ext=m4a]/bestaudio[protocol^=http]/bestaudio/best',
       '--print', '%(url)s\n%(http_headers)j',
       url
     ];
@@ -356,15 +371,73 @@ function execYtDlpDirectUrlOnce(binPath, url, playerClient) {
   });
 }
 
+async function resolveViaInvidiousOrPiped(videoId) {
+  if (!videoId) return null;
+  // 1. Thử Piped API (trả về direct audioStreams có proxy sẵn, không bị chặn IP VPS)
+  for (const base of PIPED_INSTANCES) {
+    try {
+      const controller = new AbortController();
+      const t = setTimeout(() => controller.abort(), 5_000);
+      const res = await fetch(`${base}/streams/${encodeURIComponent(videoId)}`, {
+        headers: { 'User-Agent': STREAM_USER_AGENT, Accept: 'application/json' },
+        signal: controller.signal
+      });
+      clearTimeout(t);
+      if (!res.ok) continue;
+      const data = await res.json();
+      const audioStreams = (data?.audioStreams || [])
+        .filter((s) => s?.url && /^https?:\/\//i.test(s.url))
+        .sort((a, b) => (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0));
+      if (audioStreams.length) {
+        return { url: audioStreams[0].url, source: `piped:${base}` };
+      }
+    } catch { /* thử instance tiếp theo */ }
+  }
+
+  // 2. Thử Invidious API (local=true giúp proxy luồng qua instance, không dính IP VPS)
+  for (const base of INVIDIOUS_INSTANCES) {
+    try {
+      const controller = new AbortController();
+      const t = setTimeout(() => controller.abort(), 5_000);
+      const res = await fetch(`${base}/api/v1/videos/${encodeURIComponent(videoId)}?fields=adaptiveFormats`, {
+        headers: { 'User-Agent': STREAM_USER_AGENT, Accept: 'application/json' },
+        signal: controller.signal
+      });
+      clearTimeout(t);
+      if (!res.ok) continue;
+      const data = await res.json();
+      const audioFormats = (data?.adaptiveFormats || [])
+        .filter((f) => String(f?.type || '').startsWith('audio/') && f?.url)
+        .sort((a, b) => (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0));
+      if (audioFormats.length) {
+        const rawUrl = audioFormats[0].url;
+        const proxied = rawUrl.startsWith('/') ? `${base}${rawUrl}` : rawUrl;
+        return { url: proxied, source: `invidious:${base}` };
+      }
+    } catch { /* thử instance tiếp theo */ }
+  }
+  return null;
+}
+
 async function execYtDlpDirectUrl(binPath, url) {
   let lastErr = null;
   let repaired = false;
   let activeBin = binPath;
+  let botCheckHits = 0;
+  const hasCookies = Boolean(getCookiesPath());
   for (const client of YTDLP_PLAYER_CLIENTS) {
     try {
       return await execYtDlpDirectUrlOnce(activeBin, url, client);
     } catch (err) {
       lastErr = err;
+      if (YT_BOTCHECK_RE.test(err?.message || '') && !hasCookies) {
+        botCheckHits += 1;
+        // Nếu 2 client mạnh nhất (android_vr + tv) đều bị YouTube chặn IP VPS -> thoát sớm ngay để chuyển sang Piped/SoundCloud (không phí 30s!)
+        if (botCheckHits >= 2) {
+          youtubeIpBlockedUntil = Date.now() + 30 * 60_000;
+          break;
+        }
+      }
       if (!repaired && PYI_ERROR_RE.test(err?.message || '')) {
         repaired = true;
         activeBin = await ensureYtDlpBin({ forceRedownload: true }).catch(() => activeBin);
@@ -409,6 +482,36 @@ function extractYouTubeId(url) {
 }
 
 const queues = new Map(); // guildId -> QueueState
+
+// Nhận sự kiện TrackEnd / TrackException từ Lavalink v4 để tự động chuyển bài tiếp theo
+lavalink.on('lavalinkEvent', (evt) => {
+  const state = queues.get(String(evt.guildId || ''));
+  if (!state || state.backend !== 'lavalink' || state.manualStop) return;
+  if (evt.type === 'TrackEndEvent') {
+    const reason = String(evt.reason || '').toLowerCase();
+    if (reason === 'replaced' || reason === 'stopped') return;
+    handleTrackEnd(state, {
+      fromError: reason === 'loadfailed',
+      cleanFinish: reason === 'finished'
+    }).catch((err) => {
+      console.error('⚠️ [music-lavalink-end]', err?.message || err);
+    });
+  } else if (evt.type === 'TrackExceptionEvent') {
+    const msg = evt.exception?.message || 'Lavalink track exception';
+    recordMusicError(state.guildId, `Lavalink: ${msg}`);
+    console.warn('⚠️ [music-lavalink-exc]', msg);
+  } else if (evt.type === 'WebSocketClosedEvent' && Number(evt.code) === 4017 && state.current) {
+    // Node Lavalink chưa hỗ trợ Discord DAVE (4017) -> tự động chuyển bài đang phát sang động cơ cục bộ có DAVE E2EE (SoundCloud/OggOpus)!
+    const track = state.current;
+    const pos = getPlaybackPositionSec(state);
+    state.backend = 'local';
+    lavalink.destroyPlayer(state.guild, state.guildId).catch(() => {});
+    console.warn(`🔄 [music-dave-fallback] Node Lavalink báo 4017 (thiếu DAVE) -> tự chuyển "${track.title}" sang DAVE cục bộ!`);
+    playTrack(state, track, { startSec: pos, silent: true, preservePaused: state.paused, isAutoHeal: true }).catch((err) => {
+      console.error('⚠️ [music-dave-fallback-fail]', err?.message || err);
+    });
+  }
+});
 
 function formatDuration(seconds) {
   const s = Math.max(0, Math.floor(Number(seconds) || 0));
@@ -464,6 +567,10 @@ function countVoiceListeners(guild, voiceChannelId, botId = null) {
 
 function getPlaybackPositionSec(state) {
   if (!state || !state.current) return 0;
+  if (state.backend === 'lavalink') {
+    const lvPos = lavalink.getPositionSec(state.guildId);
+    if (lvPos > 0) return state.current.durationSec > 0 ? Math.min(state.current.durationSec, lvPos) : lvPos;
+  }
   const base = Math.max(0, Number(state.trackSeekOffsetSec) || 0);
   if (state.resource && Number.isFinite(state.resource.playbackDuration) && state.resource.playbackDuration > 0) {
     const pos = Math.floor(base + state.resource.playbackDuration / 1000);
@@ -618,7 +725,7 @@ function createQueueState(guildId, textChannelId, voiceChannelId) {
     history: [],
     volume: 80,
     loopMode: 'off', // 'off' | 'track' | 'queue'
-    autoplay: false,
+    autoplay: true,
     paused: false,
     manualStop: false,
     skipRequested: false,
@@ -665,16 +772,27 @@ function destroyQueue(guildId, { clearPersist = true } = {}) {
     if (clearPersist) clearPersistedSession(guildId);
     return false;
   }
+  const voice247 = require('./voice247');
+  const keepAnchored = voice247.isAnchored(guildId, state.voiceChannelId);
   state.manualStop = true;
   if (state.idleTimer) clearTimeout(state.idleTimer);
   if (state.aloneTimer) clearTimeout(state.aloneTimer);
   if (state.syncTimer) clearInterval(state.syncTimer);
   if (state.reconnectTimer) clearTimeout(state.reconnectTimer);
   killStreamProcesses(state);
+  if (state.backend === 'lavalink') {
+    lavalink.destroyPlayer(state.guild, guildId, { keepVoice: keepAnchored }).catch(() => {});
+  }
   try { state.player.stop(true); } catch { /* bỏ qua */ }
-  try { state.connection?.destroy(); } catch { /* bỏ qua */ }
+  if (!keepAnchored) {
+    try { state.connection?.destroy(); } catch { /* bỏ qua */ }
+  }
+  const clientRef = state.client;
   queues.delete(guildId);
   if (clearPersist) clearPersistedSession(guildId);
+  if (keepAnchored && clientRef) {
+    voice247.resumeAfterMusic(clientRef, guildId).catch(() => {});
+  }
   return true;
 }
 
@@ -802,11 +920,32 @@ function waitForFirstAudioChunk(stream, proc, timeoutMs = 10_000) {
   });
 }
 
+function buildFfmpegAudioFilters(state) {
+  const parts = [];
+  const volRatio = Math.max(0.01, Math.min(1.5, (Number(state?.volume) || 80) / 100));
+  if (Math.abs(volRatio - 1) > 0.01) {
+    parts.push(`volume=${volRatio.toFixed(2)}`);
+  }
+  const filterSpec = AUDIO_FILTERS[state?.filter || 'off']?.af;
+  if (filterSpec) parts.push(filterSpec);
+  return parts.length ? parts.join(',') : null;
+}
+
+function createAudioByteCounter(state) {
+  return new Transform({
+    highWaterMark: PCM_BUFFER_BYTES,
+    transform(chunk, _enc, cb) {
+      state.lastStreamBytes = (state.lastStreamBytes || 0) + chunk.length;
+      cb(null, chunk);
+    }
+  });
+}
+
 function spawnBufferedFfmpeg(state, directUrl, startSec = 0, httpHeaders = null) {
-  const { voice } = ensureLibs();
   const ffmpegBin = getFfmpegBin();
   const userAgent = httpHeaders?.['User-Agent'] || httpHeaders?.['user-agent'] || STREAM_USER_AGENT;
   const args = [
+    '-protocol_whitelist', 'file,http,https,tcp,tls,crypto',
     '-reconnect', '1',
     '-reconnect_streamed', '1',
     '-reconnect_on_network_error', '1',
@@ -816,19 +955,24 @@ function spawnBufferedFfmpeg(state, directUrl, startSec = 0, httpHeaders = null)
   ];
   if (httpHeaders && typeof httpHeaders === 'object') {
     const headerLines = Object.entries(httpHeaders)
-      .filter(([k, v]) => v && !/^user-agent$/i.test(k))
+      .filter(([k, v]) => v && !/^(user-agent|accept-encoding|host|connection|content-length)$/i.test(k))
       .map(([k, v]) => `${k}: ${v}`)
       .join('\r\n');
     if (headerLines) args.push('-headers', `${headerLines}\r\n`);
   }
   if (startSec >= 1) args.push('-ss', String(startSec));
   args.push('-i', directUrl, '-vn');
-  const filterSpec = AUDIO_FILTERS[state.filter || 'off']?.af;
-  if (filterSpec) args.push('-af', filterSpec);
+  const af = buildFfmpegAudioFilters(state);
+  if (af) args.push('-af', af);
+  // Mã hoá Ogg/Opus trực tiếp bằng libopus C của FFmpeg (không tốn CPU opusscript JS & không xung đột VolumeTransformer!)
   args.push(
-    '-f', 's16le',
+    '-c:a', 'libopus',
+    '-b:a', '128k',
+    '-vbr', 'on',
+    '-application', 'audio',
     '-ar', '48000',
     '-ac', '2',
+    '-f', 'ogg',
     '-loglevel', 'error',
     'pipe:1'
   );
@@ -837,11 +981,10 @@ function spawnBufferedFfmpeg(state, directUrl, startSec = 0, httpHeaders = null)
   state.ffmpegProcess = ff;
   state.lastStreamBytes = 0;
 
-  // Bộ đệm PCM 4MB (~21s âm thanh trong RAM) giúp phát mượt xuyên suốt lúc mạng chập chờn / tự nối lại HTTP
-  const pcmBuffer = new PassThrough({ highWaterMark: PCM_BUFFER_BYTES });
-  state.pcmBuffer = pcmBuffer;
-  ff.stdout.on('data', (chunk) => { state.lastStreamBytes = (state.lastStreamBytes || 0) + chunk.length; });
-  ff.stdout.pipe(pcmBuffer);
+  // Một luồng Transform duy nhất (không gắn đồng thời ff.stdout.on('data') + pipe gây race condition!)
+  const audioBuffer = createAudioByteCounter(state);
+  state.pcmBuffer = audioBuffer;
+  ff.stdout.pipe(audioBuffer);
 
   let ffErr = '';
   ff.stderr.on('data', (c) => { if (ffErr.length < 512) ffErr += c.toString(); });
@@ -849,26 +992,22 @@ function spawnBufferedFfmpeg(state, directUrl, startSec = 0, httpHeaders = null)
   ff.on('close', (code) => {
     if (state.ffmpegProcess === ff) state.ffmpegProcess = null;
     if (code && code !== 0 && !ff.killed && ffErr.trim()) {
+      recordMusicError(state.guildId, `ffmpeg: ${ffErr.trim().split('\n')[0]}`);
       console.error('⚠️ [music-ffmpeg-stream]', ffErr.trim().split('\n')[0]);
     }
   });
-  pcmBuffer.on('close', () => {
+  audioBuffer.on('close', () => {
     if (!ff.killed) {
       try { ff.kill('SIGKILL'); } catch { /* bỏ qua */ }
     }
   });
-  pcmBuffer.on('error', () => {});
+  audioBuffer.on('error', () => {});
   ff.stdout.on('error', (err) => console.error('⚠️ [music-ffmpeg-out]', err?.message || err));
 
-  const resource = voice.createAudioResource(pcmBuffer, {
-    inputType: voice.StreamType.Raw,
-    inlineVolume: true
-  });
-  return { resource, stream: pcmBuffer, proc: ff };
+  return { stream: audioBuffer, proc: ff };
 }
 
-function spawnYtDlpToFfmpegPipe(state, trackUrl, startSec = 0, { playerClient = 'tv', binPathOverride = null } = {}) {
-  const { voice } = ensureLibs();
+function spawnYtDlpToFfmpegPipe(state, trackUrl, startSec = 0, { playerClient = 'android_vr', binPathOverride = null } = {}) {
   const ffmpegBin = getFfmpegBin();
   const binPath = binPathOverride || ytDlpBinReady || getYtDlpBinPath();
 
@@ -886,20 +1025,29 @@ function spawnYtDlpToFfmpegPipe(state, trackUrl, startSec = 0, { playerClient = 
 
   const ffArgs = ['-i', 'pipe:0', '-vn'];
   if (startSec >= 1) ffArgs.push('-ss', String(startSec));
-  const filterSpec = AUDIO_FILTERS[state.filter || 'off']?.af;
-  if (filterSpec) ffArgs.push('-af', filterSpec);
-  ffArgs.push('-f', 's16le', '-ar', '48000', '-ac', '2', '-loglevel', 'error', 'pipe:1');
+  const af = buildFfmpegAudioFilters(state);
+  if (af) ffArgs.push('-af', af);
+  ffArgs.push(
+    '-c:a', 'libopus',
+    '-b:a', '128k',
+    '-vbr', 'on',
+    '-application', 'audio',
+    '-ar', '48000',
+    '-ac', '2',
+    '-f', 'ogg',
+    '-loglevel', 'error',
+    'pipe:1'
+  );
 
   const ff = spawn(ffmpegBin, ffArgs, { stdio: ['pipe', 'pipe', 'pipe'], env });
   state.ffmpegProcess = ff;
   state.lastStreamBytes = 0;
   state.lastPipeStderr = '';
 
-  const pcmBuffer = new PassThrough({ highWaterMark: PCM_BUFFER_BYTES });
-  state.pcmBuffer = pcmBuffer;
+  const audioBuffer = createAudioByteCounter(state);
+  state.pcmBuffer = audioBuffer;
   yt.stdout.pipe(ff.stdin);
-  ff.stdout.on('data', (chunk) => { state.lastStreamBytes = (state.lastStreamBytes || 0) + chunk.length; });
-  ff.stdout.pipe(pcmBuffer);
+  ff.stdout.pipe(audioBuffer);
 
   let stderrBuf = '';
   yt.stderr.on('data', (c) => {
@@ -921,8 +1069,8 @@ function spawnYtDlpToFfmpegPipe(state, trackUrl, startSec = 0, { playerClient = 
   yt.stdout.on('error', () => {});
   ff.stdin.on('error', () => {});
   ff.stdout.on('error', () => {});
-  pcmBuffer.on('error', () => {});
-  pcmBuffer.on('close', () => {
+  audioBuffer.on('error', () => {});
+  audioBuffer.on('close', () => {
     for (const p of [yt, ff]) {
       if (!p.killed) {
         try { p.kill('SIGKILL'); } catch { /* bỏ qua */ }
@@ -941,11 +1089,7 @@ function spawnYtDlpToFfmpegPipe(state, trackUrl, startSec = 0, { playerClient = 
     if (state.ffmpegProcess === ff) state.ffmpegProcess = null;
   });
 
-  const resource = voice.createAudioResource(pcmBuffer, {
-    inputType: voice.StreamType.Raw,
-    inlineVolume: true
-  });
-  return { resource, stream: pcmBuffer, proc: ff };
+  return { stream: audioBuffer, proc: ff };
 }
 
 /**
@@ -967,53 +1111,104 @@ async function createTrackResource(state, track, startSec = 0, { cachedDirectUrl
   let binPath = await ensureYtDlpBin();
   let lastErr = null;
 
-  // 1) Thử directUrl + HTTP Headers khớp client + ffmpeg auto-reconnect + xác thực có dữ liệu PCM
-  try {
-    const resolved = freshCached
-      ? { url: freshCached, headers: null }
-      : await execYtDlpDirectUrl(binPath, track.url);
-    state.currentDirectUrl = resolved.url;
-    state.currentDirectUrlAt = freshCached ? cachedDirectUrlAt : Date.now();
-    const { resource, stream, proc } = spawnBufferedFfmpeg(state, resolved.url, clampedStart, resolved.headers);
-    await waitForFirstAudioChunk(stream, proc, 10_000);
-    return { resource, appliedOffsetSec: clampedStart };
-  } catch (err) {
-    lastErr = err;
-    console.warn('⚠️ [music-direct-fallback]', err?.message || err);
-    killStreamProcesses(state);
-    state.currentDirectUrl = null;
-    state.currentDirectUrlAt = 0;
-  }
+  const { voice } = ensureLibs();
+  const hasCookies = Boolean(getCookiesPath());
+  const ytIpKnownBlocked = !hasCookies && Date.now() < youtubeIpBlockedUntil;
+  const ytId = extractYouTubeId(track.url);
+  let ytBotBlockedThisTrack = ytIpKnownBlocked;
 
-  // 2) Fallback: pipe trực tiếp yt-dlp -> ffmpeg PCM (xoay vòng các player client ít bị chặn)
-  for (const client of ['tv', 'ios', 'default']) {
+  // 1) Thử directUrl YouTube (chỉ chạy nếu IP VPS chưa bị đánh dấu YouTube bot-check, hoặc đã có cookies.txt)
+  if (!ytIpKnownBlocked || freshCached) {
     try {
-      const { resource, stream, proc } = spawnYtDlpToFfmpegPipe(state, track.url, clampedStart, { playerClient: client, binPathOverride: binPath });
-      await waitForFirstAudioChunk(stream, proc, 10_000);
+      const resolved = freshCached
+        ? { url: freshCached, headers: null }
+        : await execYtDlpDirectUrl(binPath, track.url);
+      state.currentDirectUrl = resolved.url;
+      state.currentDirectUrlAt = freshCached ? cachedDirectUrlAt : Date.now();
+      const { stream, proc } = spawnBufferedFfmpeg(state, resolved.url, clampedStart, resolved.headers);
+      await waitForFirstAudioChunk(stream, proc, 12_000);
+      const resource = voice.createAudioResource(stream, {
+        inputType: voice.StreamType.OggOpus,
+        inlineVolume: false
+      });
       return { resource, appliedOffsetSec: clampedStart };
     } catch (err) {
       lastErr = err;
+      if (YT_BOTCHECK_RE.test(err?.message || '')) {
+        ytBotBlockedThisTrack = true;
+        if (!hasCookies) youtubeIpBlockedUntil = Date.now() + 30 * 60_000;
+      }
+      console.warn('⚠️ [music-direct-fallback]', err?.message || err);
       killStreamProcesses(state);
-      if (PYI_ERROR_RE.test(err?.message || '')) {
-        binPath = await ensureYtDlpBin({ forceRedownload: true }).catch(() => binPath);
+      state.currentDirectUrl = null;
+      state.currentDirectUrlAt = 0;
+    }
+  }
+
+  // 2) Fallback pipe trực tiếp yt-dlp -> ffmpeg (BỎ QUA NGAY nếu YouTube đã báo bot-check IP VPS để không mất 20-30s vô ích!)
+  if (!ytBotBlockedThisTrack) {
+    for (const client of ['android_vr', 'tv', 'ios', 'default']) {
+      try {
+        const { stream, proc } = spawnYtDlpToFfmpegPipe(state, track.url, clampedStart, { playerClient: client, binPathOverride: binPath });
+        await waitForFirstAudioChunk(stream, proc, 12_000);
+        const resource = voice.createAudioResource(stream, {
+          inputType: voice.StreamType.OggOpus,
+          inlineVolume: false
+        });
+        return { resource, appliedOffsetSec: clampedStart };
+      } catch (err) {
+        lastErr = err;
+        killStreamProcesses(state);
+        if (YT_BOTCHECK_RE.test(state.lastPipeStderr || err?.message || '')) {
+          ytBotBlockedThisTrack = true;
+          if (!hasCookies) youtubeIpBlockedUntil = Date.now() + 30 * 60_000;
+          break;
+        }
+        if (PYI_ERROR_RE.test(err?.message || '')) {
+          binPath = await ensureYtDlpBin({ forceRedownload: true }).catch(() => binPath);
+        }
       }
     }
   }
 
-  // 3) Fallback cuối khi IP VPS bị YouTube chặn bot-check/403 hoặc lỗi giải mã: phát bản đầy đủ trên SoundCloud (không chặn IP VPS)
+  // 3) Fallback SoundCloud (NHANH NHẤT khi IP VPS bị YouTube chặn bot-check — SoundCloud không bao giờ chặn IP Datacenter!)
   const scMulti = buildSoundCloudQuery(track, { multi: true });
   if (scMulti) {
     try {
       const pickedScUrl = await pickFullSoundCloudUrl(binPath, scMulti);
       const scTarget = pickedScUrl || buildSoundCloudQuery(track, { multi: false });
-      console.warn(`🔄 [music-sc-fallback] Chuyển sang SoundCloud cho "${track.title}" (${scTarget}).`);
-      const { resource, stream, proc } = spawnYtDlpToFfmpegPipe(state, scTarget, 0, { playerClient: null, binPathOverride: binPath });
+      console.warn(`🔄 [music-sc-fallback] IP VPS bị YouTube chặn — chuyển tức thì sang SoundCloud cho "${track.title}" (${scTarget}).`);
+      const { stream, proc } = spawnYtDlpToFfmpegPipe(state, scTarget, clampedStart, { playerClient: null, binPathOverride: binPath });
       await waitForFirstAudioChunk(stream, proc, 15_000);
-      return { resource, appliedOffsetSec: 0 };
+      const resource = voice.createAudioResource(stream, {
+        inputType: voice.StreamType.OggOpus,
+        inlineVolume: false
+      });
+      return { resource, appliedOffsetSec: clampedStart };
     } catch (scErr) {
       const pipeDetail = state.lastPipeStderr ? ` (${state.lastPipeStderr.split('\n')[0]})` : '';
       lastErr = new Error(`${scErr?.message || scErr}${pipeDetail}`);
       console.error('❌ [music-sc-fallback-fail]', lastErr.message);
+      killStreamProcesses(state);
+    }
+  }
+
+  // 4) Fallback Piped / Invidious Proxy cho đúng video ID YouTube (nếu bài hát không có trên SoundCloud)
+  if (ytId) {
+    try {
+      const proxied = await resolveViaInvidiousOrPiped(ytId);
+      if (proxied?.url) {
+        console.warn(`🔄 [music-proxy-fallback] Dùng luồng dự phòng ${proxied.source} cho "${track.title}".`);
+        const { stream, proc } = spawnBufferedFfmpeg(state, proxied.url, clampedStart, null);
+        await waitForFirstAudioChunk(stream, proc, 12_000);
+        const resource = voice.createAudioResource(stream, {
+          inputType: voice.StreamType.OggOpus,
+          inlineVolume: false
+        });
+        return { resource, appliedOffsetSec: clampedStart };
+      }
+    } catch (proxyErr) {
+      lastErr = proxyErr;
       killStreamProcesses(state);
     }
   }
@@ -1041,6 +1236,54 @@ async function playTrack(state, track, { startSec = 0, silent = false, preserveP
     state.currentDirectUrlAt = 0;
   }
 
+  // Ưu tiên phát qua Lavalink v4 (kiểu Lavamusic: chạy trên node từ xa, không dính chặn IP YouTube của VPS!)
+  const guild = state.guild || state.client?.guilds?.cache?.get(state.guildId) || null;
+  if (lavalink.isReady() && guild && state.voiceChannelId) {
+    try {
+      const lvTrack = await lavalink.loadTrackForGzw(track);
+      if (lvTrack?.encoded) {
+        if (state.playSeq !== seq || state.manualStop) return;
+        // Giải phóng kết nối @discordjs/voice cục bộ (nếu có) để nhường quyền Voice cho Lavalink v4
+        if (state.connection) {
+          try { state.connection.destroy(); } catch { /* bỏ qua */ }
+          state.connection = null;
+        }
+        await lavalink.playOnLavalink(guild, state.voiceChannelId, lvTrack.encoded, {
+          positionMs: Math.max(0, Math.floor(startSec)) * 1000,
+          volume: state.volume,
+          paused: Boolean(preservePaused),
+          filterKey: state.filter || 'off'
+        });
+        state.backend = 'lavalink';
+        state.guild = guild;
+        state.trackSeekOffsetSec = Math.max(0, Math.floor(startSec));
+        state.trackStartedAt = Date.now();
+        state.pausedPositionSec = state.trackSeekOffsetSec;
+        state.resource = null;
+        persistSession(state);
+        if (!silent && state.client && state.textChannelId) {
+          const ch = await state.client.channels.fetch(state.textChannelId).catch(() => null);
+          if (ch?.isTextBased()) {
+            const payload = buildNowPlayingPayload(state.guildId, state.client);
+            const sent = await ch.send(payload).catch(() => null);
+            if (sent) state.nowPlayingMessageId = sent.id;
+          }
+        }
+        return;
+      }
+    } catch (lvErr) {
+      console.warn('⚠️ [music-lavalink-fallback]', lvErr?.message || lvErr);
+      recordMusicError(state.guildId, `Lavalink: ${lvErr?.message || lvErr}`);
+    }
+  }
+
+  // Fallback cục bộ (SoundCloud / Piped / FFmpeg OggOpus) nếu chưa có node Lavalink v4 hoạt động
+  state.backend = 'local';
+  if (guild && state.voiceChannelId && (!state.connection || state.connection.state.status === ensureLibs().voice.VoiceConnectionStatus.Destroyed)) {
+    const ok = await ensureVoiceConnected(state, guild, { maxRetries: 3 });
+    if (!ok) throw new Error('Không thể thiết lập kết nối âm thanh Voice.');
+  }
+
   const { resource, appliedOffsetSec } = await createTrackResource(state, track, startSec, { cachedDirectUrl, cachedDirectUrlAt });
   if (state.playSeq !== seq || state.manualStop) {
     killStreamProcesses(state);
@@ -1052,6 +1295,10 @@ async function playTrack(state, track, { startSec = 0, silent = false, preserveP
   state.pausedPositionSec = appliedOffsetSec;
   resource.volume?.setVolume(Math.max(0, Math.min(1.5, state.volume / 100)));
   state.resource = resource;
+  // Luôn đảm bảo VoiceConnection đang subscribe player trước khi phát
+  if (state.connection) {
+    try { state.connection.subscribe(state.player); } catch { /* bỏ qua */ }
+  }
   state.player.play(resource);
   if (preservePaused) {
     try { state.player.pause(); } catch { /* bỏ qua */ }
@@ -1068,7 +1315,59 @@ async function playTrack(state, track, { startSec = 0, silent = false, preserveP
   }
 }
 
-async function handleTrackEnd(state, { fromError = false } = {}) {
+async function findAutoplayTrack(finished, history = [], customLavalink = null) {
+  if (!finished) return null;
+  const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9\u00C0-\u024F\u1E00-\u1EFF]+/gi, ' ').trim();
+  const seenIds = new Set([finished.id, ...history.map((h) => h.id)].filter(Boolean));
+  const seenTitles = new Set([norm(finished.title), ...history.map((h) => norm(h.title))].filter(Boolean));
+
+  const cleanAuthor = String(finished.author || '').replace(/^(youtube|soundcloud|unknown|vevo)$/i, '').trim();
+  const cleanTitle = String(finished.title || '')
+    .replace(/\[[^\]]*\]|\([^)]*(official|lyric|lyrics|audio|mv|video|hd|4k|full)[^)]*\)/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const queries = [
+    cleanAuthor && cleanTitle ? `${cleanAuthor} ${cleanTitle}` : cleanTitle,
+    cleanAuthor ? `${cleanAuthor} songs mix` : `${cleanTitle} mix`,
+    `${cleanTitle} official`
+  ].filter(Boolean);
+
+  for (const q of queries) {
+    try {
+      const candidates = await searchTracks(q, 8);
+      const pick = candidates.find((c) => c?.id && !seenIds.has(c.id) && !seenTitles.has(norm(c.title)));
+      if (pick) return pick;
+    } catch { /* thử chiến lược tiếp theo */ }
+  }
+
+  // Fallback trực tiếp qua Lavalink remote (ytmsearch / scsearch) nếu yt-search trả rỗng
+  const lv = customLavalink || lavalink;
+  if (lv && lv.isReady() && cleanTitle) {
+    for (const prefix of ['ytmsearch:', 'scsearch:']) {
+      try {
+        const res = await lv.restRequest(`/v4/loadtracks?identifier=${encodeURIComponent(`${prefix}${cleanAuthor || cleanTitle}`)}`, { timeoutMs: 8_000 });
+        const list = Array.isArray(res?.data) ? res.data : [];
+        const picked = list.find((it) => it?.info?.identifier && !seenIds.has(it.info.identifier) && !seenTitles.has(norm(it.info.title)));
+        if (picked?.info) {
+          const sec = Math.floor((Number(picked.info.length) || 0) / 1000);
+          return {
+            id: picked.info.identifier,
+            title: picked.info.title || 'Related Track',
+            url: picked.info.uri || '',
+            durationSec: sec,
+            durationText: formatDuration(sec),
+            thumbnail: picked.info.artworkUrl || null,
+            author: picked.info.author || 'Autoplay'
+          };
+        }
+      } catch { /* thử nguồn tiếp */ }
+    }
+  }
+  return null;
+}
+
+async function handleTrackEnd(state, { fromError = false, cleanFinish = false } = {}) {
   if (state.manualStop) return;
 
   const finished = state.current;
@@ -1082,8 +1381,8 @@ async function handleTrackEnd(state, { fromError = false } = {}) {
     return;
   }
 
-  // Luồng bị đứt giữa chừng (chỉ auto-heal khi đã từng phát được dữ liệu PCM hoặc đang ở vị trí > 0s)
-  if (!wasSkip && finished && finished.durationSec > 15 && (state.lastStreamBytes > 0 || getPlaybackPositionSec(state) > 2)) {
+  // CHỈ auto-heal khi luồng bị đứt bất thường (TUYỆT ĐỐI không auto-heal khi Lavalink báo bài đã kết thúc trọn vẹn cleanFinish=true!)
+  if (!cleanFinish && !wasSkip && finished && finished.durationSec > 15 && (state.lastStreamBytes > 0 || getPlaybackPositionSec(state) > 2)) {
     const pos = getPlaybackPositionSec(state);
     const remaining = finished.durationSec - pos;
     if ((fromError || remaining > 8) && pos >= 0 && state.streamRetries < 3) {
@@ -1092,7 +1391,6 @@ async function handleTrackEnd(state, { fromError = false } = {}) {
       await new Promise((r) => setTimeout(r, 700));
       if (state.manualStop || state.current?.id !== finished.id) return;
       try {
-        // Nếu fail bằng cached URL thì bỏ cache để yt-dlp lấy URL mới
         await playTrack(state, finished, {
           startSec: pos,
           silent: true,
@@ -1111,8 +1409,10 @@ async function handleTrackEnd(state, { fromError = false } = {}) {
   state.streamRetries = 0;
 
   if (finished) {
-    if (state.loopMode === 'track' && !wasSkip) {
-      return playTrack(state, finished, { startSec: 0, silent: true });
+    if (state.loopMode === 'track' && !wasSkip && !fromError) {
+      return playTrack(state, finished, { startSec: 0, silent: true }).catch((err) => {
+        console.error('⚠️ [music-loop-track-fail]', err?.message || err);
+      });
     }
     state.history.push(finished);
     if (state.history.length > 30) state.history.shift();
@@ -1121,24 +1421,33 @@ async function handleTrackEnd(state, { fromError = false } = {}) {
     }
   }
 
-  const next = state.queue.shift();
-  if (next) {
-    return playTrack(state, next);
+  // Vòng lặp chịu lỗi: nếu 1 bài trong hàng chờ lỗi nguồn thì tự nhảy sang bài kế tiếp thay vì đứng im!
+  let skippedBroken = 0;
+  while (state.queue.length && skippedBroken < 4) {
+    const next = state.queue.shift();
+    try {
+      await playTrack(state, next);
+      return;
+    } catch (err) {
+      skippedBroken++;
+      console.warn(`⚠️ [music-queue-skip] Bỏ qua bài lỗi "${next?.title}":`, err?.message || err);
+    }
   }
 
   if (state.autoplay && finished) {
     try {
-      const candidates = await searchTracks(`${finished.author} ${finished.title}`, 5);
-      const historyIds = new Set(state.history.map((h) => h.id));
-      const pick = candidates.find((c) => c.id !== finished.id && !historyIds.has(c.id)) || candidates[1];
+      const pick = await findAutoplayTrack(finished, state.history);
       if (pick) {
-        return playTrack(state, {
+        await playTrack(state, {
           ...pick,
           requesterId: state.client?.user?.id || '0',
           requesterTag: 'Autoplay'
         });
+        return;
       }
-    } catch { /* bỏ qua */ }
+    } catch (apErr) {
+      console.warn('⚠️ [music-autoplay-fail]', apErr?.message || apErr);
+    }
   }
 
   state.current = null;
@@ -1146,6 +1455,17 @@ async function handleTrackEnd(state, { fromError = false } = {}) {
   state.currentDirectUrlAt = 0;
   state.resource = null;
   clearPersistedSession(state.guildId);
+
+  // Nếu Bot Chính đang neo Treo Voice 24/7 ở phòng này -> tuyệt đối KHÔNG ngắt kết nối, chuyển êm sang keepalive im lặng!
+  const voice247 = require('./voice247');
+  if (voice247.isAnchored(state.guildId, state.voiceChannelId)) {
+    if (state.backend === 'lavalink') {
+      lavalink.destroyPlayer(state.guild, state.guildId, { keepVoice: true }).catch(() => {});
+    }
+    voice247.resumeAfterMusic(state.client, state.guildId).catch(() => {});
+    return;
+  }
+
   state.idleTimer = setTimeout(() => {
     destroyQueue(state.guildId);
   }, 180_000);
@@ -1398,6 +1718,32 @@ async function connectAndPlay(interaction, tracks, { mode = 'append' } = {}) {
     return { error: '❌ Bạn cần vào một kênh thoại (Voice Channel) trước khi phát nhạc!' };
   }
 
+  // Hệ thống Phân Thân + Bảo vệ phòng Treo Voice 24/7 của Bot Chính:
+  const voice247 = require('./voice247');
+  const musicClones = require('./musicClones');
+  const existingClone = musicClones.findCloneInChannel(interaction.guildId, vc.id);
+  if (existingClone) {
+    return musicClones.enqueueOnClone(existingClone, interaction, tracks, { mode });
+  }
+
+  const anchor = voice247.getAnchor(interaction.guildId);
+  const mainBusyElsewhere = Boolean(
+    (anchor && String(anchor.channelId) !== String(vc.id))
+    || (getQueue(interaction.guildId)?.current && String(getQueue(interaction.guildId).voiceChannelId) !== String(vc.id))
+  );
+  if (mainBusyElsewhere) {
+    const freeClone = musicClones.findAvailableCloneForGuild(interaction.guildId, vc.id);
+    if (freeClone) {
+      return musicClones.enqueueOnClone(freeClone, interaction, tracks, { mode });
+    }
+    if (anchor && String(anchor.channelId) !== String(vc.id)) {
+      return {
+        error: `🔒 Bot chính đang được neo **Treo Voice 24/7** tại <#${anchor.channelId}> (không được rời phòng để giữ nguyên thời gian treo)!\n`
+          + `🧬 Để phát nhạc ở phòng khác song song, Chủ Bot hãy thêm token **Phân Thân** vào \`.env\` (\`MUSIC_CLONE_TOKENS=...\`) rồi mời Phân Thân vào server bằng \`/hqmt clones\`, hoặc mời mọi người vào chung <#${anchor.channelId}> để nghe nhạc trực tiếp!`
+      };
+    }
+  }
+
   let state = getQueue(interaction.guildId);
   if (!state) {
     state = createQueueState(interaction.guildId, interaction.channelId, vc.id);
@@ -1405,31 +1751,37 @@ async function connectAndPlay(interaction, tracks, { mode = 'append' } = {}) {
   state.manualStop = false;
   state.voiceChannelId = vc.id;
   state.client = interaction.client;
+  state.guild = interaction.guild;
   state.textChannelId = interaction.channelId;
 
-  if (!state.connection || state.connection.state.status === voice.VoiceConnectionStatus.Destroyed) {
-    const conn = voice.joinVoiceChannel({
-      channelId: vc.id,
-      guildId: interaction.guildId,
-      adapterCreator: interaction.guild.voiceAdapterCreator,
-      selfDeaf: true,
-      selfMute: false
-    });
-    conn.subscribe(state.player);
-    attachConnectionHandlers(voice, state, conn, interaction.guild);
-    state.connection = conn;
+  // Nếu Lavalink v4 đã sẵn sàng -> để Lavalink tự vào Voice qua Gateway OP 4 (không mở @discordjs/voice trùng lặp!)
+  if (anchor && String(anchor.channelId) === String(vc.id)) {
+    voice247.yieldForMusic(interaction.guildId);
   }
-
-  // CHỜ kết nối Voice & DAVE E2EE đạt trạng thái Ready trước khi đẩy khung âm thanh (tránh lỗi vào phòng nhưng im tiếng!)
-  if (state.connection.state.status !== voice.VoiceConnectionStatus.Ready) {
-    try {
-      await voice.entersState(state.connection, voice.VoiceConnectionStatus.Ready, 15_000);
-    } catch {
-      destroyQueue(interaction.guildId);
-      return { error: '❌ Không thể thiết lập kết nối âm thanh Voice (Ready timeout). Hãy kiểm tra quyền **Connect/Speak** của bot hoặc chạy `/music doctor`.' };
+  if (!lavalink.isReady()) {
+    if (!state.connection || state.connection.state.status === voice.VoiceConnectionStatus.Destroyed) {
+      const conn = voice.joinVoiceChannel({
+        channelId: vc.id,
+        guildId: interaction.guildId,
+        adapterCreator: interaction.guild.voiceAdapterCreator,
+        selfDeaf: true,
+        selfMute: false
+      });
+      conn.subscribe(state.player);
+      attachConnectionHandlers(voice, state, conn, interaction.guild);
+      state.connection = conn;
     }
+
+    if (state.connection.state.status !== voice.VoiceConnectionStatus.Ready) {
+      try {
+        await voice.entersState(state.connection, voice.VoiceConnectionStatus.Ready, 15_000);
+      } catch {
+        destroyQueue(interaction.guildId);
+        return { error: '❌ Không thể thiết lập kết nối âm thanh Voice (Ready timeout). Hãy kiểm tra quyền **Connect/Speak** của bot hoặc chạy `/music doctor`.' };
+      }
+    }
+    state.connection.subscribe(state.player);
   }
-  state.connection.subscribe(state.player);
 
   const wasIdle = !state.current;
   const first = tracks[0];
@@ -1617,7 +1969,16 @@ function getPublicMusicSnapshot() {
       }))
     });
   }
-  return { activeCount: sessions.length, sessions };
+  const lastErrors = [];
+  for (const [gid, msg] of lastErrorByGuild.entries()) {
+    lastErrors.push({ guildId: gid, error: msg });
+  }
+  return {
+    activeCount: sessions.length,
+    sessions,
+    lavalink: lavalink.getStatus(),
+    lastErrors: lastErrors.slice(-5)
+  };
 }
 
 function buildNowPlayingPayload(guildId, client) {
@@ -1734,7 +2095,21 @@ function setVolume(guildId, vol) {
   if (!state) return null;
   const clamped = Math.max(1, Math.min(150, Math.round(Number(vol) || 80)));
   state.volume = clamped;
-  state.resource?.volume?.setVolume(clamped / 100);
+  if (state.backend === 'lavalink') {
+    lavalink.setVolume(guildId, clamped).catch(() => {});
+  } else if (state.resource?.volume) {
+    state.resource.volume.setVolume(clamped / 100);
+  } else if (state.current && !state.manualStop) {
+    const pos = getPlaybackPositionSec(state);
+    playTrack(state, state.current, {
+      startSec: pos,
+      silent: true,
+      preservePaused: state.paused,
+      cachedDirectUrl: state.currentDirectUrl,
+      cachedDirectUrlAt: state.currentDirectUrlAt,
+      isAutoHeal: true
+    }).catch(() => {});
+  }
   persistSession(state);
   return clamped;
 }
@@ -1743,12 +2118,14 @@ function togglePause(guildId) {
   const state = getQueue(guildId);
   if (!state || !state.current) return null;
   if (state.paused) {
-    state.player.unpause();
+    if (state.backend === 'lavalink') lavalink.setPaused(guildId, false).catch(() => {});
+    else state.player.unpause();
     state.paused = false;
     state.trackStartedAt = Date.now();
   } else {
     state.pausedPositionSec = getPlaybackPositionSec(state);
-    state.player.pause();
+    if (state.backend === 'lavalink') lavalink.setPaused(guildId, true).catch(() => {});
+    else state.player.pause();
     state.paused = true;
   }
   persistSession(state);
@@ -1775,7 +2152,11 @@ async function skipTrack(guildId) {
   const skipped = state.current;
   state.skipRequested = true;
   if (state.loopMode === 'track') state.loopMode = 'off';
-  state.player.stop();
+  if (state.backend === 'lavalink') {
+    await handleTrackEnd(state);
+  } else {
+    state.player.stop();
+  }
   return skipped;
 }
 
@@ -1790,11 +2171,58 @@ async function previousTrack(guildId) {
 
 async function handleMusicButton(interaction) {
   const guildId = interaction.guildId;
+  const userVc = interaction.member?.voice?.channelId;
+  const musicClones = require('./musicClones');
+  const clone = userVc ? musicClones.findCloneInChannel(guildId, userVc) : null;
+
+  if (clone) {
+    const cState = clone.queues.get(String(guildId));
+    const cmd = interaction.customId.slice('music:'.length);
+    if (cmd === 'queue') {
+      return interaction.reply({ embeds: [musicClones.buildCloneQueueEmbed(clone, guildId, interaction.client, 1)], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+    }
+    if (cmd === 'pause') {
+      musicClones.togglePauseOnClone(clone, guildId);
+      return interaction.update(musicClones.buildCloneNowPlayingPayload(clone, guildId, interaction.client));
+    }
+    if (cmd === 'skip') {
+      await musicClones.skipOnClone(clone, guildId);
+      return interaction.reply({ content: `⏭️ [Phân Thân #${clone.index}] Đã chuyển sang bài tiếp theo!`, flags: MessageFlags.Ephemeral });
+    }
+    if (cmd === 'prev') {
+      const prev = await musicClones.previousOnClone(clone, guildId);
+      return interaction.reply({ content: prev ? `⏮️ [Phân Thân #${clone.index}] Đang phát lại: **${prev.title}**` : '⚠️ Không có bài trước đó.', flags: MessageFlags.Ephemeral });
+    }
+    if (cmd === 'stop') {
+      await musicClones.stopCloneInGuild(clone, guildId);
+      return interaction.update({ content: `⏹️ Phân Thân #${clone.index} đã dừng nhạc và rời kênh thoại.`, embeds: [], components: [] });
+    }
+    if (cmd === 'loop') {
+      musicClones.cycleLoopOnClone(clone, guildId);
+      return interaction.update(musicClones.buildCloneNowPlayingPayload(clone, guildId, interaction.client));
+    }
+    if (cmd === 'voldown') {
+      musicClones.setVolumeOnClone(clone, guildId, (cState?.volume || 80) - 15);
+      return interaction.update(musicClones.buildCloneNowPlayingPayload(clone, guildId, interaction.client));
+    }
+    if (cmd === 'volup') {
+      musicClones.setVolumeOnClone(clone, guildId, (cState?.volume || 80) + 15);
+      return interaction.update(musicClones.buildCloneNowPlayingPayload(clone, guildId, interaction.client));
+    }
+    if (cmd === 'shuffle') {
+      musicClones.shuffleOnClone(clone, guildId);
+      return interaction.reply({ content: `🔀 [Phân Thân #${clone.index}] Đã trộn ngẫu nhiên hàng chờ!`, flags: MessageFlags.Ephemeral });
+    }
+    if (cmd === 'autoplay' && cState) {
+      cState.autoplay = !cState.autoplay;
+      return interaction.update(musicClones.buildCloneNowPlayingPayload(clone, guildId, interaction.client));
+    }
+  }
+
   const state = getQueue(guildId);
   if (!state) {
     return interaction.reply({ content: 'ℹ️ Hiện không có trình phát nhạc nào đang chạy.', flags: MessageFlags.Ephemeral });
   }
-  const userVc = interaction.member?.voice?.channelId;
   if (!userVc || userVc !== state.voiceChannelId) {
     return interaction.reply({ content: '❌ Bạn cần ở cùng kênh thoại với bot để điều khiển nhạc!', flags: MessageFlags.Ephemeral });
   }
@@ -1816,8 +2244,15 @@ async function handleMusicButton(interaction) {
     return interaction.reply({ content: prev ? `⏮️ Đang phát lại: **${prev.title}**` : '⚠️ Không có bài trước đó.', flags: MessageFlags.Ephemeral });
   }
   if (cmd === 'stop') {
+    const anchored = require('./voice247').isAnchored(guildId, state.voiceChannelId);
     destroyQueue(guildId);
-    return interaction.update({ content: '⏹️ Đã dừng nhạc và rời kênh thoại.', embeds: [], components: [] });
+    return interaction.update({
+      content: anchored
+        ? '⏹️ Đã dừng phát nhạc (Bot chính vẫn giữ nguyên chế độ **Treo Voice 24/7** trong phòng!).'
+        : '⏹️ Đã dừng nhạc và rời kênh thoại.',
+      embeds: [],
+      components: []
+    });
   }
   if (cmd === 'loop') {
     cycleLoop(guildId);
@@ -1908,6 +2343,13 @@ async function seekTrack(guildId, seconds) {
   if (state.current.durationSec > 0 && target >= state.current.durationSec) {
     return { ok: false, error: `Thời gian tua vượt quá độ dài bài hát (\`${state.current.durationText}\`).` };
   }
+  if (state.backend === 'lavalink') {
+    await lavalink.seek(guildId, target * 1000);
+    state.trackSeekOffsetSec = target;
+    state.trackStartedAt = Date.now();
+    state.pausedPositionSec = target;
+    return { ok: true, positionSec: target, track: state.current };
+  }
   await playTrack(state, state.current, {
     startSec: target,
     silent: true,
@@ -1923,6 +2365,10 @@ async function setFilter(guildId, filterKey) {
   if (!state || !state.current) return { ok: false, error: 'Không có bài hát nào đang phát.' };
   if (!AUDIO_FILTERS[filterKey]) return { ok: false, error: 'Hiệu ứng không hợp lệ.' };
   state.filter = filterKey;
+  if (state.backend === 'lavalink') {
+    await lavalink.setFilter(guildId, filterKey);
+    return { ok: true, filter: AUDIO_FILTERS[filterKey], key: filterKey };
+  }
   const pos = getPlaybackPositionSec(state);
   await playTrack(state, state.current, {
     startSec: pos,
@@ -2033,7 +2479,7 @@ module.exports = {
   setFilter,
   getDiagnostics,
   runMusicSelfCheck,
-  summonToVoice,
+  findAutoplayTrack,
   summonToVoice,
   voteSkip,
   jumpTrack,

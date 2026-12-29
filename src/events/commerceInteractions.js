@@ -165,6 +165,13 @@ module.exports = {
           category = customId.slice('store:buy:'.length);
         }
         if (!TICKET_TYPES[typeKey]) return;
+        const bl = require('../services/gzwTicketPro').isBlacklisted(guildId, interaction.user.id);
+        if (bl) {
+          return interaction.reply({
+            content: `🚫 Bạn đang nằm trong danh sách hạn chế mở Ticket của server.\n**Lý do:** ${bl.reason || 'Vi phạm quy định mở Ticket'}`,
+            flags: MessageFlags.Ephemeral
+          }).catch(() => {});
+        }
         const rl = canOpenTicket(`${guildId}:${interaction.user.id}:${typeKey}`, settings.rateLimitMinutes);
         if (!rl.ok) {
           return interaction.reply({

@@ -736,10 +736,10 @@
     // Links
     if (data.bot && data.bot.inviteUrl) {
       if ($('heroInviteBtn')) $('heroInviteBtn').href = data.bot.inviteUrl;
+      if ($('navInviteBtn')) $('navInviteBtn').href = data.bot.inviteUrl;
       if ($('footerInviteLink')) $('footerInviteLink').href = data.bot.inviteUrl;
     }
     if (data.community && data.community.inviteUrl) {
-      if ($('navInviteBtn')) $('navInviteBtn').href = data.community.inviteUrl;
       if ($('heroDiscordBtn')) $('heroDiscordBtn').href = data.community.inviteUrl;
       if ($('connectDiscordBtn')) $('connectDiscordBtn').href = data.community.inviteUrl;
     }

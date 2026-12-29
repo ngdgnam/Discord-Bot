@@ -130,7 +130,7 @@ function renderHorseRaceTrackPng({ tick = 0, horses = [], positions = [], maxPos
     ${checker}
 
     <rect x="24" y="416" width="${W - 48}" height="32" rx="8" fill="#0b1322" stroke="rgba(234,179,8,0.45)" stroke-width="1.2"/>
-    <text x="${W / 2}" y="437" text-anchor="middle" font-family="${FONT}" font-size="14" font-weight="800" letter-spacing="1.2" fill="#fde68a">CHỌN NGỰA Ở CÁC NÚT BÊN DƯỚI • BẢN QUYỀN HQMT • GZW TEAM</text>
+    <text x="${W / 2}" y="437" text-anchor="middle" font-family="${FONT}" font-size="14" font-weight="800" letter-spacing="1.2" fill="#fde68a">CHỌN NGỰA Ở CÁC NÚT BÊN DƯỚI • BẢN QUYỀN HQMT • GZW Team</text>
   </svg>`;
 
   return renderSvgToPng(svg, W);
@@ -298,7 +298,7 @@ function renderTaiXiuResultPng({ dice = [1, 1, 1], total = 3, sideLabel = 'XỈU
     <rect x="672" y="242" width="90" height="40" rx="10" fill="#0f766e"/>
     <text x="717" y="268" text-anchor="middle" font-family="${FONT}" font-size="17" font-weight="900" fill="#ffffff">${esc(String(parityLabel).toUpperCase())}</text>
 
-    <text x="668" y="305" text-anchor="middle" font-family="${FONT}" font-size="11" font-weight="700" fill="#94a3b8">HQMT • GZW TEAM</text>
+    <text x="668" y="305" text-anchor="middle" font-family="${FONT}" font-size="11" font-weight="700" fill="#94a3b8">HQMT • GZW Team</text>
   </svg>`;
 
   return renderSvgToPng(svg, W);

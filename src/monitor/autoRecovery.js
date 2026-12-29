@@ -280,6 +280,7 @@ function attach(client, token) {
       musicActive = music.hasActiveSessions();
       music.prepareForShutdown();
     } catch { /* bỏ qua */ }
+    try { require('../services/voice247').prepareForShutdown(); } catch { /* bỏ qua */ }
     // Nếu đang phát nhạc -> giữ kết nối voice chạy xuyên suốt lúc backup/flush rồi mới đóng ở bước cuối để giảm tối đa độ trễ ngắt tiếng
     if (!musicActive) {
       try { await resetWebSocket(); } catch { /* bỏ qua */ }

@@ -2,6 +2,7 @@
 
 const { SlashCommandBuilder, MessageFlags } = require('discord.js');
 const { GZW_COLORS, gzwEmbed } = require('../../services/theme');
+const rp = require('../../services/gzwRoleplay');
 
 const ANSWERS = [
   'Chắc chắn rồi.', 'Có vẻ ổn đấy.', 'Mọi dấu hiệu đều nói là có.', 'Cứ làm đi, đừng ngần ngại.',
@@ -33,9 +34,31 @@ module.exports = {
       .addIntegerOption((o) => o.setName('so-mat').setDescription('Số mặt (mặc định 6)').setMinValue(2).setMaxValue(1000))
       .addIntegerOption((o) => o.setName('so-vien').setDescription('Số viên xúc xắc (mặc định 1)').setMinValue(1).setMaxValue(10)))
     .addSubcommand((s) => s.setName('flip').setDescription('Tung đồng xu vui (Sấp / Ngửa)'))
-    .addSubcommand((s) => s.setName('howl').setDescription('Nghe một tiếng tru truyền cảm hứng của bầy sói GZW')),
+    .addSubcommand((s) => s.setName('howl').setDescription('Nghe một tiếng tru truyền cảm hứng của bầy sói GZW'))
+    .addSubcommandGroup((g) => g
+      .setName('rp')
+      .setDescription('🎭 29 Hành động Roleplay & Biểu cảm Anime tương tác GZW')
+      .addSubcommand((s) => s.setName('love').setDescription('💖 Hành động tình cảm: hug, embrace, pat, pet, boop, ily, feed, bow, blush')
+        .addStringOption((o) => o.setName('hanh-dong').setDescription('Chọn hành động').setRequired(true)
+          .addChoices(...rp.getChoicesByGroup('love')))
+        .addUserOption((o) => o.setName('user').setDescription('Người nhận (bỏ trống = tự tương tác)'))
+        .addStringOption((o) => o.setName('loi-nhan').setDescription('Lời nhắn kèm theo (tuỳ chọn)').setMaxLength(150)))
+      .addSubcommand((s) => s.setName('playful').setDescription('😜 Hành động vui nhộn: bite, bonk, poke, pout, bully, kidnap, eat, eepy, run')
+        .addStringOption((o) => o.setName('hanh-dong').setDescription('Chọn hành động').setRequired(true)
+          .addChoices(...rp.getChoicesByGroup('playful')))
+        .addUserOption((o) => o.setName('user').setDescription('Người nhận (bỏ trống = tự tương tác)'))
+        .addStringOption((o) => o.setName('loi-nhan').setDescription('Lời nhắn kèm theo (tuỳ chọn)').setMaxLength(150)))
+      .addSubcommand((s) => s.setName('combat').setDescription('💥 Hành động mạnh mẽ: punch, kick, slap, rage, kill')
+        .addStringOption((o) => o.setName('hanh-dong').setDescription('Chọn hành động').setRequired(true)
+          .addChoices(...rp.getChoicesByGroup('combat')))
+        .addUserOption((o) => o.setName('user').setDescription('Mục tiêu (bỏ trống = tự tương tác)'))
+        .addStringOption((o) => o.setName('loi-nhan').setDescription('Lời nhắn kèm theo (tuỳ chọn)').setMaxLength(150)))
+      .addSubcommand((s) => s.setName('stats').setDescription('📊 Xem thống kê số lần tương tác Roleplay đã gửi & nhận')
+        .addUserOption((o) => o.setName('user').setDescription('Thành viên muốn xem (bỏ trống = bạn)')))),
 
   async execute(interaction, client) {
+    const group = interaction.options.getSubcommandGroup(false);
+    if (group === 'rp') return rp.handleRoleplaySubcommand(interaction, client);
     const sub = interaction.options.getSubcommand();
 
     if (sub === '8ball') {

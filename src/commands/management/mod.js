@@ -7,6 +7,7 @@ const { logToStaff, confirmAction, dmUser } = require('../../services/modTools')
 const mg = require('../../config/management');
 const jail = require('../../services/jail');
 const ak = require('../../services/arcaneKoya');
+const partyExtras = require('../../services/gzwPartyExtras');
 const { GZW_COLORS, gzwEmbed } = require('../../services/theme');
 
 const COLORS = { warn: 0xfee75c, timeout: 0xe8a24d, kick: 0xed7b45, ban: 0xed4245, unban: 0x57f287 };
@@ -81,10 +82,24 @@ module.exports = {
     .addSubcommand((s) => s.setName('command-unmute').setDescription('Mở khoá lại một lệnh slash đã bị tạm khoá')
       .addStringOption((o) => o.setName('lenh').setDescription('Tên lệnh cần mở khoá').setRequired(true).setMaxLength(32))
       .addBooleanOption((o) => o.setName('toan-server').setDescription('Mở khoá phạm vi toàn server? (mặc định: kênh hiện tại)')))
-    .addSubcommand((s) => s.setName('command-list').setDescription('Xem danh sách toàn bộ lệnh đang bị tạm khoá trong server')),
+    .addSubcommand((s) => s.setName('command-list').setDescription('Xem danh sách toàn bộ lệnh đang bị tạm khoá trong server'))
+    .addSubcommandGroup((g) => g
+      .setName('warnings')
+      .setDescription('⚠️ Quản lý Cảnh Cáo chuyên sâu: xem danh sách, sửa lý do, xoá từng ID, dọn sạch & BXH')
+      .addSubcommand((s) => s.setName('list').setDescription('Xem toàn bộ cảnh cáo còn hiệu lực (kèm #ID) của thành viên')
+        .addUserOption((o) => o.setName('user').setDescription('Thành viên').setRequired(true)))
+      .addSubcommand((s) => s.setName('edit').setDescription('Chỉnh sửa lý do của một cảnh cáo theo #ID')
+        .addIntegerOption((o) => o.setName('id').setDescription('Số #ID cảnh cáo').setRequired(true).setMinValue(1))
+        .addStringOption((o) => o.setName('ly-do').setDescription('Lý do mới').setRequired(true).setMaxLength(300)))
+      .addSubcommand((s) => s.setName('delete').setDescription('Xoá / thu hồi một cảnh cáo cụ thể theo #ID')
+        .addIntegerOption((o) => o.setName('id').setDescription('Số #ID cảnh cáo cần xoá').setRequired(true).setMinValue(1)))
+      .addSubcommand((s) => s.setName('clear').setDescription('Xoá sạch toàn bộ cảnh cáo còn hiệu lực của một thành viên')
+        .addUserOption((o) => o.setName('user').setDescription('Thành viên cần dọn sạch cảnh cáo').setRequired(true)))
+      .addSubcommand((s) => s.setName('top').setDescription('Xem Bảng Xếp Hạng thành viên có nhiều cảnh cáo nhất server'))),
 
   async execute(interaction, client) {
     const guild = interaction.guild, gid = guild.id, actor = interaction.member;
+    const group = interaction.options.getSubcommandGroup(false);
     const sub = interaction.options.getSubcommand();
 
     // /mod laudon: mở cho mọi tù nhân đang bị giam (không cần quyền mod)
@@ -115,6 +130,10 @@ module.exports = {
 
     const err = perm.require(interaction, 'mod');
     if (err) return interaction.reply({ content: err, flags: MessageFlags.Ephemeral });
+
+    if (group === 'warnings') {
+      return partyExtras.handleWarningsPro(interaction, client);
+    }
 
     // ==================== GZW Mod Utilities ====================
     if (sub === 'lock' || sub === 'unlock') {

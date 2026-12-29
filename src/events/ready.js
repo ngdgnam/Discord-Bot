@@ -27,7 +27,12 @@ module.exports = {
     try { require('../services/serverLogs').attach(client); } catch (err) { console.error('⚠️  Lỗi gắn serverLogs:', err.message); }
     try { require('../services/serverStats').startScheduler(client); } catch (err) { console.error('⚠️  Lỗi bật serverStats:', err.message); }
 
-    // Chuẩn bị sẵn yt-dlp/ffmpeg (tự tải & cập nhật bản mới) để lần phát nhạc đầu tiên không bị chậm hay lỗi do bản cũ
+    // Chuẩn bị sẵn yt-dlp/ffmpeg & kết nối động cơ Lavalink v4 từ xa (vượt hoàn toàn chặn IP YouTube của VPS)
+    try {
+      require('../services/lavalink').attach(client);
+    } catch (err) {
+      console.error('⚠️  Lỗi gắn GZW Lavalink v4:', err?.message || err);
+    }
     try {
       require('../services/music').warmup().catch(() => {});
     } catch { /* bỏ qua */ }
@@ -36,6 +41,18 @@ module.exports = {
     try {
       require('../services/music').restoreMusicSessions(client).catch((err) => {
         console.error('⚠️  Lỗi khôi phục phiên nhạc:', err.message);
+      });
+    } catch { /* bỏ qua */ }
+
+    // Khởi động hệ thống Treo Voice 24/7 siêu bền bỉ & Hệ thống Phân Thân Nghe Nhạc (Music Clones)
+    try {
+      require('../services/voice247').startVoice247Scheduler(client);
+    } catch (err) {
+      console.error('⚠️  Lỗi khởi động Voice 24/7:', err?.message || err);
+    }
+    try {
+      require('../services/musicClones').startMusicClones(client).catch((err) => {
+        console.error('⚠️  Lỗi khởi động Phân Thân Music:', err?.message || err);
       });
     } catch { /* bỏ qua */ }
 
@@ -63,7 +80,6 @@ module.exports = {
       giveaways.startScheduler(client);
       startBirthdayScheduler(client);
       startVoiceHeartbeat(client);
-      try { require('../services/christmas').startPanelScheduler(client); } catch { /* sự kiện Noel tuỳ chọn */ }
       try { require('../services/nekoMaySystems').startDailyGreetingScheduler(client); } catch { /* lịch chúc ngày tự động */ }
       try {
         const rec = require('../database/economy').recoverQuestsOnBoot();
@@ -92,8 +108,9 @@ module.exports = {
       } catch { /* bỏ qua */ }
       try {
         const { ensureTrapPanel } = require('../services/antiScam');
+        const { isHomeGuild } = require('../services/publicGuild');
         for (const g of client.guilds.cache.values()) {
-          ensureTrapPanel(g).catch(() => {});
+          if (isHomeGuild(g.id)) ensureTrapPanel(g).catch(() => {});
         }
       } catch { /* bỏ qua */ }
       try {
@@ -118,12 +135,13 @@ module.exports = {
     }, 1500).unref();
     const updatePresence = (step = 0) => {
       if (client.__customPresenceOverride) return;
+      const guildCount = client.guilds.cache.size;
       const totalMembers = client.guilds.cache.reduce((sum, g) => sum + (g.memberCount || 0), 0);
       const activities = [
-        { name: '🌌 Cộng đồng GZW Community • 24/7', type: ActivityType.Watching },
+        { name: `🌐 ${guildCount} servers • ${totalMembers.toLocaleString('vi-VN')} thành viên`, type: ActivityType.Watching },
         { name: `✨ ${client.commands.size} lệnh • /help`, type: ActivityType.Playing },
-        { name: `👥 ${totalMembers} thành viên • GZW`, type: ActivityType.Watching },
-        { name: '🔗 discord.gg/ZmSHyCZPYt', state: '🔗 Tham gia: discord.gg/ZmSHyCZPYt', type: ActivityType.Custom }
+        { name: '🌌 GZW Bot Public • 24/7', type: ActivityType.Watching },
+        { name: '🔗 gzw.hqmt.io.vn', state: '🔗 Mời Bot: gzw.hqmt.io.vn', type: ActivityType.Custom }
       ];
       const current = activities[step % activities.length];
       client.user.setPresence({

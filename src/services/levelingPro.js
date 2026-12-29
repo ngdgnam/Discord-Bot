@@ -4,22 +4,24 @@ const { PermissionFlagsBits } = require('discord.js');
 const db = require('../database/db');
 const levelsDb = require('../database/levels');
 const { GZW_COLORS, gzwEmbed } = require('./theme');
+const { isHomeGuild } = require('./publicGuild');
 
 const DEFAULT_LEVEL_UP_CHANNEL_ID = '1552181212188250143';
 let voiceXpTimer = null;
 
 function getLevelSettings(guildId) {
+  const home = isHomeGuild(guildId);
   const row = db.prepare('SELECT * FROM level_settings WHERE guildId = ?').get(guildId);
   if (row) {
     return {
       ...row,
-      announceChannelId: row.announceChannelId || DEFAULT_LEVEL_UP_CHANNEL_ID
+      announceChannelId: row.announceChannelId || (home ? DEFAULT_LEVEL_UP_CHANNEL_ID : 'current')
     };
   }
   return {
     guildId,
     enabled: 1,
-    announceChannelId: DEFAULT_LEVEL_UP_CHANNEL_ID,
+    announceChannelId: home ? DEFAULT_LEVEL_UP_CHANNEL_ID : 'current',
     announceMessage: '',
     xpMin: 15,
     xpMax: 25,

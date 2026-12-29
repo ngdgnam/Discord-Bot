@@ -235,13 +235,22 @@ function getCommandCatalog(client) {
   if (cmds === cachedCatalogRef && cmds.size === cachedCatalogSize) {
     return cachedCatalog;
   }
+  const { isPrivateCommand } = require('../services/publicGuild');
   cachedCatalogRef = cmds;
   cachedCatalogSize = cmds.size;
-  cachedCatalog = [...cmds.values()].map((c) => {
+  cachedCatalog = [...cmds.values()].filter((c) => !isPrivateCommand(c)).map((c) => {
     const json = c.data && typeof c.data.toJSON === 'function' ? c.data.toJSON() : {};
-    const subObjs = Array.isArray(json.options)
-      ? json.options.filter((o) => o.type === 1).map((o) => ({ name: o.name, description: o.description || '' }))
-      : [];
+    const subObjs = [];
+    if (Array.isArray(json.options)) {
+      for (const o of json.options) {
+        if (o.type === 1) subObjs.push({ name: o.name, description: o.description || '' });
+        else if (o.type === 2 && Array.isArray(o.options)) {
+          for (const sub of o.options) {
+            if (sub.type === 1) subObjs.push({ name: `${o.name} ${sub.name}`, description: sub.description || '' });
+          }
+        }
+      }
+    }
     const hasAdminPerm = Boolean(json.default_member_permissions)
       || /quản trị/i.test(String(c.group || ''));
     return {

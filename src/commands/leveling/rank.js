@@ -2,6 +2,9 @@
 
 const {
   SlashCommandBuilder,
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
   AttachmentBuilder,
   PermissionFlagsBits,
   ChannelType,
@@ -134,10 +137,33 @@ module.exports = {
 
     .addSubcommand((s) => s.setName('booster-remove').setDescription('(Quản trị) Gỡ hệ số nhân XP của một Role hoặc Kênh')
       .addRoleOption((o) => o.setName('role').setDescription('Role cần gỡ'))
-      .addChannelOption((o) => o.setName('kenh').setDescription('Kênh cần gỡ').addChannelTypes(...TEXT_CHANNELS, ChannelType.GuildVoice))),
+      .addChannelOption((o) => o.setName('kenh').setDescription('Kênh cần gỡ').addChannelTypes(...TEXT_CHANNELS, ChannelType.GuildVoice)))
+
+    .addSubcommand((s) => s.setName('levels').setDescription('🌐 Lấy link Bảng Xếp Hạng Level trực tuyến trên Website Dashboard GZW')),
 
   async execute(interaction, client) {
     const guild = interaction.guild;
+    if (interaction.options.getSubcommand() === 'levels') {
+      const topRows = db.prepare('SELECT userId, level, xp FROM levels WHERE guildId = ? ORDER BY level DESC, xp DESC LIMIT 5').all(guild.id);
+      const medals = ['🥇', '🥈', '🥉'];
+      const preview = topRows.length
+        ? topRows.map((r, i) => `${medals[i] || `**#${i + 1}**`} <@${r.userId}> — **Lv.${r.level}** (\`${r.xp} XP\`)`).join('\n')
+        : '*Chưa có dữ liệu xếp hạng Level.*';
+      const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Mở Bảng Xếp Hạng Web (GZW Dashboard)').setEmoji('🌐').setURL('https://gzw.hqmt.io.vn/')
+      );
+      return interaction.reply({
+        embeds: [gzwEmbed(client, {
+          color: GZW_COLORS.primary,
+          section: `${guild.name} • Bảng Xếp Hạng Trực Tuyến`,
+          title: '🏆 Bảng Xếp Hạng Level GZW',
+          description: `${preview}\n\n👉 Bấm nút bên dưới để xem toàn bộ Bảng Xếp Hạng trực tuyến theo thời gian thực trên **GZW Dashboard**!`,
+          footerText: 'Bản quyền thuộc về HQMT • GZW Team'
+        })],
+        components: [row],
+        allowedMentions: { parse: [] }
+      });
+    }
     const guildId = interaction.guildId;
     const sub = interaction.options.getSubcommand(false) || 'view';
 

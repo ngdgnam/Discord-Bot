@@ -487,7 +487,11 @@ if (!datingProfileCols.includes('profileNo')) db.exec('ALTER TABLE dating_profil
 const datingSwipeCols = db.prepare('PRAGMA table_info(dating_swipes)').all().map((c) => c.name);
 if (!datingSwipeCols.includes('isSuper')) db.exec('ALTER TABLE dating_swipes ADD COLUMN isSuper INTEGER NOT NULL DEFAULT 0');
 
-for (const table of ['donation_transactions', 'donation_orders', 'donation_settings', 'payment_events', 'payment_orders', 'tickets']) {
+for (const table of [
+  'donation_transactions', 'donation_orders', 'donation_settings', 'payment_events', 'payment_orders', 'tickets',
+  'christmas_profiles', 'christmas_advent', 'christmas_trees', 'christmas_secret_santa', 'christmas_panels',
+  'christmas_bosses', 'christmas_wishes', 'christmas_wish_blessings', 'christmas_noel_claims', 'christmas_noel_announced'
+]) {
   db.exec(`DROP TABLE IF EXISTS ${table}`);
 }
 
@@ -1044,6 +1048,15 @@ db.exec(`
     PRIMARY KEY (guildId, taskId, userId, periodKey)
   );
 
+  CREATE TABLE IF NOT EXISTS antinuke_autokick_exempt (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    addedBy TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    createdAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId)
+  );
+
   CREATE TABLE IF NOT EXISTS birthdays (
     guildId TEXT NOT NULL,
     userId TEXT NOT NULL,
@@ -1538,7 +1551,11 @@ if (!honeypotCols.includes('panelMessageId')) db.exec('ALTER TABLE honeypot_stat
 if (!honeypotCols.includes('bannedCount')) db.exec('ALTER TABLE honeypot_state ADD COLUMN bannedCount INTEGER NOT NULL DEFAULT 0');
 if (!honeypotCols.includes('updatedAt')) db.exec('ALTER TABLE honeypot_state ADD COLUMN updatedAt INTEGER NOT NULL DEFAULT 0');
 
-for (const table of ['donation_transactions', 'donation_orders', 'donation_settings', 'payment_events', 'payment_orders', 'tickets']) {
+for (const table of [
+  'donation_transactions', 'donation_orders', 'donation_settings', 'payment_events', 'payment_orders', 'tickets',
+  'christmas_profiles', 'christmas_advent', 'christmas_trees', 'christmas_secret_santa', 'christmas_panels',
+  'christmas_bosses', 'christmas_wishes', 'christmas_wish_blessings', 'christmas_noel_claims', 'christmas_noel_announced'
+]) {
   db.exec(`DROP TABLE IF EXISTS ${table}`);
 }
 
@@ -2410,6 +2427,163 @@ db.exec(`
     reason TEXT NOT NULL DEFAULT '',
     bannedBy TEXT NOT NULL,
     createdAt INTEGER NOT NULL
+  );
+
+  -- ===== GZW Island Adventure RPG & Minigames Hub =====
+  CREATE TABLE IF NOT EXISTS adventure_profiles (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    captainName TEXT NOT NULL DEFAULT 'Thuyền Trưởng GZW',
+    islandIndex INTEGER NOT NULL DEFAULT 0,
+    maxIslandIndex INTEGER NOT NULL DEFAULT 0,
+    shipLevel INTEGER NOT NULL DEFAULT 1,
+    level INTEGER NOT NULL DEFAULT 1,
+    xp INTEGER NOT NULL DEFAULT 0,
+    hp INTEGER NOT NULL DEFAULT 100,
+    maxHp INTEGER NOT NULL DEFAULT 100,
+    energy INTEGER NOT NULL DEFAULT 10,
+    maxEnergy INTEGER NOT NULL DEFAULT 10,
+    lastEnergyAt INTEGER NOT NULL DEFAULT 0,
+    gold INTEGER NOT NULL DEFAULT 250,
+    treasuresFound INTEGER NOT NULL DEFAULT 0,
+    bossesDefeated INTEGER NOT NULL DEFAULT 0,
+    language TEXT NOT NULL DEFAULT 'vi',
+    notifyDm INTEGER NOT NULL DEFAULT 1,
+    notifyEvents INTEGER NOT NULL DEFAULT 1,
+    reminderEnabled INTEGER NOT NULL DEFAULT 0,
+    reminderMinutes INTEGER NOT NULL DEFAULT 60,
+    lastReminderAt INTEGER NOT NULL DEFAULT 0,
+    relicsJson TEXT NOT NULL DEFAULT '[]',
+    createdAt INTEGER NOT NULL,
+    updatedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId)
+  );
+  CREATE INDEX IF NOT EXISTS idx_adventure_top ON adventure_profiles (guildId, level DESC, xp DESC);
+
+  CREATE TABLE IF NOT EXISTS minigame_hub_stats (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    gameKey TEXT NOT NULL,
+    played INTEGER NOT NULL DEFAULT 0,
+    won INTEGER NOT NULL DEFAULT 0,
+    bestScore INTEGER NOT NULL DEFAULT 0,
+    totalCoins INTEGER NOT NULL DEFAULT 0,
+    updatedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId, gameKey)
+  );
+  CREATE INDEX IF NOT EXISTS idx_minigame_hub_top ON minigame_hub_stats (guildId, gameKey, won DESC, bestScore DESC);
+
+  -- ===== Roleplay Actions, Emoji Target, Guess Number, NoiTu Blacklist, Ticket Pro, Timezone =====
+  CREATE TABLE IF NOT EXISTS roleplay_stats (
+    guildId TEXT NOT NULL,
+    senderId TEXT NOT NULL,
+    targetId TEXT NOT NULL,
+    action TEXT NOT NULL,
+    count INTEGER NOT NULL DEFAULT 0,
+    updatedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, senderId, targetId, action)
+  );
+
+  CREATE TABLE IF NOT EXISTS emoji_targets (
+    userId TEXT PRIMARY KEY,
+    guildId TEXT NOT NULL,
+    guildName TEXT NOT NULL DEFAULT '',
+    updatedAt INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS guess_number_channels (
+    channelId TEXT PRIMARY KEY,
+    guildId TEXT NOT NULL,
+    minNum INTEGER NOT NULL DEFAULT 1,
+    maxNum INTEGER NOT NULL DEFAULT 100,
+    secretNumber INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    roundNo INTEGER NOT NULL DEFAULT 1,
+    updatedAt INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS noitu_blacklist (
+    guildId TEXT NOT NULL,
+    word TEXT NOT NULL,
+    addedBy TEXT NOT NULL,
+    createdAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, word)
+  );
+
+  CREATE TABLE IF NOT EXISTS ticket_pro_config (
+    guildId TEXT PRIMARY KEY,
+    autoCloseHours INTEGER NOT NULL DEFAULT 0,
+    supportRoleIdsJson TEXT NOT NULL DEFAULT '[]',
+    adminRoleIdsJson TEXT NOT NULL DEFAULT '[]',
+    updatedAt INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS ticket_blacklist (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    addedBy TEXT NOT NULL,
+    createdAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId)
+  );
+
+  CREATE TABLE IF NOT EXISTS ticket_oncall (
+    guildId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1,
+    updatedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, userId)
+  );
+
+  CREATE TABLE IF NOT EXISTS ticket_tags (
+    guildId TEXT NOT NULL,
+    name TEXT NOT NULL,
+    content TEXT NOT NULL,
+    createdBy TEXT NOT NULL,
+    updatedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, name)
+  );
+
+  CREATE TABLE IF NOT EXISTS ticket_kb (
+    guildId TEXT NOT NULL,
+    slug TEXT NOT NULL,
+    title TEXT NOT NULL,
+    content TEXT NOT NULL,
+    createdBy TEXT NOT NULL,
+    updatedAt INTEGER NOT NULL,
+    PRIMARY KEY (guildId, slug)
+  );
+
+  CREATE TABLE IF NOT EXISTS ticket_autoclose_exclude (
+    channelId TEXT PRIMARY KEY,
+    guildId TEXT NOT NULL,
+    excludedBy TEXT NOT NULL,
+    createdAt INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS user_timezones (
+    userId TEXT PRIMARY KEY,
+    tz TEXT NOT NULL,
+    updatedAt INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS timezone_channels (
+    channelId TEXT PRIMARY KEY,
+    guildId TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    updatedAt INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS voice_247_anchors (
+    guildId TEXT PRIMARY KEY,
+    channelId TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    startedAt INTEGER NOT NULL,
+    totalMs INTEGER NOT NULL DEFAULT 0,
+    lastConnectedAt INTEGER NOT NULL DEFAULT 0,
+    reconnectCount INTEGER NOT NULL DEFAULT 0,
+    setBy TEXT NOT NULL DEFAULT '',
+    updatedAt INTEGER NOT NULL
   );
 `);
 

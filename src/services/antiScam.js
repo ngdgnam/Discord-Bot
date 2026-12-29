@@ -4,6 +4,7 @@ const { EmbedBuilder, PermissionFlagsBits } = require('discord.js');
 const db = require('../database/db');
 const { EXEMPT_ROLE_SET, ANTINUKE_OWNER_ID } = require('./antinuke');
 const { GZW_COLORS, gzwEmbed } = require('./theme');
+const { isHomeGuild, resolveOwnGuildChannel } = require('./publicGuild');
 
 const TRAP_CHANNEL_ID = '1579526463214846065';
 const ALERT_CHANNEL_ID = '1562827078099796028';
@@ -176,8 +177,11 @@ function detectMrBeastScam(message, now = Date.now()) {
 }
 
 async function sendSecurityAlert(guild, { user, channelId, triggerType, reason, previewText, imgCount, banOk }) {
-  const alertCh = guild.channels.cache.get(ALERT_CHANNEL_ID) || await guild.channels.fetch(ALERT_CHANNEL_ID).catch(() => null);
-  if (!alertCh || !alertCh.isTextBased()) return;
+  const home = isHomeGuild(guild.id);
+  const logRow = db.prepare('SELECT logChannelId FROM guild_settings WHERE guildId = ?').get(guild.id);
+  const targetChId = home ? ALERT_CHANNEL_ID : (logRow?.logChannelId || null);
+  const alertCh = await resolveOwnGuildChannel(guild, targetChId);
+  if (!alertCh) return;
 
   const avatar = user.displayAvatarURL?.({ size: 256 }) || undefined;
   const embed = gzwEmbed(guild.client, {
@@ -198,10 +202,11 @@ async function sendSecurityAlert(guild, { user, channelId, triggerType, reason, 
     footer: 'GZW Anti-Spam Trap • Bảo vệ cộng đồng 24/7'
   });
 
+  const pingId = home ? ALERT_PING_USER_ID : guild.ownerId;
   await alertCh.send({
-    content: `<@${ALERT_PING_USER_ID}> 🚨 Phát hiện tài khoản vi phạm hệ thống chống spam!`,
+    content: pingId ? `<@${pingId}> 🚨 Phát hiện tài khoản vi phạm hệ thống chống spam!` : '🚨 Phát hiện tài khoản vi phạm hệ thống chống spam!',
     embeds: [embed],
-    allowedMentions: { users: [ALERT_PING_USER_ID] }
+    allowedMentions: pingId ? { users: [pingId] } : { parse: [] }
   }).catch(() => {});
 }
 
@@ -239,7 +244,7 @@ async function punishAndAlert(message, { triggerType, reason, burstMessages = []
     fields: [
       { name: '🏠 Máy chủ', value: `\`${guild.name}\``, inline: true },
       { name: '🔨 Hình phạt', value: '`Ban vĩnh viễn`', inline: true },
-      { name: '📩 Kháng nghị', value: `Nếu đây là nhầm lẫn, hãy liên hệ <@${ALERT_PING_USER_ID}>`, inline: false }
+      { name: '📩 Kháng nghị', value: `Nếu đây là nhầm lẫn, hãy liên hệ <@${isHomeGuild(guild.id) ? ALERT_PING_USER_ID : guild.ownerId}>`, inline: false }
     ],
     footer: `${guild.name} • Hệ thống bảo vệ tự động 24/7`
   });

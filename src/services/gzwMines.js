@@ -271,11 +271,11 @@ function buildMinesModal() {
 
   const betInput = new TextInputBuilder()
     .setCustomId('bet')
-    .setLabel('Tiền cược GZW Coin (10 – 50.000)')
+    .setLabel('Tiền cược GZW Coin (10 – 1.000.000.000)')
     .setStyle(TextInputStyle.Short)
     .setPlaceholder('Ví dụ: 500')
     .setRequired(true)
-    .setMaxLength(8);
+    .setMaxLength(12);
 
   const minesInput = new TextInputBuilder()
     .setCustomId('mines')
@@ -298,7 +298,7 @@ async function startMinesGame(interaction, client, { bet, mines, mode = '24' }) 
   const userId = interaction.user.id;
   const totalCells = mode === '9' ? 9 : 24;
   const safeMines = Math.max(1, Math.min(totalCells - 1, Number(mines || 3)));
-  const safeBet = Math.max(10, Math.min(50000, Math.floor(Number(bet || 0))));
+  const safeBet = Math.max(10, Math.min(1000000000, Math.floor(Number(bet || 0))));
 
   const w = eco.getWallet(guildId, userId);
   if (w.balance < safeBet) {

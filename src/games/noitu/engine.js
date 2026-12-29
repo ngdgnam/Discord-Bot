@@ -332,6 +332,12 @@ function processMove(channelId, userId, input) {
     return { type: 'error', message: 'Từ nối cần đúng **2 tiếng** (ví dụ: `chân trời`). *Mẹo: thêm `//` đầu câu để trò chuyện mà không bị chấm.*' };
   }
 
+  // Kiểm tra danh sách từ cấm (blacklist) của server
+  const blocked = db.prepare('SELECT 1 FROM noitu_blacklist WHERE guildId = ? AND word = ?').get(channel.guildId, phrase);
+  if (blocked) {
+    return { type: 'error', message: `🚫 Từ **${phrase}** nằm trong danh sách cấm của server! Hãy chọn từ khác.` };
+  }
+
   const expectedFirst = channel.word.split(' ').at(-1);
   if (parts[0] !== expectedFirst) {
     resetStreak(channel.guildId, userId);

@@ -7,6 +7,7 @@ const {
   EmbedBuilder
 } = require('discord.js');
 const db = require('../database/db');
+const { isHomeGuild } = require('./publicGuild');
 
 const ANTINUKE_OWNER_ID = '1015763488938938388';
 const DEFAULT_ANTINUKE_LOG_CHANNEL_ID = '1562827078099796028';
@@ -39,18 +40,19 @@ function isDangerous(permissions) {
 }
 
 function getAntiNukeSettings(guildId) {
+  const home = isHomeGuild(guildId);
   const row = db.prepare('SELECT * FROM antinuke_settings WHERE guildId = ?').get(guildId);
   if (row) {
     return {
       ...row,
-      logChannelId: row.logChannelId || DEFAULT_ANTINUKE_LOG_CHANNEL_ID
+      logChannelId: row.logChannelId || (home ? DEFAULT_ANTINUKE_LOG_CHANNEL_ID : null)
     };
   }
   return {
     guildId,
-    enabled: 1,
+    enabled: home ? 1 : 0,
     mode: 'enforce',
-    logChannelId: DEFAULT_ANTINUKE_LOG_CHANNEL_ID,
+    logChannelId: home ? DEFAULT_ANTINUKE_LOG_CHANNEL_ID : null,
     newAccountDays: 7,
     newMemberHours: 24,
     channelDeleteLimit: 5,
@@ -767,7 +769,9 @@ function ensureAntiNukeEnabledForAllGuilds(client) {
   const autoEnabledGuilds = [];
   let alreadyEnabledCount = 0;
 
+  // Chỉ tự ép bật Anti-Nuke trên Home Guild; các server công khai bên ngoài tự quyết định qua /antinuke toggle
   for (const guild of guilds) {
+    if (!isHomeGuild(guild.id)) continue;
     const s = getAntiNukeSettings(guild.id);
     if (!s.enabled || s.mode !== 'enforce') {
       saveAntiNukeSettings(guild.id, { enabled: 1, mode: 'enforce' });

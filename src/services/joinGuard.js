@@ -3,6 +3,7 @@
 const { AuditLogEvent } = require('discord.js');
 const db = require('../database/db');
 const { GZW_COLORS, gzwEmbed } = require('./theme');
+const { isHomeGuild, resolveOwnGuildChannel } = require('./publicGuild');
 
 const AUTO_JOIN_ROLE_IDS = [
   '1578482146736341002',
@@ -40,6 +41,36 @@ function isAntiNukeWhitelisted(guildId, userId) {
   }
 }
 
+/**
+ * Ngoại lệ Auto-Kick tài khoản mới (< 7 ngày) do Chủ sở hữu /hqmt thiết lập.
+ * QUAN TRỌNG: CHỈ áp dụng cho NGƯỜI DÙNG THẬT — KHÔNG BAO GIỜ áp dụng cho BOT!
+ */
+function isAutoKickExempt(guildId, userId) {
+  if (!guildId || !userId) return false;
+  try {
+    return Boolean(db.prepare('SELECT 1 FROM antinuke_autokick_exempt WHERE guildId = ? AND userId = ?').get(guildId, String(userId)));
+  } catch {
+    return false;
+  }
+}
+
+function addAutoKickExempt(guildId, userId, addedBy, note = '') {
+  db.prepare(`
+    INSERT INTO antinuke_autokick_exempt (guildId, userId, addedBy, note, createdAt)
+    VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(guildId, userId) DO UPDATE SET addedBy = excluded.addedBy, note = excluded.note, createdAt = excluded.createdAt
+  `).run(guildId, String(userId), String(addedBy || ANTINUKE_OWNER_ID), String(note || '').slice(0, 200), Date.now());
+  return true;
+}
+
+function removeAutoKickExempt(guildId, userId) {
+  return db.prepare('DELETE FROM antinuke_autokick_exempt WHERE guildId = ? AND userId = ?').run(guildId, String(userId)).changes > 0;
+}
+
+function listAutoKickExempt(guildId) {
+  return db.prepare('SELECT * FROM antinuke_autokick_exempt WHERE guildId = ? ORDER BY createdAt DESC').all(guildId);
+}
+
 async function findBotInviter(guild, botId) {
   try {
     const logs = await guild.fetchAuditLogs({ type: AuditLogEvent.BotAdd, limit: 5 });
@@ -73,8 +104,15 @@ async function checkYoungAccountAntiNuke(member) {
 
   const guild = member.guild;
   const client = guild.client;
+  const home = isHomeGuild(guild.id);
+  const anSettings = require('./antinuke').getAntiNukeSettings(guild.id);
+  // Server công khai bên ngoài chỉ tự kick acc mới khi admin đã bật /antinuke toggle
+  if (!home && !anSettings.enabled) return false;
+
   if (member.id === client?.user?.id || member.id === guild.ownerId) return false;
   if (isAntiNukeWhitelisted(guild.id, member.id)) return false;
+  // Ngoại lệ Auto-Kick từ /hqmt: CHỈ áp dụng cho NGƯỜI (không áp dụng cho BOT!)
+  if (!member.user.bot && isAutoKickExempt(guild.id, member.id)) return false;
 
   const createdTs = member.user.createdTimestamp;
   if (!createdTs) return false;
@@ -137,9 +175,9 @@ async function checkYoungAccountAntiNuke(member) {
     actionResult = `Lỗi: ${err.message}`;
   }
 
-  // 3. Gửi thông báo vào kênh 1562827078099796028
-  const alertCh = guild.channels.cache.get(ANTINUKE_ALERT_CHANNEL_ID)
-    || await guild.channels.fetch(ANTINUKE_ALERT_CHANNEL_ID).catch(() => null);
+  // 3. Gửi thông báo vào kênh log bảo mật của chính server này (tuyệt đối không rò sang server khác)
+  const targetAlertId = anSettings.logChannelId || (home ? ANTINUKE_ALERT_CHANNEL_ID : null);
+  const alertCh = await resolveOwnGuildChannel(guild, targetAlertId);
   if (alertCh && alertCh.isTextBased()) {
     const fields = [
       {
@@ -180,7 +218,7 @@ async function assignAutoRoles(member) {
   const immediate = new Set();
   const delayed = [];
 
-  if (!isBot) {
+  if (!isBot && isHomeGuild(member.guild.id)) {
     for (const roleId of AUTO_JOIN_ROLE_IDS) immediate.add(roleId);
   }
 
@@ -234,6 +272,10 @@ module.exports = {
   MAX_YOUNG_JOIN_ATTEMPTS,
   recordYoungJoinAttempt,
   isAntiNukeWhitelisted,
+  isAutoKickExempt,
+  addAutoKickExempt,
+  removeAutoKickExempt,
+  listAutoKickExempt,
   checkYoungAccountAntiNuke,
   assignAutoRoles
 };

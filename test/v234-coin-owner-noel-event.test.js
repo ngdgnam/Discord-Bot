@@ -12,8 +12,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const coinCmd = require('../src/commands/core/coin');
-const xmasCmd = require('../src/commands/fun/christmas');
-const xmas = require('../src/services/christmas');
 
 test('/coin admin không có giới hạn max_value và chỉ mở cho chủ sở hữu 1015763488938938388', async () => {
   const json = coinCmd.data.toJSON();
@@ -37,30 +35,4 @@ test('/coin admin không có giới hạn max_value và chỉ mở cho chủ s�
   };
   await coinCmd.execute(fakeInteraction, {});
   assert.ok(repliedPayload, 'Phải trả về thông báo từ chối');
-});
-
-test('GZW Christmas Eve (24/12) & Christmas Day (25/12): nhận diện giai đoạn & mở quà sự kiện', () => {
-  const eveMs = Date.UTC(2026, 11, 24, 5, 0, 0); // 12:00 trưa VN ngày 24/12/2026
-  const dayMs = Date.UTC(2026, 11, 25, 5, 0, 0); // 12:00 trưa VN ngày 25/12/2026
-  const preMs = Date.UTC(2026, 11, 23, 5, 0, 0); // 12:00 trưa VN ngày 23/12/2026
-
-  assert.equal(xmas.getNoelPhase(preMs).phase, 'pre');
-  assert.equal(xmas.getNoelPhase(eveMs).phase, 'eve');
-  assert.equal(xmas.getNoelPhase(eveMs).multiplier, 2);
-  assert.equal(xmas.getNoelPhase(dayMs).phase, 'day');
-  assert.equal(xmas.getNoelPhase(dayMs).multiplier, 3);
-
-  const claim1 = xmas.claimNoelEventGift('g-noel', 'u-noel', 'day', { force: true, year: 2026 });
-  assert.equal(claim1.ok, true);
-  assert.equal(claim1.coins, 2500);
-  assert.equal(claim1.candy, 150);
-
-  const claimDup = xmas.claimNoelEventGift('g-noel', 'u-noel', 'day', { force: true, year: 2026 });
-  assert.equal(claimDup.ok, false);
-  assert.equal(claimDup.error, 'ALREADY_CLAIMED');
-
-  const xmasJson = xmasCmd.data.toJSON();
-  assert.ok(xmasJson.options.some((o) => o.name === 'noel-event'));
-  assert.ok(xmasJson.options.some((o) => o.name === 'santa-drop'));
-  assert.ok(xmasJson.options.length <= 25);
 });

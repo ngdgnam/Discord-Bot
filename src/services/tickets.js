@@ -71,7 +71,18 @@ const formValue = (form, id) => form.find((f) => f.id === id)?.value || '';
 /* ---------- Quyền ---------- */
 
 function staffRoleIds(guild, settings) {
-  const ids = [...PING_ROLE_IDS, settings?.staffRoleId].filter(Boolean);
+  let extra = [];
+  try {
+    const db = require('../database/db');
+    const row = db.prepare('SELECT supportRoleIdsJson, adminRoleIdsJson FROM ticket_pro_config WHERE guildId = ?').get(guild.id);
+    if (row) {
+      extra = [
+        ...commerce.safeParseJson(row.supportRoleIdsJson, []),
+        ...commerce.safeParseJson(row.adminRoleIdsJson, [])
+      ];
+    }
+  } catch { /* bỏ qua */ }
+  const ids = [...PING_ROLE_IDS, settings?.staffRoleId, ...extra].filter(Boolean);
   return [...new Set(ids)].filter((id) => guild.roles.cache.has(id));
 }
 
@@ -173,9 +184,18 @@ async function openTicket({ client, guild, user, typeKey, dbType = typeKey, form
   let ticket = commerce.updateTicket(channel.id, { formJson: JSON.stringify(form) });
 
   const roles = PING_ROLE_IDS.filter((id) => guild.roles.cache.has(id));
+  let onCallIds = [];
+  try {
+    const db = require('../database/db');
+    onCallIds = db.prepare('SELECT userId FROM ticket_oncall WHERE guildId = ? AND active = 1').all(guild.id).map((r) => r.userId);
+    for (const sid of onCallIds) {
+      await channel.permissionOverwrites.edit(sid, { ViewChannel: true, SendMessages: true, ReadMessageHistory: true }).catch(() => {});
+    }
+  } catch { /* bỏ qua */ }
+  const mentionUsers = [...new Set([user.id, ...onCallIds])];
   const card = await channel.send({
-    content: [...roles.map((id) => `<@&${id}>`), `<@${user.id}>`].join(' '),
-    allowedMentions: { roles, users: [user.id] },
+    content: [...roles.map((id) => `<@&${id}>`), ...mentionUsers.map((id) => `<@${id}>`)].join(' '),
+    allowedMentions: { roles, users: mentionUsers },
     ...buildTicketCard(order, ticket)
   });
   ticket = commerce.updateTicket(channel.id, { panelMessageId: card.id });

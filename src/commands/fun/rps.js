@@ -34,7 +34,7 @@ module.exports = {
     .addStringOption((o) => o.setName('chon').setDescription('Ra chiêu nhanh với Bot (bỏ trống để mở bàn bấm nút tương tác)')
       .addChoices({ name: '✊ Búa', value: 'rock' }, { name: '✋ Bao', value: 'paper' }, { name: '✌️ Kéo', value: 'scissors' }))
     .addUserOption((o) => o.setName('doi-thu').setDescription('Thách đấu Xù Xì 1v1 với thành viên khác (bỏ trống = đấu Bot)'))
-    .addIntegerOption((o) => o.setName('cuoc').setDescription('Số GZW Coin muốn cược (0 = chơi vui miễn phí, tối đa 10.000)').setMinValue(0).setMaxValue(10000)),
+    .addIntegerOption((o) => o.setName('cuoc').setDescription('Số GZW Coin muốn cược (0 = chơi vui miễn phí, tối đa 1.000.000.000)').setMinValue(0).setMaxValue(1000000000)),
 
   async execute(interaction, client) {
     const gid = interaction.guildId;

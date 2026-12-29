@@ -138,7 +138,7 @@ async function renderRankCardPng({
     <rect x="262" y="220" width="${barWidth}" height="20" rx="10" fill="#ffffff" fill-opacity="0.08"/>
     <rect x="262" y="220" width="${fillWidth}" height="20" rx="10" fill="url(#barGrad)"/>
 
-    <text x="858" y="258" text-anchor="end" font-family="sans-serif" font-size="11" font-weight="600" fill="#64748b">Powered By HQMT - GZW Team</text>
+    <text x="858" y="258" text-anchor="end" font-family="sans-serif" font-size="11" font-weight="600" fill="#64748b">Powered By HQMT • GZW Team</text>
   </svg>`;
 
   const resvg = new Resvg(svg, { fitTo: { mode: 'width', value: 920 } });

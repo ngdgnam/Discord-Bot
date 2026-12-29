@@ -3,6 +3,7 @@
 const { SlashCommandBuilder, MessageFlags } = require('discord.js');
 const partner = require('../../services/partner');
 const perm = require('../../services/perm');
+const { isHomeGuild, resolveOwnGuildChannel } = require('../../services/publicGuild');
 
 module.exports = {
   group: 'Cộng đồng',
@@ -41,11 +42,13 @@ module.exports = {
       const serverName = interaction.options.getString('ten-server', true).trim();
       const note = interaction.options.getString('mo-ta')?.trim() || '';
 
-      const ch = interaction.guild.channels.cache.get(partner.PARTNER_PROMOTE_CHANNEL_ID)
-        || await client.channels.fetch(partner.PARTNER_PROMOTE_CHANNEL_ID).catch(() => null);
+      const home = isHomeGuild(interaction.guildId);
+      const ch = home
+        ? await resolveOwnGuildChannel(interaction.guild, partner.PARTNER_PROMOTE_CHANNEL_ID)
+        : interaction.channel;
       if (!ch || !ch.isTextBased()) {
         return interaction.reply({
-          content: `❌ Không tìm thấy kênh quảng bá Partner (\`${partner.PARTNER_PROMOTE_CHANNEL_ID}\`).`,
+          content: `❌ Không tìm thấy kênh quảng bá Partner trong server này.`,
           flags: MessageFlags.Ephemeral
         });
       }
@@ -66,8 +69,60 @@ module.exports = {
         });
       }
 
+      // Lưu hồ sơ Partner đã duyệt để giữ đúng số thứ tự #ID & dùng cho thiệp chúc mừng / DM
+      const createdReq = partner.createRequest(interaction.guildId, interaction.channelId, repUser.id, {
+        serverName,
+        representative: repUser.username,
+        serverLink,
+        memberCount: '',
+        note
+      });
+      const approvedReq = partner.reviewRequest(createdReq.id, 'approved', interaction.user.id) || createdReq;
+
+      // 1. Gửi thông báo chúc mừng Partner mới (chỉ trong đúng server này, tuyệt đối không rò sang server khác)
+      let welcomedOk = false;
+      const welcomeCh = home
+        ? await resolveOwnGuildChannel(interaction.guild, partner.PARTNER_WELCOME_CHANNEL_ID)
+        : null;
+      if (welcomeCh?.isTextBased()) {
+        const wlcPayload = partner.buildWelcomePartnerPayload(client, interaction.guild, approvedReq);
+        welcomedOk = await welcomeCh.send(wlcPayload).then(() => true).catch(() => false);
+      }
+
+      // 2. Gửi DM chúc mừng cho đại diện server đối tác
+      const dmEmbed = partner.buildApprovedDmEmbed(approvedReq, client);
+      const partnerDmOk = await repUser.send({ embeds: [dmEmbed] }).then(() => true).catch(() => false);
+
+      // 3. Gửi DM thông báo cho Đại diện server (Home Guild = GZW_REP_USER_ID; server ngoài = chủ server ngoài)
+      let gzwRepDmOk = false;
+      const repNotifyId = home ? partner.GZW_REP_USER_ID : interaction.guild.ownerId;
+      if (repNotifyId && repNotifyId !== repUser.id) {
+        const gzwRep = await client.users.fetch(repNotifyId).catch(() => null);
+        if (gzwRep) {
+          gzwRepDmOk = await gzwRep.send({
+            content: `🤝 **Partner mới vừa được đăng qua /partner list tại ${interaction.guild.name}:** **${serverName}** (Đại diện đối tác: <@${repUser.id}> · ${serverLink})`,
+            embeds: [dmEmbed]
+          }).then(() => true).catch(() => false);
+        }
+      }
+
+      // 4. Tự động cấp role Partner (1564296298935361671) nếu đại diện đối tác đang ở trong server
+      let roleOk = false;
+      const repMember = await interaction.guild.members.fetch(repUser.id).catch(() => null);
+      const partnerRole = interaction.guild.roles.cache.get(partner.PARTNER_ROLE_ID)
+        || await interaction.guild.roles.fetch(partner.PARTNER_ROLE_ID).catch(() => null);
+      if (repMember && partnerRole) {
+        roleOk = await repMember.roles.add(partnerRole, `Partner #${approvedReq.id} (/partner list)`).then(() => true).catch(() => false);
+      }
+
       return interaction.reply({
-        content: `✅ Đã đăng quảng bá Partner **${serverName}** (đại diện <@${repUser.id}>) tại <#${partner.PARTNER_PROMOTE_CHANNEL_ID}>!`,
+        content: [
+          `✅ Đã đăng quảng bá Partner **#${approvedReq.id} — ${serverName}** (đại diện <@${repUser.id}>) tại <#${partner.PARTNER_PROMOTE_CHANNEL_ID}>!`,
+          welcomedOk ? `• 🎊 Đã gửi thông báo chúc mừng Partner mới tại <#${partner.PARTNER_WELCOME_CHANNEL_ID}>.` : `• ⚠️ Không gửi được thông báo chúc mừng vào <#${partner.PARTNER_WELCOME_CHANNEL_ID}>.`,
+          partnerDmOk ? `• 📩 Đã gửi DM chúc mừng cho đại diện đối tác (<@${repUser.id}>).` : `• ⚠️ Đại diện đối tác (<@${repUser.id}>) đang đóng DM.`,
+          gzwRepDmOk ? `• 📩 Đã gửi DM thông báo cho Đại diện GZW (<@${partner.GZW_REP_USER_ID}>).` : `• ⚠️ Không gửi được DM cho Đại diện GZW (<@${partner.GZW_REP_USER_ID}>).`,
+          roleOk ? `• 🏷️ Đã cấp role <@&${partner.PARTNER_ROLE_ID}> cho <@${repUser.id}>.` : ''
+        ].filter(Boolean).join('\n'),
         flags: MessageFlags.Ephemeral,
         allowedMentions: { parse: [] }
       });

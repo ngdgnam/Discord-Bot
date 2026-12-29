@@ -1,6 +1,95 @@
 {
   "releases": [
     {
+      "id": "v2.38.1",
+      "version": "v2.38.1",
+      "type": "patch",
+      "date": "27/12/2026",
+      "title": "Bảo Trì Định Kỳ & Tinh Chỉnh Nhẹ Hệ Thống GZW",
+      "summary": "Bản tinh chỉnh nhẹ giúp hệ thống vận hành mượt mà hơn, tối ưu cách trình bày dữ liệu và đồng bộ lại giao diện hiển thị trên toàn máy chủ.",
+      "added": [],
+      "improved": [
+        "Tối ưu định dạng hiển thị dữ liệu và báo cáo gọn gàng, trực quan và dễ theo dõi hơn.",
+        "Tinh chỉnh hiệu năng phản hồi và đồng bộ chuẩn giao diện chung trên toàn hệ thống."
+      ],
+      "fixed": [
+        "Khắc phục một vài chi tiết hiển thị nhỏ trong quá trình vận hành."
+      ],
+      "note": "Hệ thống vẫn hoạt động bình thường 24/7 — chúc mọi người có trải nghiệm thật vui vẻ tại GZW!",
+      "author": "HQMT • GZW Team"
+    },
+    {
+      "id": "v2.38.0",
+      "version": "v2.38.0",
+      "type": "major",
+      "date": "27/12/2026",
+      "title": "Tổng Hợp Dữ Liệu Giáng Sinh, 29 Hành Động Roleplay Anime, Tickets Pro v2, Bộ Game Party Mới, Emoji/Sticker Studio, Warnings Pro, Whois, Timezone & AI Characters",
+      "summary": "Đại nâng cấp đồng bộ toàn diện 9 hệ thống lớn vào các lệnh sẵn có (giữ nguyên 74 lệnh gốc, không tạo thêm lệnh mới): xuất toàn bộ dữ liệu sự kiện Giáng Sinh của mọi thành viên (TXT + CSV + JSON), thêm 29 hành động Roleplay Anime tương tác trong /fun rp, trọn bộ Tickets Pro trong /staff ticket, 6 minigame & hệ thống Party mới trong /games mini & /noitu, lấy Emoji từ Reaction & Sticker chuẩn GZW_, Warnings Pro trong /mod warnings, Whois & Tự động chuyển đổi Múi giờ trong /member, AI Characters & Bot-Maker trong /setup ai, cùng đồng bộ bản quyền HQMT • GZW Team toàn hệ thống.",
+      "added": [
+        "/christmas export-data: Tổng hợp đầy đủ dữ liệu sự kiện Giáng Sinh của toàn bộ thành viên (Username, DisplayName, ID, Điểm Tinh Thần, Kẹo Gậy, Lịch Mùa Vọng, Đồ trang trí, Ném tuyết, Đố vui, Quà 24/25, Secret Santa, Bộ sưu tập & Điều ước) kèm 3 file tải về TXT, CSV & JSON.",
+        "/fun rp (love, playful, combat, stats): Bộ 29 hành động Roleplay & Biểu cảm Anime có GIF động, đếm số lần tương tác và nút Đáp lại ngay (hug, embrace, pat, pet, boop, ily, iloveyou, feed, bow, blush, bite, bonk, poke, pout, boolie, bully, kidnap, eat, eep, eepy, hungry, huh, run, flee, punch, kick, slap, rage, kill).",
+        "/staff ticket (add, remove, rename, closerequest, close, reopen, transfer, notes, on-call, blacklist, switchpanel, jumptotop, autoclose, tag, managetags, kb, stats, roles): Bộ quản trị Tickets Pro toàn diện với Private Staff Thread, On-Call tự động ping, Blacklist, Mẫu câu trả lời nhanh (Tags), Knowledge Base (FAQ) & thống kê Ticket.",
+        "/games mini (crocodile, turbotac, chance-dice, guess-number, question, trivia-rank): Thêm Khám Răng Cá Sấu 12 răng, TurboTac 3×3 vô cực không hòa, Xúc Xắc May Rủi cược tới 1 Tỷ Zeus Coin, Đoán Số Solo & Kênh Đoán Số Tự Động, Đấu Trường Hỏi Đáp Genshin Impact / Anime / Game và BXH Trivia Rank.",
+        "/server emoji (reactions, sticker, target): Lấy nhanh Custom Emoji từ reaction hoặc Sticker từ tin nhắn bất kỳ và thêm thẳng vào server với tiền tố GZW_, kèm quản lý Server đích cá nhân.",
+        "/mod warnings (list, edit, delete, clear, top): Quản lý cảnh cáo chuyên sâu theo #ID (xem, sửa lý do, xoá lẻ, dọn sạch & BXH cảnh cáo).",
+        "/member whois & /member timezone (set, toggleconversion, view): Tra cứu hồ sơ Whois chi tiết và tự động đổi giờ chat (vd: 20:30, 8pm) sang mốc giờ địa phương Discord cho từng người.",
+        "/setup ai (characters, bot-maker) & /rank levels: Chuyển đổi 6 Nhân Vật AI cho server, Trợ lý thiết kế Embed/Auto-Responder và nút mở Bảng Xếp Hạng Level trực tuyến."
+      ],
+      "improved": [
+        "Nâng cấp /noitu thêm lệnh /noitu blacklist (chặn/gỡ/xem từ cấm trong server) và /noitu reset.",
+        "Đồng bộ chuẩn bản quyền toàn bộ bot & website dashboard sang HQMT • GZW Team."
+      ],
+      "fixed": [
+        "Khắc phục triệt để cảnh báo deprecated fetchReply trên Discord.js v14."
+      ],
+      "note": "Quản trị viên có thể chạy ngay /christmas export-data để sao lưu trọn bộ dữ liệu Giáng Sinh của mọi thành viên trước khi đóng mùa sự kiện!",
+      "author": "HQMT • GZW Team"
+    },
+    {
+      "id": "v2.37.0",
+      "version": "v2.37.0",
+      "type": "major",
+      "date": "26/12/2026",
+      "title": "Đại Cập Nhật Giải Trí GZW: 7 Sòng Casino & Bài Bạc (/arcade casino), Giới Hạn Cược 1 Tỷ Zeus Coin, Phiêu Lưu Quần Đảo RPG (/explore adventure) & Kho 20 Minigame Khám Phá (/games mini)",
+      "summary": "Bản cập nhật giải trí lớn nhất từ trước tới nay — tích hợp toàn bộ vào các lệnh sẵn có (giữ nguyên 74 lệnh gốc, không tạo thêm lệnh mới): bổ sung 7 trò Casino & Bài bạc chuyên nghiệp trong /arcade casino, nâng trần cược tối đa lên 1.000.000.000 Zeus Coin cho toàn bộ minigame & arcane, ra mắt hệ thống Phiêu Lưu Quần Đảo GZW RPG 8 hòn đảo trong /explore adventure và kho 20 Minigame tương tác & phiêu lưu trong /games mini!",
+      "added": [
+        "/arcade casino (baccarat, rongho, roulette, xocdia, bacay, crash, hilo): Bổ sung 7 sòng bài & casino đình đám với nút bấm tương tác trực tiếp (Baccarat Player/Banker/Tie, Rồng Hổ 52 lá, Roulette Đỏ/Đen/Chẵn/Lẻ/Số May Mắn x35, Xóc Đĩa 4 vị tứ tử, Bài 3 Cây so nút Dealer, Crash nhân thưởng rút tiền kịp lúc & Hi-Lo đoán bài liên hoàn).",
+        "/explore adventure (create, context, sail, upgrade, guide, rules, language, notifications, reminders, delete, top): Hệ thống Phiêu Lưu Quần Đảo GZW RPG với 8 hòn đảo huyền bí, chiến thuyền nâng cấp, thanh năng lượng tự hồi, săn rương kho báu, đánh Boss đảo thu thập Cổ Vật, hỗ trợ song ngữ Việt/Anh và cộng thưởng trực tiếp vào ví Zeus Coin.",
+        "/games mini (2048, minesweeper, bingo, bombparty, hangman, guess, album, quiz, adventure-play, stats): Kho 20 Minigame tương tác & phiêu lưu mới — gồm 2048 nút mũi tên 4×4, Minesweeper 3 độ khó, Bingo 5×5 rút bóng, BombParty nối từ tốc độ, Hangman, Guess Solo/Multiplayer Match, Đoán Album Âm Nhạc, Quiz Arena 3 vòng và 12 minigame khám phá đặc sắc (Truy Tìm Kho Báu Radar 4×4, Thoát Hầm Ngục 4 Tầng, Đấu Kiếm Hải Tặc, Chinh Phục Núi Lửa, Mê Cung La Bàn, Ghép Cổ Vật 4×3, Săn Thủy Quái Kraken, Giải Mã Cổ Tự, Phản Xạ Thần Tốc, Tính Nhanh, Quốc Kỳ & Đố Vui Dân Gian)."
+      ],
+      "improved": [
+        "Nâng giới hạn mức cược tối đa lên 1.000.000.000 (1 Tỷ) Zeus Coin đồng bộ trên toàn bộ hệ thống /arcade, /blackjack, /rps, Dò Mìn 24 Ô và các sòng minigame.",
+        "Đồng bộ lưu trữ thành tích Minigames Hub & bảng xếp hạng Thuyền Trưởng Phiêu Lưu Đảo trực tiếp vào SQLite."
+      ],
+      "fixed": [],
+      "note": "Thử ngay /explore adventure create để ra khơi chinh phục 8 hòn đảo GZW, /games mini 2048 hoặc /games mini adventure-play để trải nghiệm 20 minigame mới, và /arcade casino crash để thử vận may mức cược tới 1 Tỷ Zeus Coin!",
+      "author": "HQMT • GZW Team"
+    },
+    {
+      "id": "v2.36.0",
+      "version": "v2.36.0",
+      "type": "major",
+      "date": "26/12/2026",
+      "title": "Đồng Bộ Bù Discord Quests, Tự Xuất Video Facebook/Instagram Reels & 12 Nền Tảng, Lấy Emoji Chuẩn GZW_, Ngoại Lệ Anti-Nuke & Nâng Cấp /partner list",
+      "summary": "Nâng cấp đồng loạt 5 hệ thống cốt lõi (giữ nguyên toàn bộ lệnh gốc, không tạo thêm lệnh mới): đồng bộ bù toàn bộ Discord Quests đang hoạt động vào kênh nhiệm vụ, mở rộng tự xuất video lên 12 nền tảng (Facebook Reels, Instagram Reels, Threads, Reddit, Bilibili, Twitch Clips, Pinterest, Vimeo...), thêm tính năng lấy Emoji từ server khác tự gắn tiền tố GZW_, bổ sung quản lý ngoại lệ Auto-Kick Anti-Nuke cho người thật trong /hqmt và hoàn thiện quy trình /partner list kèm chào mừng + DM 2 đại diện.",
+      "added": [
+        "Đồng bộ bù Discord Quests (/setup quest-notify check & tự chạy khi khởi động): tự động phát hiện và đẩy bù toàn bộ các Discord Quest đang mở (Orbs 1.2x, In-Game Reward Bundle...) vào kênh thông báo mà không bỏ sót.",
+        "/server emoji add (Nâng cấp): Lấy nhanh Emoji tĩnh/động từ server khác qua server mình — giới hạn chỉ vai trò có quyền Manage Server / Manage Emoji, tự động chuẩn hoá tiền tố bắt buộc `GZW_` phía trước tên do bạn đặt (vd: `hahaha` -> `GZW_hahaha`).",
+        "/hqmt autokick-exempt (add, remove, list): Đặc quyền Chủ sở hữu tối cao thêm/gỡ danh sách ngoại lệ Auto-Kick tài khoản mới < 7 ngày của Anti-Nuke (chỉ áp dụng cho tài khoản người thật, tuyệt đối không áp dụng cho bot)."
+      ],
+      "improved": [
+        "Hệ thống tự xuất file video (GZW Media Studio): mở rộng hỗ trợ đầy đủ Facebook Reels/Watch/Share, Instagram Reels/Posts/TV, Threads, Reddit, Bilibili, Twitch Clips, Pinterest, Vimeo cùng TikTok, YouTube Shorts, X và Douyin.",
+        "Nâng cấp /partner list: ngoài đăng quảng bá Partner, tự động gửi lời chúc mừng Partner mới vào kênh chào mừng đối tác, gửi DM xác nhận cho cả 2 đại diện (đại diện server đối tác & Đại diện GZW) và cấp role Partner tự động.",
+        "Nâng cấp động cơ GZW Music (Lavalink v4 + DAVE E2EE): bổ sung trường đồng bộ giọng nói DAVE chuẩn mới và cơ chế tự chuyển mạch dự phòng khi node công khai chưa hỗ trợ DAVE."
+      ],
+      "fixed": [
+        "Sửa lỗi /setup quest-notify check trả về 0 quest khi nguồn feed bên ngoài tạm gián đoạn.",
+        "Hoàn thiện luồng kết nối âm thanh Lavalink v4 chuẩn DAVE E2EE."
+      ],
+      "note": "Thử ngay /setup quest-notify check để đồng bộ bù các Discord Quest đang chạy, /server emoji add để lấy emoji chuẩn GZW_, hoặc gửi link Facebook/Instagram Reels để bot tự xuất video!",
+      "author": "HQMT • GZW Team"
+    },
+    {
       "id": "v2.35.0",
       "version": "v2.35.0",
       "type": "major",

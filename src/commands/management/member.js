@@ -6,6 +6,7 @@ const { getUser } = require('../../database/levels');
 const perm = require('../../services/perm');
 const { coin } = require('../../services/coreUi');
 const mg = require('../../config/management');
+const partyExtras = require('../../services/gzwPartyExtras');
 
 const staffOnly = (i) => (perm.has(i.member, 'mod') || perm.has(i.member, 'support')) ? null : '❌ Lệnh này dành cho nhân sự (mod/support).';
 
@@ -26,13 +27,27 @@ module.exports = {
       .addUserOption((o) => o.setName('user').setDescription('Thành viên').setRequired(true))
       .addStringOption((o) => o.setName('noi-dung').setDescription('Ghi chú').setRequired(true).setMaxLength(500)))
     .addSubcommand((s) => s.setName('note-list').setDescription('Xem ghi chú nội bộ')
-      .addUserOption((o) => o.setName('user').setDescription('Thành viên').setRequired(true))),
+      .addUserOption((o) => o.setName('user').setDescription('Thành viên').setRequired(true)))
+    .addSubcommand((s) => s.setName('whois').setDescription('🪪 Xem hồ sơ chi tiết (Whois): tuổi tài khoản, thứ tự vào server, role, quyền & cảnh cáo')
+      .addUserOption((o) => o.setName('user').setDescription('Thành viên muốn tra cứu (bỏ trống = bạn)')))
+    .addSubcommandGroup((g) => g
+      .setName('timezone')
+      .setDescription('🕒 Cài đặt múi giờ cá nhân & tự động chuyển đổi giờ sang giờ địa phương trong chat')
+      .addSubcommand((s) => s.setName('set').setDescription('Cài đặt múi giờ cá nhân (vd: Asia/Ho_Chi_Minh, Asia/Tokyo, America/New_York)')
+        .addStringOption((o) => o.setName('mui-gio').setDescription('Mã múi giờ chuẩn IANA (vd: Asia/Ho_Chi_Minh)').setRequired(true).setMaxLength(64)))
+      .addSubcommand((s) => s.setName('toggleconversion').setDescription('(Quản trị kênh) Bật/Tắt tự động chuyển đổi giờ trong kênh hiện tại'))
+      .addSubcommand((s) => s.setName('view').setDescription('Xem múi giờ & giờ hiện tại của bạn hoặc thành viên khác')
+        .addUserOption((o) => o.setName('user').setDescription('Thành viên muốn xem (bỏ trống = bạn)')))),
 
-  async execute(interaction) {
+  async execute(interaction, client) {
+    const group = interaction.options.getSubcommandGroup(false);
+    const sub = interaction.options.getSubcommand();
+    if (group === 'timezone') return partyExtras.handleTimezoneSubcommand(interaction, client || interaction.client);
+    if (sub === 'whois') return partyExtras.handleWhois(interaction, client || interaction.client);
+
     const err = staffOnly(interaction);
     if (err) return interaction.reply({ content: err, flags: MessageFlags.Ephemeral });
     const gid = interaction.guild.id;
-    const sub = interaction.options.getSubcommand();
     const e = new EmbedBuilder().setColor(0x8b5cf6);
 
     if (sub === 'search') {
